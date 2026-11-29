@@ -1,0 +1,19 @@
+{
+  "name": "@tutti/score-engine",
+  "version": "0.1.0",
+  "description": "Turns photos of printed sheet music into flat, clean pages. No dependencies.",
+  "main": "src/score-engine.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "scan": "node --max-old-space-size=8000 tools/scan.mjs",
+    "check": "node tools/check.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "private": "true",
+  "devDependencies": {
+    "sharp": "^0.34.5"
+  }
+}

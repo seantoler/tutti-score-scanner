@@ -1,0 +1,42 @@
+# Tutti Score Scanner
+
+Turns phone photos of printed sheet music into flat, clean, printable PDFs, entirely on the device. Part of the Tutti family of apps (see Tutti Studio).
+
+**Status:** setup. The scanning engine is finished and tested; the app around it is being designed in Doop.
+
+## What's here
+
+| Path | What it is |
+| --- | --- |
+| `engine/` | The scanning engine (`@tutti/score-engine`): plain JavaScript, no dependencies, runs in a browser worker or in Node |
+| `engine/tools/scan.mjs` | Command-line scanner: photos in, PDF out |
+| `engine/tools/check.mjs` | Regression check on the test pieces (`npm run check`) |
+| `prototypes/` | The two single-page prototypes the engine came from (scanner and phone tunings) |
+| `docs/PLAN.md` | The plan: decisions, features, phases |
+| `docs/TEST-RESULTS.md` | Blind test results against CZUR and vFlat |
+| `docs/design-tokens.css` | Tutti's colours and fonts, copied from Doop |
+| `test-photos/` | Where your local test photos go (ignored by git) |
+
+## Try the engine
+
+```
+cd engine
+npm install
+npm run scan -- --profile phone --out "My piece.pdf" photo1.jpg photo2.jpg
+npm run scan -- --profile scanner --out "My piece.pdf" spread1.png spread2.png
+npm run check      # needs photos in test-photos/, see test-photos/README.md
+```
+
+Options: `--bw` (black and white, 600 dpi), `--page 8.5x11`, `--skip 0` (leave out page 0), `--time`.
+
+## How the engine works
+
+1. **Phone tuning:** works out which way up the photo is (staff lines must run across; clefs and key signatures sit at the left end of each staff) and finds the page by the band of staves, ignoring a facing page.
+2. Erases the dark background and anything coloured (fingers, clips, finger cots).
+3. Finds every staff: five evenly spaced lines.
+4. Flattens the page so each staff is straight and level, anchored on the top and bottom paper edges.
+5. Sets the scale from the staff width so every page in a piece lines up.
+6. Evens out the lighting and sets black and white from how dark this page's staff lines really are (phone), or with a fixed curve (scanner).
+7. Removes specks, page edges and gutter shadows.
+
+It never invents notes: every step either measures something on the page or leaves it alone.

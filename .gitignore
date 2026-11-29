@@ -1,0 +1,7 @@
+node_modules/
+out/
+# Test photos are copyrighted sheet music: keep them on your own computer only.
+test-photos/*
+!test-photos/README.md
+.DS_Store
+Thumbs.db

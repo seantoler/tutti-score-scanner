@@ -1,0 +1,34 @@
+#!/usr/bin/env node
+// Regression check on the test pieces. Photos are NOT in the repo (they are copyrighted music):
+// put them in ../test-photos/<set>/ as listed in ../test-photos/README.md, then run:  npm run check
+// It processes each set, compares the staves found per page with the counts below (all staves on the
+// page, checked by eye in Nov 2026), and prints the time per photo. Look at the PDFs in ../out/ too.
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
+const sets = [
+  { set: 'happy-holiday-phone', profile: 'phone', staves: [11, 11, 12] },
+  { set: 'happy-holiday-scanner', profile: 'scanner', skip: '0', staves: [11, 12, 12] },
+  { set: 'christmas-phone', profile: 'phone', staves: [11, 12, 9] },
+  { set: 'christmas-scanner', profile: 'scanner', skip: '0', staves: [11, 10, 9] },
+  { set: 'small-13-phone', profile: 'phone', staves: [11, 10] },
+  { set: 'small-13-scanner', profile: 'scanner', staves: [11, 10] },
+];
+fs.mkdirSync(path.join(root, 'out'), { recursive: true });
+let bad = 0, ran = 0;
+for (const t of sets) {
+  const dir = path.join(root, 'test-photos', t.set);
+  if (!fs.existsSync(dir)) { console.log(`- ${t.set}: no photos, skipped`); continue; }
+  const photos = fs.readdirSync(dir).filter(f => /\.(jpe?g|png)$/i.test(f)).sort().map(f => path.join(dir, f));
+  const a = ['--max-old-space-size=8000', path.join(root, 'engine/tools/scan.mjs'), '--profile', t.profile, '--report', '--time', '--out', path.join(root, 'out', t.set + '.pdf')];
+  if (t.skip) a.push('--skip', t.skip);
+  const out = execFileSync(process.execPath, [...a, ...photos], { encoding: 'utf8' });
+  const got = [...out.matchAll(/staves=(\d+)/g)].map(m => +m[1]);
+  const times = [...out.matchAll(/: ([\d.]+) s/g)].map(m => +m[1]);
+  const ok = JSON.stringify(got) === JSON.stringify(t.staves); ran++;
+  if (!ok) bad++;
+  console.log(`${ok ? '✓' : '✗'} ${t.set}: staves ${got.join(',')}${ok ? '' : ` (expected ${t.staves.join(',')})`}, ${times.map(s => s.toFixed(1) + ' s').join(' ')}`);
+}
+console.log(ran ? `${ran - bad}/${ran} sets as expected` : 'No test photos found.');
+process.exit(bad ? 1 : 0);
