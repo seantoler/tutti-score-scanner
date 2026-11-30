@@ -9,6 +9,7 @@
 const DPI = 300;
 let INK_T = 215; // set per call from the profile: phone 215, scanner 140
 let PROFILE = 'phone';
+let LINE_FIND_T = 215; // a looser ink threshold, for a second look for faint staves; set per call: phone 228, scanner 140 (no second look)
 
 function median(a) { const b = Float64Array.from(a).sort(); const n = b.length; return n ? (n % 2 ? b[(n - 1) >> 1] : (b[n / 2 - 1] + b[n / 2]) / 2) : 0; }
 function interp(xq, xs, ys) {
@@ -235,10 +236,12 @@ function prepare(rgba, W, H, x0, x1, eraseColor) {
   const junk = new Uint8Array(n); for (let i = 0; i < n; i++) junk[i] = bgD[i] | clipsD[i];
   return { g, w, h, bgRaw, clips: clipsD, junk };
 }
-function inkMask(g, junk, w, h) {
+// Ink: pixels darker than the paper around them by the threshold t (out of
+// 255; INK_T unless given).
+function inkMask(g, junk, w, h, t = INK_T) {
   const gg = new Uint8Array(w * h); for (let i = 0; i < gg.length; i++) gg[i] = junk[i] ? 255 : g[i];
   const M = paperModel(gg, w, h, 4, 6), row = new Float32Array(w), ink = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) { bgRow(M, y, row, w); const o = y * w; for (let x = 0; x < w; x++) ink[o + x] = gg[o + x] * 255 < INK_T * row[x] ? 1 : 0; }
+  for (let y = 0; y < h; y++) { bgRow(M, y, row, w); const o = y * w; for (let x = 0; x < w; x++) ink[o + x] = gg[o + x] * 255 < t * row[x] ? 1 : 0; }
   return ink;
 }
 function hlineMask(ink, w, h, k) {
@@ -357,6 +360,20 @@ function flattenPage(src, opt, log) {
   log('Finding staves');
   const ink = inkMask(g, junk, w, h), hl = hlineMask(ink, w, h, 31);
   const { staves, d } = findStaves(hl, w, h);
+  // In glare or faint print a staff's lines are only a little darker than the
+  // paper and break up. Look again with a looser ink threshold (paper texture
+  // never makes long straight runs) and add any staff found only that way,
+  // where no staff was found before. Staves already found stay as they are.
+  if (LINE_FIND_T > INK_T) {
+    const loose = findStaves(hlineMask(inkMask(g, junk, w, h, LINE_FIND_T), w, h, 31), w, h);
+    const cx = w / 2, middle = st => interp(cx, st[2].x, st[2].y);
+    const taken = staves.map(middle);
+    for (const st of loose.staves) {
+      const y = middle(st);
+      if (taken.every(t => Math.abs(t - y) > 4 * d)) { staves.push(st); taken.push(y); }
+    }
+    staves.sort((a, b) => middle(a) - middle(b));
+  }
   if (staves.length < 2) throw new Error('Could not find enough staves on this page');
   log('Measuring the page curve');
   const curves = [], xl = [], xr = [], ym = [], sXL = [], sXR = [], sYM = [];
@@ -687,6 +704,7 @@ function detectLayout(rgba, w, h) {
 function processImage(rgba, W, H, opt, log = () => {}) {
   PROFILE = opt.profile === 'scanner' ? 'scanner' : 'phone';
   INK_T = PROFILE === 'scanner' ? 140 : 215;
+  LINE_FIND_T = PROFILE === 'scanner' ? INK_T : 228;
   const parts = [];
   if (opt.parts) { // from detectLayout
     const n = opt.parts.length;
