@@ -1,0 +1,65 @@
+/* scanner.css — the scanner's own styles, on top of Tutti's design system.
+
+   Loaded in both places the scanner runs:
+   - the stand-alone app, after tutti-design.css (Tutti Studio's rules, copied);
+   - Tutti Studio, after its own site.css.
+   So these rules follow Tutti Studio's styling rules (its CLAUDE.md, "Styling"):
+   - only Tutti's CSS variables for colors, spacing, fonts and radius; never
+     a hex value or a one-off size. A size the scanner needs that Tutti
+     doesn't have becomes a variable first, in the block just below;
+   - every rule is inside .score-scanner (the element the module draws in)
+     or names the stand-alone app's own frame (.standalone-...), so nothing
+     here can change a Tutti Studio page outside the scanner;
+   - templates and scripts add class names only: no style="" attributes,
+     and JavaScript never sets a color or a fixed size. */
+
+/* --- The scanner's own sizes ------------------------------------------------ */
+
+.score-scanner {
+  --scanner-column: var(--settings-column);  /* the scanner's one column, as wide as Settings' (48rem) */
+}
+
+/* --- The scanner's area -------------------------------------------------- */
+
+.score-scanner {
+  max-width: var(--scanner-column);
+}
+
+.score-scanner h1 {
+  margin-bottom: var(--space-small);
+}
+
+.score-scanner h2 {
+  margin-top: 0;
+  font-size: var(--heading-card);
+}
+
+/* The preview card's buttons, under its text. */
+.score-scanner-preview .form-actions {
+  margin: var(--space) 0;
+}
+
+/* --- The stand-alone app's frame (app/index.html) ------------------------------
+   Inside Tutti Studio the page's own top bar and navigation take its place. */
+
+/* The Theme button sits at the top bar's right end. */
+.standalone-top-bar .theme-toggle {
+  margin-left: auto;
+}
+
+/* The top bar's own colors for muted text, as Tutti's sidebar Theme button has. */
+.standalone-top-bar .theme-toggle:hover {
+  color: var(--color-text);
+}
+
+/* Room under the top bar and at the sides, on a phone and wider (Tutti's .page). */
+.standalone-page {
+  margin: 0 auto;
+  padding: var(--space-large) var(--space);
+  max-width: var(--page-width);
+}
+
+/* Shown only when the scanner can't start, with the reason. */
+.standalone-start-problem {
+  color: var(--color-error);
+}

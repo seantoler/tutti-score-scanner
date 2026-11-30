@@ -2,20 +2,30 @@
 
 Turns phone photos of printed sheet music into flat, clean, printable PDFs, entirely on the device. Part of the Tutti family of apps (see Tutti Studio).
 
-**Status:** setup. The scanning engine is finished and tested; the app around it is being designed in Doop.
+**Status:** design. The scanning engine is finished and tested; the app's frame uses Tutti Studio's design system, and its screens are being designed in Doop.
 
 ## What's here
 
 | Path | What it is |
 | --- | --- |
+| `app/` | The web app: `index.html` (the stand-alone frame), `scanner/` (the scanner module), `css/`, `fonts/`, `icons/`, `js/` |
 | `engine/` | The scanning engine (`@tutti/score-engine`): plain JavaScript, no dependencies, runs in a browser worker or in Node |
 | `engine/tools/scan.mjs` | Command-line scanner: photos in, PDF out |
 | `engine/tools/check.mjs` | Regression check on the test pieces (`npm run check`) |
 | `prototypes/` | The two single-page prototypes the engine came from (scanner and phone tunings) |
 | `docs/PLAN.md` | The plan: decisions, features, phases |
 | `docs/TEST-RESULTS.md` | Blind test results against CZUR and vFlat |
-| `docs/design-tokens.css` | Tutti's colours and fonts, copied from Doop |
+| `docs/DESIGN.md` | The Tutti look and its rules, copied from Tutti Studio |
+| `docs/MODULE.md` | How one scanner runs on its own, inside Tutti Studio, and in Android and iOS apps |
+| `tools/` | `sync-design.mjs` (copies Tutti Studio's design system), `serve.mjs` (shows the app on this computer) |
 | `test-photos/` | Where your local test photos go (ignored by git) |
+
+## Try the app
+
+```
+npm run serve        # then open http://localhost:8080/app/
+npm run check-design # does the copied Tutti look still match tutti-studio? (needs ../tutti-studio)
+```
 
 ## Try the engine
 
@@ -32,7 +42,7 @@ Options: `--bw` (black and white, 600 dpi), `--page 8.5x11`, `--skip 0` (leave o
 ## How the engine works
 
 1. **Phone tuning:** works out which way up the photo is (staff lines must run across; clefs and key signatures sit at the left end of each staff) and finds the page by the band of staves, ignoring a facing page.
-2. Erases the dark background and anything coloured (fingers, clips, finger cots).
+2. Erases the dark background and anything colored (fingers, clips, finger cots).
 3. Finds every staff: five evenly spaced lines.
 4. Flattens the page so each staff is straight and level, anchored on the top and bottom paper edges.
 5. Sets the scale from the staff width so every page in a piece lines up.

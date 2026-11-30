@@ -1,0 +1,1161 @@
+/* tutti-design.css — Tutti Studio's design system, copied word for word.
+
+   MADE BY A SCRIPT: don't edit this file. Every rule below is cut,
+   unchanged, from tutti-studio's static/css/site.css by
+   tools/sync-design.mjs (from tutti-studio 23656d4 (2026-11-28)).
+   To pick up a change made in Tutti Studio, run
+     npm run sync-design
+   and commit what it changes. npm run check-design says whether this file
+   still matches site.css.
+
+   It is loaded only by the stand-alone app (app/index.html). Inside Tutti
+   Studio the page already has site.css, so the scanner module loads only
+   its own app/css/scanner.css, which uses these same variables. Some rules
+   below name parts of Tutti Studio the scanner doesn't have (the recorder,
+   the lesson tabs); they are harmless here and keep the copy exact. */
+
+/* --- Themes ----------------------------------------------------------------- */
+
+:root,
+:root:has(#theme-marker[data-theme="system"]) {
+  color-scheme: light dark;
+}
+
+:root:has(#theme-marker[data-theme="light"]) {
+  color-scheme: light;
+}
+
+:root:has(#theme-marker[data-theme="dark"]) {
+  color-scheme: dark;
+}
+
+/* --- Design values ---------------------------------------------------------- */
+
+:root {
+  /* The "felt and brass" palette (step 1.21, part C; Sean's choice,
+     Doop frames ACIIa4qUdd and kRfUhLvhZe). Paper grounds, a felt-green
+     accent, brass for "check this" and "paused", one red.
+     Every text color here is at least 4.5:1 on every ground it sits on
+     (the page, cards, the hover and the two tints); the bars have their
+     own muted text, below.
+                              light    dark */
+  --color-background: light-dark(#efeadc, #211f1c);  /* the page */
+  --color-surface:    light-dark(#f8f4e9, #2b2825);  /* cards, menus, dialogs */
+  --color-bar:        light-dark(#d5cab0, #191715);  /* the top bar and the sidebar */
+  --color-text:       light-dark(#26211a, #eee8da);
+  --color-text-muted-paper: light-dark(#675f50, #aea695);  /* muted text on the page and on cards */
+  --color-text-muted: var(--color-text-muted-paper);
+  --color-bar-text-muted: light-dark(#5d5548, #aea695);  /* muted text on the bars only: Sean's muted, darkened just enough for 4.5:1 on --color-bar (it was 3.88:1 there) */
+  --color-notes-ai:   light-dark(#55504a, #aca59a);  /* the AI's and Tutti's words in the notes (step 1.19c): lighter than --color-text, at least 4.5:1 on every ground (lowest: dark, 5.17:1 on the accent tint) */
+  --color-border:     light-dark(#cdc4ac, #423e37);
+  --color-control-border: light-dark(#a49368, #6b6459);  /* the 1px edge of everything you click, type in or choose from: an outlined button, a text box, a dropdown list, a multi-line box. About 2.5:1 on the page and the cards (step 1.70, Sean: a little more defined, still soft). Cards, dividers, menus and the large Jottings, Notes and practice-plan editor boxes keep --color-border */
+  --color-divider:    light-dark(#e3dcc9, #33302b);  /* the light line between a card's rows (Sean 2026-11-10) */
+  --color-hover:      light-dark(#e6dfcd, #36322d);  /* behind a quiet button or row under the mouse */
+  --color-press:      light-dark(#e3dbc8, #3c3832);  /* the same while it is pressed, a little stronger (step 1.70); every lettering on it is at least 4.5:1 */
+  --color-accent-hover: light-dark(#1d4928, #8db287);  /* a filled button under the mouse, one shade deeper (step 1.70); its lettering 9.39:1 light, 7.33:1 dark */
+  --color-accent-press: light-dark(#193f23, #81a37b);  /* and while pressed; 10.76:1, 6.18:1 */
+  --color-error-hover: light-dark(#8f3227, #d28577);   /* a red filled button (Delete) under the mouse; 7.20:1, 6.10:1 */
+  --color-error-press: light-dark(#7b2b21, #c0796d);   /* and while pressed; 8.65:1, 5.14:1 */
+  --color-record-hover: light-dark(#8f3227, #973a32);  /* Record under the mouse; 7.34:1, 6.56:1 */
+  --color-record-press: light-dark(#7b2b21, #82322b);  /* and while pressed; 8.81:1, 7.98:1 */
+  --color-accent:     light-dark(#22552f, #9bc494);  /* "felt": links and buttons */
+  --color-accent-text: light-dark(#f8f4e9, #1b1a17); /* text on an accent background */
+  --color-accent-tint: light-dark(#dbe4cf, #2b3629); /* a light felt: behind a name marker, a timestamp chip, a suggested item */
+  --color-brass:      light-dark(#6b5216, #d3aa5c);  /* "brass": things to check, and Paused. Light: Sean's #8a6a1c darkened just enough for 4.5:1 on every ground, the bars too (it was 3.10:1 there) */
+  --color-review-mark: light-dark(#b87a00, #d3aa5c);  /* a small sign that says "something to review": a tab's review dot, the Lessons list's Status dot, the ⚑ on the notes' review row and in the jottings, and the boxed arrow beside a line with a question. Light: an amber-gold, about 3.0:1 on the page and 3.3:1 on a card, brighter than --color-brass, which was darkened for words on the bars (step 1.21) and read as brown in a sign. Dark: the brass itself. Never for words, which need 4.5:1: they keep --color-warning (step 1.70's hand test, Sean 2026-11-28) */
+  --color-brass-tint: light-dark(#f1e7cb, #352d1b);
+  --color-error:      light-dark(#a63a2d, #e79283);  /* the one red: errors, the recording dot, Delete */
+  --color-success:    light-dark(#22552f, #9bc494);  /* in the felt family */
+  --color-record:     var(--color-error);            /* the recording dot and its words */
+  --color-record-fill: light-dark(#a63a2d, #b0433a); /* a red button's fill (Record) */
+  --color-on-record:  #fbf6ea;                       /* the lettering on it, in both themes */
+  --color-paused:     var(--color-brass);            /* the recorder while paused */
+  --color-warning:    var(--color-brass);            /* things to check, such as the notes' To check box */
+  --color-name-marker: var(--color-accent-tint);     /* the pill behind a name marker */
+  --color-suggested:  var(--color-accent-tint);      /* the background of the AI's suggested practice items (step 1.19) */
+  --color-warning-tint: var(--color-brass-tint);     /* behind an open review question's concern (step 1.68) */
+  --color-scrollbar-thumb: light-dark(#b9b09a, #5f5b53);  /* scrollbars, thin and muted (step 1.55) */
+  --color-scrollbar-track: transparent;
+  --color-plan-row:   light-dark(#efeadc, #33302b);  /* a faint highlight on the practice-plan row under the mouse or holding the cursor (step 1.59) */
+  --color-time-chip:  var(--color-accent-tint);      /* behind a timestamp chip in the notes (step 1.21) */
+  --color-player-wave:     light-dark(#b9b09a, #5f5b53);  /* the player's waveform, not played yet (step 1.21) */
+  --color-player-played:   var(--color-accent);           /* the part already played */
+  --color-player-playhead: var(--color-text);
+
+  /* Fonts (step 1.21, part C): served by Tutti from static/fonts/, never
+     downloaded from elsewhere (the @font-face rules are just below :root).
+     The names after each are what shows for a moment while a font loads. */
+  --font-title: "Besley", Georgia, serif;  /* page titles and the notes' section headings, weight 600 */
+  --font-body: "Libre Franklin", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;  /* everything else: 400, 500, 600, and italic */
+  --font-code: ui-monospace, "SF Mono", Consolas, monospace;  /* text to copy exactly, such as a worker token */
+  --space-tiny: 0.25rem;
+  --space-small: 0.5rem;
+  --space: 1rem;
+  --space-large: 2rem;
+  --radius: 4px;
+  --heading-section: 1.5rem;     /* a jottings or notes section's heading (step 1.19b) */
+  --heading-subsection: 1.3rem;  /* a "###" in the notes */
+  --heading-subsection-narrow: 1.15rem;  /* the same on a phone (step 1.54), and a practice-plan category's label on the student page (step 1.59) */
+  --heading-smaller: 1.125rem;
+  --editor-gutter: 2rem;         /* the space for a section's drag handle, and a review question's arrow (step 1.68) */
+  --question-arrow: 20px;        /* a review question's arrow (step 1.68): under a line's height, so stacked arrows keep a gap */
+  --question-chevron: 14px;      /* the chevron inside it */
+  --question-arrow-touch: 44px;  /* its tap area on a touch screen */
+  --question-outline: 2px;       /* the amber outline around an open question */
+  --question-inset: 4px;         /* the room inside that outline */
+  --notes-list-indent: 2.5rem;   /* a list's indent in the notes (the browser's 40px, set so the outline can reach past it) */
+  --review-control: 1.75rem;     /* the review buttons: one size under the tool row's --tool-control (Sean 2026-11-23) */
+  --editor-handle: 1.5rem;
+  --editor-handle-touch: 2rem;
+  --editor-min-height: 16rem;
+  --tap-target: 44px;
+  --about-panel-width: 24rem;
+  --flag-answer-least: 10rem;
+  --flag-section-most: 11rem;
+  --editor-button: var(--tap-target);  /* 32px with a mouse: see below :root */
+  --editor-fade: 1.5rem;
+  --disabled-opacity: 0.45;
+  --editor-row-top: var(--top-bar-height);  /* where the editor's row sticks */
+  --drop-line: 3px;
+  --radius-pill: 999px;        /* fully rounded ends, such as the lesson page's status pill */
+  --close-button-size: 2rem;     /* a dialog's × button and a message's (step 1.50) */
+  --close-mark-length: 0.875rem; /* the ×'s two strokes, drawn in CSS */
+  --close-mark-thickness: 2px;
+  --text-small: 0.875rem;
+  --text-control: 0.875rem;      /* the words on every button, chip and menu item: 14px (step 1.70) */
+  --weight-control: 500;         /* their weight, medium; a menu item is 400 */
+  --control-line: 1.5rem;        /* their line's height, fixed, so no control changed its height when its text went from 16px to 14px */
+  --text-tab: 0.9375rem;         /* a tab's words, 15px; 400, the chosen tab 600 */
+  --text-filter-chip: 0.78125rem;  /* the Lessons list's filter chips and Clear all, 12.5px: smaller than the buttons (step 1.55) */
+  --page-title: 1.625rem;        /* every page's title and the lesson's, 26px (the lesson's on a phone: --lesson-title-phone) */
+  --lesson-time-form-width: 40rem;  /* the in-row lesson-time editor at its widest (step 1.53) */
+  --slide-time: 150ms;            /* an editor or menu sliding open or shut (step 1.53, Stage B, item 19) */
+  --slide-distance: 0.25rem;      /* how far it slides */
+  --schedule-time-width: 9.5rem;  /* the Schedule page's time column, so names line up (step 1.53) */  /* the lesson-time form at its widest (step 1.53) */
+  --text-tiny: 0.8125rem;      /* a stacked Students row's schedule line on a phone, under the instruments (step 1.56) */
+  --text-large: 1.25rem;       /* a lone sign on a button, such as the lesson's × (step 1.18.1b2b2) */      /* quiet details, such as a template section's settings */
+  --plan-column-width: 38rem;    /* a practice-plan category's column on the lesson's tab when two go across: about 70 characters, so a line's dates sit near its text (step 1.59) */
+  --plan-label-space: 0.35lh;    /* between a practice-plan category's label and its box: about a third of a line (step 1.59) */
+  --menu-reason-width: 18rem;       /* a greyed menu item's reason under it: wraps instead of widening the menu (step 1.60) */
+  --plan-row-gap: var(--space);     /* the Practice plan tab's top row: chip to status line, its "·" centered in it (step 1.60) */
+  --plan-fade: 120ms;            /* a plan row's dates giving way to its icons (step 1.59) */
+  --plan-popover-width: 20rem;   /* Edit item's popover (step 1.59) */
+  --plan-title-space: 0.5lh;     /* the room above each title but the first in a plan box: about half a line (step 1.59) */
+  --page-width: 60rem;
+  --narrow-width: 24rem;
+  --sticky-overlap: 2px;                 /* how far a sticky row reaches past its scroller's top edge (step 1.51) */
+  --named-choice-box-width: 14rem;       /* Who's who's Someone else name box (step 1.51) */
+  --year-box-width: 5.5rem;              /* a birth year's number box (step 1.62) */
+  --settings-list-width: var(--person-card-width);  /* Settings' section list: as wide as the person cards, so the left column matches on every page (Sean 2026-11-10) */
+  --settings-column: 48rem;      /* Settings' one column of cards, and My Profile's and the student page's, at every window width */
+  --heading-card: 1.5rem;        /* a card's heading (h2), and Settings' group labels beside the cards */
+  --card-padding-top: 1.5rem;    /* above a card's title on the student page and in Settings (step 1.59) */
+  --card-title-space: 0.75rem;   /* under that title */
+  --row-label-least: 6rem;       /* a row's label column at least, so a wide menu never squeezes it away */
+  --person-card-width: 25rem;    /* a person's summary card beside their tabs (step 1.18.1b3; about My Music Staff's, Sean 2026-11-10) */
+  --avatar-size-large: 4rem;      /* the student card's circle on the full page, beside the name (step 1.53's approved mockup; 6.75rem and centered from step 1.56) */
+  --avatar-initials-large: 1.5rem;
+  --icon-tiny: 0.875rem;         /* a small icon beside a line of small text (the Students rows' calendar, step 1.56) */
+  --person-name-large: 1.5rem;   /* the student's name beside the large circle */
+  --card-next-when: 1.375rem;    /* the student card's Next lesson date and time (step 1.53's approved mockup) */
+  --schedule-part-least: 28rem;  /* Lesson times and Upcoming each, side by side where both fit (step 1.53's hand test, item 9: about a 1650px window) */
+  --times-when-least: 15rem;     /* both lists' date-and-time column at its narrowest (one share; the instrument has two; item 5) */
+  --student-card-room: 1.25rem;  /* inside the student card on the full page (item 1); --space on phones */
+  --schedule-gap: 2rem;          /* between them, the muted line in its middle */
+  --player-wave-height: 2.5rem;  /* the player's waveform, 40px (step 1.21, Sean's mockup) */
+  --player-line: 2px;            /* the playhead, and each bar of the waveform */
+  --player-bar-step: 5px;        /* from one bar to the next. In px on purpose: player.js reads this number to count the bars */
+  --player-button: 2rem;         /* the player's icon buttons, 32px */
+  --player-play: 2.25rem;        /* its round Play button, 36px */
+  --player-icon: 1.125rem;       /* an icon in a player button, 18px */
+  --player-play-icon: 1rem;      /* Play's own, 16px */
+  --player-number: 7px;          /* the "15" inside the back and forward icons, in the icon's own 24-unit drawing */
+  --time-chip-triangle: 0.3em;   /* half the height of a timestamp chip's play triangle */
+  --player-touch: 2.75rem;       /* a player button on a phone: 44px to touch (step 1.21, part 4) */
+  --player-phone-air: 1.25rem;   /* the room above and below the player on a phone, 20px */
+  --record-phone-air: 0.75rem;   /* the room above and below Record and Import audio on a phone, 12px */
+  /* The phone's Record spot before there is a recording: a 44px button and its room, 68px. */
+  --record-phone-height: calc(var(--player-touch) + var(--record-phone-air) * 2);
+  --row-slide-time: 300ms;       /* every row on the lesson page that slides open or closed: the phone's Record spot and Write notes row (step 1.21) */
+  --player-phone-time-row: 1.0625rem;  /* the row of the two times under the waveform, 17px */
+  --player-phone-controls: 3.25rem;    /* the row of buttons under them, 52px */
+  /* The Record spot's one height on a phone, in every state: the air, the
+     waveform, the times and the buttons, with 4px between the rows. */
+  --player-phone-height: calc(var(--player-phone-air) * 2 + var(--player-wave-height) + var(--player-phone-time-row) + var(--player-phone-controls) + var(--space-tiny) * 2);
+  --clock-colon: 0.45ch;         /* room for a ":" in the player's clock: a little more than it needs (about 0.36 of a digit) */
+  --player-speed-width: 3.5rem;  /* the speed button: wide enough for "0.75×", so the waveform never moves when the speed changes */
+  --schedule-row-least: 3.5rem;  /* every row of both lists: two lines and their room */
+  --form-text-box-most: 24rem;   /* a name or email box in such a form, at its widest */
+  --heading-day-phone: 1.3rem;   /* Home's day on a phone: "Today, Wed, Nov 25" fits on one line beside ‹ › (step 1.53's hand test, A5) */
+  --time-box-width: 7.5rem;      /* a lesson time's Start or End box: "12:30 pm" with room */
+  --left-column-gap: var(--space);  /* between that left column (the card, the section list) and the column beside it: the student page's six tabs fit beside the card at 1366 */
+  --avatar-size: 2.75rem;        /* the initials in a circle on that card */
+  --switch-width: 2.5rem;        /* an on/off switch's track (step 1.18.1b3) */
+  --switch-height: 1.5rem;
+  --switch-knob: 1.125rem;       /* the round knob inside the track */
+  --qr-size: 12.5rem;            /* the two-step setup's QR code (step 1.50): 200 px */
+  --qr-dark: #000000;            /* always dark on light, in both themes, so every authenticator app reads it */
+  --qr-light: #ffffff;
+  --top-bar-height: 3.25rem;
+  --sidebar-width: 14rem;
+  --toast-width: 28rem;                 /* the page toasts' stack from 40rem wide (step 1.57) */
+  --sidebar-small-text: 0.875rem;       /* the navigation foot's Theme (step 1.57) */
+  --account-menu-bottom: 3.75rem;       /* a teacher's account menu, just above its button at the navigation's foot (step 1.57) */
+  --worker-dot-size: 0.75rem;  /* the dot before each Tutti worker (step 1.41a) */
+  --lesson-card-line: 1.5rem;  /* one line of a Lessons card (step 1.18.1b2b1) */
+  --lesson-card-height: calc(5 * var(--lesson-card-line) + 2 * var(--space-small) + 2px);  /* five lines, padding and border: every card the same height */
+  --content-column: 70rem;      /* the one column of a full-width page, at the page's left edge: Settings, My Profile, the student page with no lesson open (step 1.18.1b2c) */
+  --focus-ring-room: 0.375rem; /* the widest focus ring (3px) and its offset (2px), and a pixel to spare: room a scrolling box keeps so a ring at its edge isn't cut */
+  --recorder-bar-room: 6rem;            /* space under the page for the recorder bar, until recorder.js measures it */
+  --recorder-messages-max-height: 50vh; /* warnings and problems above the bar scroll beyond this */
+  --recorder-name-width: 9rem;          /* the student's name in the bar; longer names end in "…" */
+  --recorder-meter-width: 4rem;
+  --recorder-meter-width-phone: 1.5rem;
+  --tap-target: 2.75rem;                /* 44px: the smallest a finger can press reliably */
+  --fix-icon: 0.875em;                  /* the Transcript tab's ✎: about the name's letters (step 1.20) */
+  --fix-icon-room: 0.125rem;            /* the space between ✎ and its hover outline */
+  --small-icon-button: 2rem;            /* the sidebar Today row's + (its tap target is --new-lesson-height); 1.75rem until 2026-11-11 */
+  --theme-toggle-icon: 1.125rem;        /* the sidebar Theme button's sun or moon (step 1.57) */
+  --six-choice-rows: 15rem;             /* about six one-line rows: the Student dialog's names and Student ▾'s, which scroll inside (step 1.57) */
+  --new-lesson-height: var(--tap-target);  /* every New lesson button and the sidebar's +: 44px on touch, 2.25rem with a mouse (below) */
+  --new-lesson-padding: 0.875rem;       /* room at a New lesson button's sides (Sean 2026-11-10: smaller than other buttons; a little more, 2026-11-11) */
+  --new-lesson-icon: 1rem;              /* the + in every New lesson button */
+  --new-lesson-round: 2.25rem;          /* the top bar's round + on a phone: the desktop button's height (step 1.54) */
+  --tab-underline: 3px;                 /* the chosen tab's underline */
+  --tab-slide: 200ms ease;              /* how the underline slides to a newly chosen tab (none for reduced motion) */
+  --player-height: 3.375rem;            /* the lesson page's player (Chromium's audio controls); its row keeps this height */
+  --working-dot-size: 0.4em;            /* each of the working indicator's three dots */
+  --review-dot-size: 0.45em;            /* a tab's "something here to review" dot (step 1.60) */
+  --current-card-mark: 0.25rem;         /* the open lesson's card: a bar down its left edge (step 1.18.1b2b2) */
+  --list-slide-time: 200ms;             /* Hide list / Show lessons sliding the list closed or open */
+  --list-most: 24rem;                   /* the list beside a lesson at most; the lesson takes the rest (step 1.54, Sean 2026-11-11; about 40/60 at 1366 px until then) */
+  --list-least: 18rem;                  /* the list beside a lesson: one card's width at least */
+  --pane-least: 41rem;                  /* the lesson beside the list: enough for its wide layout (40rem, .lesson-page) */
+  --chip-row-height: 2.25rem;           /* the lesson page's chips row: one line, so the status pill never changes its height */
+  --tool-row-height: 2.75rem;           /* the row at the top of each lesson tab: the Jottings toolbar, the Transcript row, the Notes version line (step 1.54) */
+  --tool-control: 2.125rem;             /* every control in the lesson tabs' tool rows: the chips' height (34px), with their padding and font size; 44px tap areas on touch (step 1.54) */
+  --tool-control-padding: calc((var(--tool-control) - 1.5rem) / 2);  /* a button's room above and below its one line (1.5rem) to make it --tool-control tall */
+  --card-padding-narrow: 0.75rem;       /* a card's sides on a phone or in a narrow student panel (step 1.59, Sean's hand test) */
+  --lesson-row-gap: var(--space);       /* between the lesson's title, chips row, Record spot and tab row on a wider page (step 1.54) */
+  --lesson-stick-top: var(--top-bar-height);  /* where the lesson page's rows stick: under the top bar, or at the window's top on a phone, where the top bar scrolls away (step 1.54) */
+  --lesson-title-phone: 1.25rem;        /* the lesson's title on a phone, at most 3 lines (step 1.54) */
+  --side-head-top: 0.625rem;            /* room above a left panel's first row, so it lines up with the lesson's title row (step 1.55; measured) */
+  --page-heading-top: calc(var(--space) + var(--side-head-top) + (var(--side-head-row) - 1.5 * var(--page-title)) / 2);  /* room above every page's title beside the navigation, so each sits where the Lessons page's "Lessons" does (Sean 2026-11-14). The last part, 2.5px, is new in step 1.70: "Lessons" is centered in its 44px row, and a 26px title is 39px tall (it was 48px, filling the row) */
+  --side-head-row: 2.75rem;             /* a left panel's first row (Lessons / ← Lessons, with Hide) at least (step 1.55) */
+  --status-dot-size: 0.5rem;            /* Status ▾'s dot (step 1.55) */
+  --filter-chip-line: 1.75rem;          /* a filter chip's height, smaller than the buttons (step 1.55) */
+  --tab-fade: 1.75rem;                  /* a tab row's ‹ › at its ends, with their soft edge (step 1.54) */
+  --scroll-cue-solid: 55%;              /* where a ‹ ›'s fade turns solid, from its inner edge (step 1.64's re-check) */
+  --tab-content-top: var(--space);      /* a lesson tab's first line under its tool row: Jottings, Notes, Practice plan (step 1.64's re-check) */
+  --tab-arrow-size: 1.5rem;             /* the ‹ › themselves */
+  --chip-menu-width: 22rem;             /* the chips' menus at most */
+  --quick-actions-menu-width: 12rem;  /* Home's ▾ menu, at its narrowest */
+  --chip-menu-max-height: 70vh;         /* a longer menu scrolls inside */
+}
+
+/* With a mouse the editor's buttons and the New lesson buttons can be
+   smaller; on touch they stay 44px. */
+@media (pointer: fine) {
+  :root {
+    --editor-button: 2rem;
+    --new-lesson-height: 2.25rem;
+  }
+}
+
+/* --- Fonts ------------------------------------------------------------------ */
+
+/* @font-face tells the browser where a font's file is. The files are in
+   static/fonts/ with their licenses (see its README.md). Libre Franklin's
+   two files are "variable" fonts: one file holds every weight from 100 to
+   900, so 400, 500 and 600 need no file each. font-display: swap shows
+   the text at once in the next font on the list until the file arrives. */
+@font-face {
+  font-family: "Libre Franklin";
+  src: url("../fonts/LibreFranklin-wght.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Libre Franklin";
+  src: url("../fonts/LibreFranklin-Italic-wght.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Besley";
+  src: url("../fonts/Besley-SemiBold.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* For a piece's title in italics inside a heading. */
+@font-face {
+  font-family: "Besley";
+  src: url("../fonts/Besley-SemiBoldItalic.woff2") format("woff2");
+  font-weight: 600;
+  font-style: italic;
+  font-display: swap;
+}
+
+/* --- Page basics ------------------------------------------------------------ */
+
+/* Widths include padding and borders, which makes layouts easier to reason about. */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+/* The hidden attribute always hides (step 1.18.1a). The browser's own
+   [hidden] rule is weaker than any "display" rule in this file, so a
+   class such as .import-progress { display: flex } would otherwise show
+   an element its script or template hid (found in the 1.17e.1b hand
+   test). !important makes hidden win everywhere: to show an element,
+   remove its hidden attribute. */
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  line-height: 1.5;
+  color: var(--color-text);
+  background: var(--color-background);
+}
+
+a {
+  color: var(--color-accent);
+}
+
+/* A page heading wider than a phone (a long surname at 320 pixels) breaks
+   inside a word only when that word can't fit on a line by itself. */
+h1 {
+  font-size: var(--page-title);
+  overflow-wrap: break-word;
+}
+
+/* Page titles and the notes' section headings are in the title font
+   (step 1.21, part C). A heading typed in Jottings or a practice plan
+   box stays in the body font. */
+h1,
+.notes-section :is(h3, h4),
+.markdown-editor-notes :is(h1, h2, h3) {
+  font-family: var(--font-title);
+  font-weight: 600;
+}
+
+.markdown-editor-text:not(.markdown-editor-notes) h1 {
+  font-family: inherit;
+}
+
+/* Hidden until a keyboard user presses Tab, then lets them jump past the navigation. */
+.skip-link {
+  position: absolute;
+  left: -999px;
+}
+.skip-link:focus {
+  left: var(--space);
+  top: var(--space);
+  padding: var(--space-small);
+  background: var(--color-surface);
+}
+
+/* Hidden on screen but still read by screen readers, such as the recorder's
+   announcements ("Recording", "Paused"). */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Scrollbars, site-wide (step 1.55): thin and muted, in the theme's
+   colors. scrollbar-color is inherited from the root; scrollbar-width
+   isn't, so every element gets it (a rule with a class, such as a tab
+   row's "none", still wins). */
+:root {
+  scrollbar-color: var(--color-scrollbar-thumb) var(--color-scrollbar-track);
+}
+
+* {
+  scrollbar-width: thin;
+}
+
+/* --- Toasts ----------------------------------------------------------------- */
+
+/* Every page message floats in one stack (step 1.57, Open item 82;
+   templates/_page_toasts.html, page_navigation.js 13) that never moves
+   the page. From 40rem it is centered over the main column just under
+   the top bar, where only the page's heading text is, never ⋯, ×,
+   Hide list, the chips row, the Record spot or a toolbar (checked by
+   lessons/tests/test_page_toasts_in_browser.py); on a phone it sits at
+   the window's foot, above the recorder bar while it is open.
+   pointer-events: none lets clicks pass through the empty stack to the
+   page; each toast takes them again. The recorder's own toast
+   (lessons/_recorder.html) stays in the bottom-right corner. */
+.toast-stack {
+  --toast-stack-left: 0px;  /* the main column's left edge: the sidebar's width once it shows */
+  position: fixed;
+  top: calc(var(--top-bar-height) + var(--space-small));
+  left: calc(var(--toast-stack-left) + (100vw - var(--toast-stack-left)) / 2);
+  transform: translateX(-50%);
+  z-index: 30;
+  display: grid;
+  gap: var(--space-small);
+  width: min(var(--toast-width), calc(100vw - var(--toast-stack-left) - 2 * var(--space)));
+  pointer-events: none;
+}
+
+@media (min-width: 60rem) {
+  .has-navigation .toast-stack {
+    --toast-stack-left: var(--sidebar-width);
+  }
+}
+
+/* From 75rem the full student page's tab row (and the lesson's title
+   beside the list) starts right under the top bar, so the stack sits over
+   the top bar's empty middle instead, between the title on the left and
+   New lesson on the right (measured 2026-11-14: at 1200px the title's
+   words end near 260px and New lesson starts at 996px; a two-line toast
+   ends at about 72px, above every page's first row). */
+@media (min-width: 75rem) {
+  .toast-stack {
+    top: var(--space-tiny);
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .toast-stack {
+    top: auto;
+    bottom: var(--space);
+    left: var(--space);
+    transform: none;
+    width: calc(100vw - 2 * var(--space));
+  }
+
+  /* Above the recorder bar while it is open (recorder.js measures it). */
+  :root[data-recorder-active] .toast-stack {
+    bottom: calc(var(--recorder-bar-height, var(--recorder-bar-room)) + var(--space));
+  }
+}
+
+.toasts {
+  display: grid;
+  gap: var(--space-small);
+}
+
+/* A list with nothing in it. */
+.toasts:empty {
+  display: none;
+}
+
+.toast {
+  margin: 0;
+  padding: var(--space-small) var(--space);
+  background: var(--color-surface);
+  color: var(--color-text);
+  border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-success);
+  border-radius: var(--radius);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+  pointer-events: auto;
+}
+
+.toast-error {
+  border-left-color: var(--color-error);
+}
+
+.toast-info {
+  border-left-color: var(--color-accent);
+}
+
+/* An error or information toast: its words, then its × at the end of
+   the first line. */
+.toast-dismissible {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-small);
+  padding-right: var(--space-small);
+}
+
+/* The × itself: drawn like a dialog's × (.choice-dialog-close, below). */
+
+/* A success fades out after 5 seconds and is then taken away
+   (page_navigation.js). The pointer over it, or the keyboard inside it,
+   pauses the countdown. */
+.toasts .toast-success {
+  animation: toast-fade-out 0.4s ease-in 5s forwards;
+}
+
+.toasts .toast:hover,
+.toasts .toast:focus-within {
+  animation-play-state: paused;
+}
+
+@keyframes toast-fade-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+/* With reduced motion: no fade, it simply goes after 5 seconds. */
+@keyframes toast-hide {
+  to {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .toasts .toast-success {
+    animation: toast-hide 0s 5s forwards;
+  }
+}
+
+/* --- Forms ------------------------------------------------------------------ */
+
+/* Each field (label, box, help text) stacked, with space between fields. */
+.stacked-form > div,
+.stacked-form .form-section > div {
+  margin-bottom: var(--space);
+}
+
+.stacked-form label {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+.stacked-form input,
+.stacked-form select,
+.stacked-form textarea {
+  width: 100%;
+  padding: var(--space-small);
+  font: inherit;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+/* A group of radio buttons (such as Light / Dark / System) comes inside a
+   fieldset, with a legend as its label. */
+.stacked-form fieldset {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.stacked-form legend {
+  font-weight: 600;
+  margin-bottom: 0.25rem;
+}
+
+/* Each radio button or checkbox sits on one line with its label, in normal
+   weight. :has(> input[...]) picks only labels that hold one. */
+.stacked-form label:has(> input[type="radio"]),
+.stacked-form label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: var(--space-small);
+  font-weight: normal;
+}
+
+.stacked-form input[type="radio"],
+.stacked-form input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+/* An on/off switch (step 1.18.1b3, templates/_switch.html): a real
+   checkbox with role="switch", drawn as a track with a round knob. The
+   box itself stays in place, see-through and the size of the track, so
+   clicks, Space, focus and form posts all work as a checkbox's do. Off:
+   a muted track, the knob at the left; on: the accent color, the knob at
+   the right. Its notes show one at a time, following :checked. Since
+   Sean's 2026-11-10 layout pass it is a row (.row): the label and its
+   note on the left, the switch on the right. */
+.switch {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: var(--tap-target);
+  cursor: pointer;
+}
+
+.stacked-form .switch input[type="checkbox"],
+.switch input[type="checkbox"] {
+  position: absolute;
+  left: 0;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+  /* Above the drawn track, so a click or tap lands on the box itself. */
+  z-index: 1;
+}
+
+.switch-track {
+  position: relative;
+  flex: none;
+  width: var(--switch-width);
+  height: var(--switch-height);
+  border-radius: var(--radius-pill);
+  background: var(--color-text-muted);
+  transition: background-color 150ms;
+}
+
+.switch-track::after {
+  content: "";
+  position: absolute;
+  top: calc((var(--switch-height) - var(--switch-knob)) / 2);
+  left: calc((var(--switch-height) - var(--switch-knob)) / 2);
+  width: var(--switch-knob);
+  height: var(--switch-knob);
+  border-radius: 50%;
+  background: var(--color-surface);
+  transition: transform 150ms;
+}
+
+.switch input:checked + .switch-track {
+  background: var(--color-accent);
+}
+
+.switch input:checked + .switch-track::after {
+  transform: translateX(calc(var(--switch-width) - var(--switch-height)));
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.switch-label {
+  cursor: pointer;
+}
+
+.switch-field:has(input:checked) .switch-note-off,
+.switch-field:has(input:not(:checked)) .switch-note-on {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch-track,
+  .switch-track::after {
+    transition: none;
+  }
+}
+
+/* Help text under a field, such as the password rules. */
+.stacked-form .helptext,
+.stacked-form .helptext ul {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+/* Django marks error messages with the "errorlist" class. */
+.errorlist {
+  color: var(--color-error);
+  padding-left: 1.25rem;
+}
+
+/* Three kinds of button (step 1.70, DECISIONS.md "Three kinds of
+   button"). Filled, this rule: the one main action in an area. Outlined
+   (.button-quiet, .chip): what opens a menu, holds a choice or starts
+   work, and a worded button in a tool row. Bare (.button-link, a menu's
+   items, tabs, icons such as ⋯ and ×): navigation and icons. The words
+   are 14px medium on a fixed 24px line, so a control is as tall as it
+   was with 16px words. */
+button {
+  padding: var(--space-small) var(--space);
+  font: inherit;
+  font-size: var(--text-control);
+  font-weight: var(--weight-control);
+  line-height: var(--control-line);
+  border: none;
+  border-radius: var(--radius);
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  cursor: pointer;
+  /* A button's words never wrap or break mid-word (Sean 2026-11-11).
+     Chips and menu items, which hold names and longer words, may wrap
+     (their own rules below). */
+  white-space: nowrap;
+}
+
+/* A link that looks like a button, such as "Add student". */
+.button {
+  display: inline-block;
+  white-space: nowrap;
+  padding: var(--space-small) var(--space);
+  font-size: var(--text-control);
+  font-weight: var(--weight-control);
+  line-height: var(--control-line);
+  border-radius: var(--radius);
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+  text-decoration: none;
+}
+
+/* A button that looks like a link, such as "Sign out" in the navigation
+   bar. Since Sean 2026-11-10 every link that acts on the page (Edit,
+   Delete, + Add note, Paste a list, Suspend…) is one of these, so Tab
+   reaches it in every browser (Safari and Vivaldi skip plain links). */
+.button-link {
+  padding: 0;
+  /* The size and line of the text it sits in, as a link has. */
+  font-size: inherit;
+  font-weight: normal;
+  line-height: inherit;
+  text-align: inherit;
+  background: none;
+  color: var(--color-accent);
+  text-decoration: underline;
+}
+
+/* Its form, when it opens a page (method="get", so without JavaScript
+   the button opens the same page the link did): it sits in the line like
+   the link it replaced. */
+.link-form {
+  display: inline;
+  margin: 0;
+}
+
+/* --- Hover and press (step 1.70) ----------------------------------------------- */
+
+/* Every button answers the mouse and a press (DECISIONS.md "Three kinds
+   of button"). Outlined and bare buttons get the --color-hover fill;
+   filled ones go one shade deeper; while pressed (:active) each goes a
+   little stronger again. The change fades over --slide-time, with no
+   fade under reduced motion. Never on a disabled or aria-disabled
+   button. Hover only where the device can hover (@media (hover: hover)),
+   so it never sticks on a phone after a tap.
+
+   These rules are last in the file and each selector counts as two
+   classes (:where() adds nothing), so they win over a button's resting
+   look and lose to the more exact hover rules written earlier (a menu
+   item's, Dismiss all's underline), which stay as they were. A
+   .button-link is a link in its looks and gets none of this. */
+button,
+.button,
+.chip,
+.lesson-tab {
+  transition: background-color var(--slide-time) ease, border-color var(--slide-time) ease, color var(--slide-time) ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button,
+  .button,
+  .chip,
+  .lesson-tab {
+    transition: none;
+  }
+}
+
+/* Write notes' ▾ takes its look from the half beside it (a :has() rule,
+   which the browser works out a moment after the button is drawn), so
+   with a fade it came in from another color as the page loaded (seen in
+   a browser test). It changes at once instead. */
+.split-button-more {
+  transition: none;
+}
+
+@media (hover: hover) {
+  /* Filled: a bare <button>, .button, New lesson, Write notes' two halves,
+     the recorder's main button, Play. */
+  :is(button:not([class]), .button, .busy-button, .new-lesson-button:not(.new-lesson-no-recording), .split-button-main, .split-button-more, .player-play, .recorder-button:not(.recorder-button-quiet, .recorder-button-danger)):hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background-color: var(--color-accent-hover);
+  }
+
+  :is(.danger-button, .recorder-confirm-discard):hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background-color: var(--color-error-hover);
+  }
+
+  .record-page-button:hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background-color: var(--color-record-hover);
+  }
+
+  /* Outlined and bare. */
+  :is(.button-quiet, .chip:not(.chip-plain, .filter-chip), .new-lesson-no-recording, .lesson-tab, .recorder-button-quiet, .recorder-button-danger, .markdown-toolbar > button, .editor-icon-button):hover:where(:not(:disabled, [aria-disabled="true"])) {
+    background-color: var(--color-hover);
+  }
+}
+
+/* Pressed: after the hover rules, so a press shows while the mouse is
+   still on the button, and on a phone too. */
+:is(button:not([class]), .button, .busy-button, .new-lesson-button:not(.new-lesson-no-recording), .split-button-main, .split-button-more, .player-play, .recorder-button:not(.recorder-button-quiet, .recorder-button-danger)):active:where(:not(:disabled, [aria-disabled="true"])) {
+  background-color: var(--color-accent-press);
+}
+
+:is(.danger-button, .recorder-confirm-discard):active:where(:not(:disabled, [aria-disabled="true"])) {
+  background-color: var(--color-error-press);
+}
+
+.record-page-button:active:where(:not(:disabled, [aria-disabled="true"])) {
+  background-color: var(--color-record-press);
+}
+
+:is(.button-quiet, .chip:not(.chip-plain, .filter-chip), .new-lesson-no-recording, .lesson-tab, .recorder-button-quiet, .recorder-button-danger, .markdown-toolbar > button, .editor-icon-button, .menu-item, .choice-row, .top-bar-button, .player-button, .theme-toggle):active:where(:not(:disabled, [aria-disabled="true"])) {
+  background-color: var(--color-press);
+}
+
+/* --- From site.css: Cards --- */
+
+.card {
+  margin-bottom: var(--space-large);
+  padding: var(--space) var(--space-large) var(--space-large);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+}
+
+/* --- From site.css: Cards never grow wider than the screen --- */
+
+/* Cards never grow wider than the screen: long words or email addresses
+   (such as a consent source with no spaces) break onto the next line. */
+.card {
+  overflow-wrap: anywhere;
+}
+
+/* --- From site.css: Muted text --- */
+
+/* Gray text for side notes, such as "(archived studio)". */
+.muted {
+  color: var(--color-text-muted);
+}
+
+/* --- From site.css: Outlined buttons --- */
+
+/* An outlined button for the less likely choice, such as "Import again". */
+.button-quiet {
+  background: none;
+  color: var(--color-text);
+  border: 1px solid var(--color-control-border);
+}
+
+/* An icon has no outline (step 1.70): ⋯, ⓘ, the practice plan's icons, a
+   dialog's or message's ×. Nor has "« Hide list", "» Show lessons" or
+   "» Show student", which is navigation; each keeps its words (step
+   1.54). The 1px edge stays, clear, so none of them changed size. */
+.button-quiet:is(.more-button, .editor-icon-button, .plan-icon, .choice-dialog-close, .message-dismiss, .list-hide, .list-show, .list-show-student) {
+  border-color: transparent;
+}
+
+/* A typed sign (⋯, ‹ ›, ×) is an icon, not words: it keeps the size and
+   weight it had before the words went to 14px medium. */
+:is(.more-button, .notes-more-button, .plan-more-button, .transcript-more-button) {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+:is(.tab-scroll, .toolbar-scroll, .toast-close) {
+  font-weight: 600;
+}
+
+/* --- From site.css: Chips --- */
+
+/* A chip: a button (or, view only, a link or plain words) with the
+   student or the template. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-tiny);
+  max-width: 100%;
+  white-space: normal;
+  padding: var(--space-tiny) var(--space-small);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-control);
+  font-weight: var(--weight-control);
+  line-height: var(--control-line);
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.chip-plain {
+  color: var(--color-text-muted);
+}
+
+/* --- From site.css: Choice dialogs and the drawn × --- */
+
+/* The Student and Move dialogs (step 1.16d, 1.18.1b2a; opened by dialogs.js). The
+   dialog itself has no padding, so a click on it is a click on the dimmed
+   area around the box (which closes it); the box inside has the padding.
+   The list scrolls inside the dialog when it is taller than the screen. */
+.choice-dialog {
+  width: min(28rem, calc(100vw - 2 * var(--space)));
+  max-height: calc(100dvh - 2 * var(--space));
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.choice-dialog-body {
+  padding: var(--space);
+}
+
+.choice-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-small);
+}
+
+.choice-dialog-header h2 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+/* A dialog's × and a message's (step 1.50, Sean's hand test: the typed ×
+   sat off center on Windows, where each font puts the × at its own
+   height). The button is a square; its × is two strokes drawn with CSS,
+   crossed at its exact center, the same in every font. The "×" typed in
+   the button stays for a page shown without this stylesheet; font-size 0
+   hides it, and the aria-label names the button. */
+.choice-dialog-close,
+.message-dismiss {
+  position: relative;
+  flex-shrink: 0;
+  width: var(--close-button-size);
+  height: var(--close-button-size);
+  padding: 0;
+  font-size: 0;
+  line-height: 0;
+}
+
+.choice-dialog-close::before,
+.choice-dialog-close::after,
+.message-dismiss::before,
+.message-dismiss::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--close-mark-length);
+  height: var(--close-mark-thickness);
+  border-radius: var(--close-mark-thickness);
+  background: currentColor;
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.choice-dialog-close::after,
+.message-dismiss::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
+/* High-contrast mode replaces background colors: keep the strokes in the
+   text's color there too. */
+@media (forced-colors: active) {
+  .choice-dialog-close::before,
+  .choice-dialog-close::after,
+  .message-dismiss::before,
+  .message-dismiss::after {
+    background: ButtonText;
+  }
+}
+
+/* --- From site.css: A row of buttons, and dialogs' buttons on a phone --- */
+
+/* A row of buttons (Save and Cancel, Delete and Cancel): one shared gap
+   everywhere, as the Practice plan's edit boxes have (Sean 2026-11-14).
+   The Fix and edit boxes' rows use the same gap. */
+.form-actions,
+.transcript-fix-actions,
+.edit-box-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-small);
+}
+
+/* A dialog's buttons: one line on a computer (the Regenerate dialog is
+   wider for its three), with the shared gap; on a phone they stack full
+   width, the main button first and Cancel last (Sean 2026-11-11). */
+.choice-dialog.confirm-dialog:has(#regenerate-then-button) {
+  /* 42rem: the three buttons on one line inside the question look's 2rem sides. */
+  width: min(42rem, calc(100vw - 2 * var(--space)));
+}
+
+/* A choice dialog with the question look: its body adds no padding of
+   its own (the dialog's is Transfer's). */
+.confirm-dialog .choice-dialog-body {
+  padding: 0;
+}
+
+@media (width < 40rem) {
+  :is(.choice-dialog, .recorder-confirm, .confirm-dialog) .form-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* --- From site.css: Red buttons and links --- */
+
+/* Delete links and buttons are red, so they're never pressed by mistake. */
+.danger-link {
+  color: var(--color-error);
+}
+
+.danger-button {
+  background: var(--color-error);
+  color: var(--color-accent-text);
+}
+
+/* --- From site.css: Question dialogs --- */
+
+/* The "Discard this recording?" box. ::backdrop is the dimmed page behind it. */
+.recorder-confirm,
+/* Every question dialog (the shared question dialog, the leave dialog, and
+   the choice dialogs that ask one: Move this lesson, the notes' Delete
+   version, Regenerate, Make again and Update the plan again, which carry
+   this class too) has one width and one padding, Transfer's (Sean's 1.53
+   hand test of 756a038, item 2). */
+.confirm-dialog {
+  width: min(24rem, calc(100vw - 2 * var(--space)));
+  max-width: none;
+  padding: var(--space) var(--space-large) var(--space-large);
+  /* Centered in the window, whatever the recorder panel around it does. */
+  margin: auto;
+  inset: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.recorder-confirm::backdrop,
+.confirm-dialog::backdrop,
+.choice-dialog::backdrop {
+  background: rgb(0 0 0 / 0.4);
+}
+
+.recorder-confirm h2,
+.confirm-dialog h2 {
+  font-size: 1.125rem;
+}
+
+/* --- From site.css: Icons --- */
+
+/* An icon from templates/icons/, the size of the text around it. */
+.icon {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.icon svg {
+  width: 1.25rem;
+  height: 1.25rem;
+}
+
+/* --- From site.css: The top bar --- */
+
+/* The bar across the top of every page: ☰ button, page title, account button.
+   position: sticky keeps it at the top while the page scrolls. */
+.top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--space-small);
+  height: var(--top-bar-height);
+  padding: 0 var(--space-small);
+  background: var(--color-bar);
+  border-bottom: 1px solid var(--color-border);
+}
+
+/* Muted text on the bars is a little darker than elsewhere, for contrast
+   on their darker ground (step 1.21, part C). Setting the variable here
+   changes it for everything inside the top bar and the sidebar. A menu
+   or panel that opens from them is a card again and takes the usual one. */
+.top-bar,
+.main-menu {
+  --color-text-muted: var(--color-bar-text-muted);
+}
+
+.top-bar [popover],
+.main-menu [popover] {
+  --color-text-muted: var(--color-text-muted-paper);
+}
+
+/* --- From site.css: The top bar's title --- */
+
+/* The title takes the space left over. A long title is cut off with "…"
+   instead of pushing the account button off the screen. */
+.top-bar-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 700;
+}
+
+/* --- From site.css: The Theme button (a sun or a moon) --- */
+
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--small-icon-button);
+  height: var(--small-icon-button);
+  padding: 0;
+  color: var(--color-text-muted);
+  background: none;
+  border: none;
+  border-radius: var(--radius);
+}
+
+.theme-toggle:hover {
+  color: var(--color-text);
+  background: var(--color-hover);
+}
+
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.theme-toggle .icon svg {
+  width: var(--theme-toggle-icon);
+  height: var(--theme-toggle-icon);
+}
+
+/* A sun while the dark theme shows (a click brings light), a moon while
+   the light one does. System shows whichever the device is set to. */
+.theme-toggle-sun {
+  display: none;
+}
+
+:root:has(#theme-marker[data-theme="dark"]) .theme-toggle-sun {
+  display: inline-flex;
+}
+
+:root:has(#theme-marker[data-theme="dark"]) .theme-toggle-moon {
+  display: none;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:has(#theme-marker[data-theme="system"]) .theme-toggle-sun {
+    display: inline-flex;
+  }
+
+  :root:has(#theme-marker[data-theme="system"]) .theme-toggle-moon {
+    display: none;
+  }
+}

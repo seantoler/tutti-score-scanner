@@ -1,0 +1,57 @@
+// host-contract.js — what the scanner module needs from the app it runs in.
+//
+// The scanner (photos in, PDFs out) is one module that runs in three kinds
+// of "host":
+//   - the stand-alone web app (app/js/standalone-host.js): the library is
+//     kept in the browser on this device, PDFs leave through the Share menu
+//     or a Save dialog;
+//   - Tutti Studio, later: the library is kept on the Tutti server, and
+//     Tutti's own toasts and question dialog are used;
+//   - the Android and iOS apps, later: the same web app inside a native
+//     shell (Capacitor), with the phone's own share sheet and storage.
+// The module never asks which host it is in. It only calls the functions
+// below, and each host supplies them its own way. That is what lets the
+// same code slot into Tutti Studio unchanged.
+//
+// A host is a plain object:
+//
+//   name                 'standalone', 'tutti-studio', 'android' or 'ios' (shown in no screen; for logs and tests)
+//   library.list()       → Promise of every piece: [{ id, title, composer, book, pages, addedAt, ... }]
+//   library.get(id)      → Promise of one piece, or null
+//   library.save(piece)  → Promise of the saved piece (a new one gets its id here)
+//   library.remove(id)   → Promise, done when it's gone
+//   files.put(key, blob) → Promise: keeps a photo, a cleaned page or a PDF
+//   files.get(key)       → Promise of the Blob, or null
+//   files.remove(key)    → Promise
+//   pickPhotos({ camera }) → Promise of the chosen photos (File[]); camera true opens the camera
+//   exportPdf(blob, fileName) → Promise of 'shared', 'saved', 'downloaded' or 'cancelled'
+//   toast({ kind, text })     kind 'success' (fades after 5 s), 'info' or 'error' (stay until ×)
+//   ask({ title, text, action, danger }) → Promise of true (the action) or false (Cancel):
+//                        Tutti's "Are you sure?" question, the action button first, Cancel last
+//
+// Photos and pages never leave the device in the stand-alone and native
+// hosts. A Tutti Studio host sends them only to the teacher's own Tutti server.
+
+const REQUIRED_FUNCTIONS = [
+  'library.list', 'library.get', 'library.save', 'library.remove',
+  'files.put', 'files.get', 'files.remove',
+  'pickPhotos', 'exportPdf', 'toast', 'ask',
+];
+
+// Throws a plain-words error when a host is missing something, so a mistake
+// in a new host shows at once instead of when a button is pressed.
+export function checkHost(host) {
+  if (!host || typeof host !== 'object') {
+    throw new Error('The scanner needs a host object (see host-contract.js).');
+  }
+  const missing = [];
+  for (const path of REQUIRED_FUNCTIONS) {
+    const [first, second] = path.split('.');
+    const value = second ? host[first] && host[first][second] : host[first];
+    if (typeof value !== 'function') missing.push(path);
+  }
+  if (missing.length > 0) {
+    throw new Error(`The scanner's host "${host.name || 'unnamed'}" is missing: ${missing.join(', ')}.`);
+  }
+  return host;
+}

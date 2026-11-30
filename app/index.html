@@ -1,0 +1,66 @@
+<!doctype html>
+<!--
+index.html — the stand-alone Tutti Score Scanner web app.
+
+It is only a frame: Tutti's top bar with the app's name and the Theme
+button, the toasts' stack and the shared question dialog (both in Tutti
+Studio's own markup), and an empty element where the scanner module draws
+itself (scanner/scanner-module.js). Inside Tutti Studio this file isn't
+used: a Tutti page gives the module its own element and host (docs/MODULE.md).
+
+Everything is served from this folder and ../engine/; nothing is
+downloaded from another site, fonts included.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tutti Score Scanner</title>
+  <meta name="description" content="Turns photos of printed sheet music into flat, clean PDFs, on this device.">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/app-icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/app-icon-180.png">
+  <!-- The top bar's color behind the phone's status bar, light and dark (--color-bar). -->
+  <meta name="theme-color" content="#d5cab0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#191715" media="(prefers-color-scheme: dark)">
+  <link rel="stylesheet" href="css/tutti-design.css">
+  <link rel="stylesheet" href="css/scanner.css">
+  <script type="module" src="js/start.js"></script>
+</head>
+<body>
+  <span id="theme-marker" data-theme="system" hidden></span>
+  <script src="js/theme.js"></script>
+
+  <header class="top-bar standalone-top-bar">
+    <span class="top-bar-title">Tutti Score Scanner</span>
+    <button type="button" class="theme-toggle" data-theme-toggle aria-label="Switch to dark theme">
+      <!-- Copies of Tutti Studio's templates/icons/sun.svg and moon.svg (Lucide, ISC license: icons/LICENSE). -->
+      <span class="icon theme-toggle-sun" aria-hidden="true"><svg class="lucide lucide-sun" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4" /><path d="M12 2v2" /><path d="M12 20v2" /><path d="m4.93 4.93 1.41 1.41" /><path d="m17.66 17.66 1.41 1.41" /><path d="M2 12h2" /><path d="M20 12h2" /><path d="m6.34 17.66-1.41 1.41" /><path d="m19.07 4.93-1.41 1.41" /></svg></span>
+      <span class="icon theme-toggle-moon" aria-hidden="true"><svg class="lucide lucide-moon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" /></svg></span>
+    </button>
+  </header>
+
+  <main class="standalone-page">
+    <div data-score-scanner>
+      <noscript><p>Tutti Score Scanner needs JavaScript to run.</p></noscript>
+    </div>
+  </main>
+
+  <!-- Tutti Studio's toast stack (templates/_page_toasts.html): errors, information, successes. -->
+  <div class="toast-stack" data-toast-stack>
+    <div id="page-alerts" class="toasts"></div>
+    <div id="page-notices" class="toasts" role="status"></div>
+    <div id="page-toasts" class="toasts" role="status"></div>
+  </div>
+
+  <!-- Tutti Studio's shared question dialog ("Are you sure?"): the action first, Cancel last. -->
+  <dialog id="question-dialog" class="confirm-dialog question-dialog" aria-labelledby="question-dialog-title" aria-describedby="question-dialog-text">
+    <h2 id="question-dialog-title" data-question-title></h2>
+    <p id="question-dialog-text" data-question-text></p>
+    <form method="dialog" class="form-actions">
+      <button type="submit" value="action" data-question-action></button>
+      <button type="submit" value="cancel" class="button-quiet" data-question-cancel>Cancel</button>
+    </form>
+  </dialog>
+</body>
+</html>
