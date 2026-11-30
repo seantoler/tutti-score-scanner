@@ -13,13 +13,16 @@
 //   --pgm DIR                 also write each page as a .pgm image into DIR (for tests)
 //   --time                    print how long each photo took
 //   --report                  print one line per page: name and staves found (used by tools/check.mjs)
+//   --flat                    the pictures are pages a flattening model has already unrolled and turned upright
+//   --model FILE.onnx         flatten each page first with the Flattener model (dewarp.onnx), then let the staves do the fine work
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { processImage, compose, detectLayout, buildPdf, deflate, toBits600, DPI } from '../src/score-engine.js';
+import { modelFlatten, cropPage, MODEL_INPUT } from '../src/model-flatten.js';
 
 const args = process.argv.slice(2), files = [];
-const opt = { profile: 'phone', out: 'out.pdf', bw: false, page: '9x12', skip: [], pgm: null, time: false, report: false };
+const opt = { profile: 'phone', out: 'out.pdf', bw: false, page: '9x12', skip: [], pgm: null, time: false, report: false, flat: false, model: null };
 for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === '--profile') opt.profile = args[++i];
@@ -30,6 +33,8 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--pgm') opt.pgm = args[++i];
   else if (a === '--time') opt.time = true;
   else if (a === '--report') opt.report = true;
+  else if (a === '--flat') opt.flat = true;
+  else if (a === '--model') opt.model = args[++i];
   else files.push(a);
 }
 if (!files.length) { console.error('Give one or more photos. See the top of this file for options.'); process.exit(1); }
@@ -37,13 +42,21 @@ const [pageW, pageH] = opt.page.split('x').map(Number);
 
 async function rgbaOf(img) { const { data, info } = await img.ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { data: new Uint8Array(data), w: info.width, h: info.height }; }
 
+// the model runs with onnxruntime-node here; the app will use onnxruntime-web with the same model file
+let infer = null;
+if (opt.model) {
+  const ort = await import('onnxruntime-node');
+  const session = await ort.InferenceSession.create(opt.model);
+  infer = async input => (await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, MODEL_INPUT.height, MODEL_INPUT.width]) }))[session.outputNames[0]].data;
+}
 const pages = [];
 for (const f of files) {
   const t0 = Date.now();
   const base = sharp(f).rotate(); // apply the camera's orientation tag, as browsers do
   const meta = await sharp(await base.clone().toBuffer()).metadata();
   let rot = 0, parts;
-  if (opt.profile === 'phone') {
+  if (opt.flat) parts = [[0, 1]];
+  else if (opt.profile === 'phone') {
     // small preview: which way up, and where the page(s) are
     const ps = 1600 / Math.max(meta.width, meta.height);
     const pv = await rgbaOf(base.clone().resize(Math.round(meta.width * ps), Math.round(meta.height * ps)));
@@ -53,7 +66,16 @@ for (const f of files) {
   const quarter = rot === 90 || rot === 270, Hu = quarter ? meta.width : meta.height;
   const s = Math.min(1.6, Math.max(0.6, 4272 / Hu));
   const full = await rgbaOf(base.clone().rotate(rot).resize(Math.round((quarter ? meta.height : meta.width) * s), Math.round(Hu * s), { kernel: 'lanczos3' }));
-  const out = processImage(full.data, full.w, full.h, { layout: 'auto', eraseColor: true, pageW, pageH, parts, profile: opt.profile });
+  let out;
+  if (infer) { // each page: cut out, flattened by the model, then finished by the engine
+    out = [];
+    for (let i = 0; i < parts.length; i++) {
+      const crop = cropPage(full.data, full.w, full.h, parts[i]);
+      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272 });
+      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true });
+      out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });
+    }
+  } else out = processImage(full.data, full.w, full.h, { layout: 'auto', eraseColor: true, pageW, pageH, parts, profile: opt.profile, preflattened: opt.flat });
   for (const p of out) {
     if (p.error) console.log(`${path.basename(f)} (${p.side}): skipped, ${p.error}`);
     else pages.push({ name: `${path.basename(f, path.extname(f))}${p.side === 'single' ? '' : '-' + p.side}`, pg: p });
@@ -64,7 +86,9 @@ const keep = pages.filter((_, i) => !opt.skip.includes(i));
 if (!keep.length) { console.error('No pages came out.'); process.exit(1); }
 // all pages share one staff width so they line up when you turn pages (same rule as the app)
 const ws = keep.map(k => k.pg.Wr).sort((a, b) => a - b);
-const staffPx = Math.min(ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.75))], (pageW - 0.5) * DPI);
+let staffPx = Math.min(ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.75))], (pageW - 0.5) * DPI);
+// a preflattened page shows the whole sheet, title to copyright line: make sure the tallest one fits
+if (opt.flat || opt.model) for (const k of keep) staffPx = Math.min(staffPx, k.pg.Wr * (pageH - 0.5) * DPI / (k.pg.cb - k.pg.ct + 1));
 if (opt.report) keep.forEach(k => console.log(`PAGE ${k.name} staves=${k.pg.staves}`));
 const PW = Math.round(pageW * DPI), PH = Math.round(pageH * DPI), imgs = [];
 if (opt.pgm) fs.mkdirSync(opt.pgm, { recursive: true });

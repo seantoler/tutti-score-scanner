@@ -5,3 +5,4 @@ test-photos/*
 !test-photos/README.md
 .DS_Store
 Thumbs.db
+models/
