@@ -489,6 +489,17 @@ function rotRGBA(a, w, h) { // 90 degrees clockwise; result is h wide, w tall
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = (y * w + x) * 4, d = (x * h + (h - 1 - y)) * 4; o[d] = a[s]; o[d + 1] = a[s + 1]; o[d + 2] = a[s + 2]; o[d + 3] = 255; }
   return o;
 }
+// For each pixel, the share (0 to 1) of the (2r+1) × (2r+1) square around it
+// that is at least as bright as \`bright\`: how much paper surrounds it.
+const PAPER_BRIGHT = 0.75, PAPER_AROUND_R = 8, PAPER_AROUND_MIN = 0.4;
+function paperAround(g, w, h, bright, r) {
+  const W1 = w + 1, sum = new Int32Array(W1 * (h + 1)), out = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) { let run = 0; for (let x = 0; x < w; x++) { run += g[y * w + x] >= bright ? 1 : 0; sum[(y + 1) * W1 + x + 1] = sum[y * W1 + x + 1] + run; } }
+  for (let y = 0; y < h; y++) { const y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
+    for (let x = 0; x < w; x++) { const x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
+      out[y * w + x] = (sum[y1 * W1 + x1] - sum[y0 * W1 + x1] - sum[y1 * W1 + x0] + sum[y0 * W1 + x0]) / ((y1 - y0) * (x1 - x0)); } }
+  return out;
+}
 function layoutScan(rgba, w, h) {
   const n = w * h, g = new Uint8Array(n), col = new Uint8Array(n);
   for (let i = 0, j = 0; i < n; i++, j += 4) {
@@ -500,9 +511,24 @@ function layoutScan(rgba, w, h) {
   const colD = dilateMask(col, w, h, 4);
   const hist = new Float64Array(256); for (let i = 0; i < n; i++) hist[g[i]]++;
   let acc = 0, p90 = 255; for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc >= n * 0.9) { p90 = v; break; } }
+  // Music is printed on paper: ink counts only where most of the 17 × 17 px
+  // around it is paper. A ridge or a letter on a dark binder or table beside
+  // the page is surrounded by dark, so it can't pass for a staff line.
+  const onPaper = paperAround(g, w, h, p90 * PAPER_BRIGHT, PAPER_AROUND_R);
   const M = paperModel(g, w, h, 3, 4), row = new Float32Array(w), ink = new Uint8Array(n);
-  for (let y = 0; y < h; y++) { bgRow(M, y, row, w); const o = y * w; for (let x = 0; x < w; x++) ink[o + x] = !colD[o + x] && row[x] > p90 * 0.7 && g[o + x] * 255 < INK_T * row[x] ? 1 : 0; }
-  const hl = hlineMask(ink, w, h, Math.max(16, Math.round(w * 0.04)));
+  for (let y = 0; y < h; y++) { bgRow(M, y, row, w); const o = y * w; for (let x = 0; x < w; x++) ink[o + x] = !colD[o + x] && onPaper[o + x] > PAPER_AROUND_MIN && row[x] > p90 * 0.7 && g[o + x] * 255 < INK_T * row[x] ? 1 : 0; }
+  // A long horizontal run of ink is a line. On a slightly tilted page a line
+  // steps up or down a pixel every so often, so a run may carry on in the
+  // row just below: look for runs in each pair of rows, then keep their ink.
+  const pair = new Uint8Array(n);
+  for (let i = 0; i < n; i++) pair[i] = ink[i] || (i + w < n && ink[i + w]) ? 1 : 0;
+  const pairLines = hlineMask(pair, w, h, Math.max(16, Math.round(w * 0.04)));
+  const hl = new Uint8Array(n);
+  for (let i = 0; i < n; i++) hl[i] = ink[i] && (pairLines[i] || (i >= w && pairLines[i - w])) ? 1 : 0;
+  // Staff lines are thin. A stack of line pixels more than 3 deep is a dark
+  // band (a shadow, a table or binder edge beside the page), not a staff line.
+  for (let x = 0; x < w; x++) { let y = 0;
+    while (y < h) { if (!hl[y * w + x]) { y++; continue; } let e = y; while (e < h && hl[e * w + x]) e++; if (e - y > 3) for (let k = y; k < e; k++) hl[k * w + x] = 0; y = e; } }
   // staff spacing from the autocorrelation of the line rows
   const rp = new Float64Array(h); for (let y = 0; y < h; y++) { let c = 0; const o = y * w; for (let x = 0; x < w; x++) c += hl[o + x]; rp[y] = c; }
   let d = 0, best = -1;
@@ -530,6 +556,76 @@ function findRuns(col, w) {
   }
   return runs;
 }
+// Which way up, judged staff by staff. The staves are found in a narrow strip
+// down the middle of the page, where tilt and curl barely move a line; then
+// each of a staff's five lines is followed left and right, pixel by pixel,
+// letting it drift up or down as the photo tilts. The lines run on through
+// the clef and key signature, so this finds where the staff really starts
+// and ends. The start holds the clef and key signature, so more ink sits just
+// inside it than just inside the end. Each staff votes and the answer is the
+// median, so a few staves spoiled by a shadow, a finger or the next page
+// can't overturn the rest. Returns { score, staves }: score is the median
+// of log(start ink / end ink), above 0 for upright.
+function whichWayUp(S, a, b) {
+  const { ink, hl, w: W, h: H, d } = S;
+  if (d < 3) return { score: 0, staves: 0 };
+  const mid = Math.round((a + b) / 2), half = Math.max(8, Math.round((b - a) / 10));
+  // 1. line rows in the middle strip: rows where most of the strip is line
+  const count = new Float64Array(H);
+  for (let y = 0; y < H; y++) { let c = 0; const o = y * W; for (let x = mid - half; x <= mid + half; x++) c += hl[o + x]; count[y] = c; }
+  const lines = [];
+  for (let y = 0; y < H; y++) {
+    if (count[y] < half * 0.6) continue;
+    let e = y; while (e + 1 < H && count[e + 1] >= half * 0.6) e++;
+    lines.push((y + e) / 2); y = e;
+  }
+  // 2. five lines evenly spaced about one line gap apart make a staff
+  const staves = [];
+  for (let i = 0; i + 4 < lines.length; i++) {
+    const gaps = [1, 2, 3, 4].map(k => lines[i + k] - lines[i + k - 1]);
+    if (gaps.every(g => Math.abs(g - d) <= 2)) { staves.push(lines.slice(i, i + 5)); i += 4; }
+  }
+  // 3. follow the staff from the middle, its five lines together: it goes on
+  // while at least 3 of them have ink near where they were, and stops once it
+  // has been gone for more than 2 line gaps (the margin before the spine or
+  // the page edge is always wider than that).
+  const follow = (ys, step) => {
+    const y = ys.slice(); let x = mid, last = mid, lastY = ys.slice(), miss = 0;
+    while (x >= 0 && x < W && miss <= 2 * d) {
+      let on = 0;
+      for (let k = 0; k < 5; k++) {
+        const r = Math.round(y[k]);
+        for (const dy of [0, -1, 1]) { const yy = r + dy; if (yy >= 0 && yy < H && ink[yy * W + x]) { y[k] = y[k] * 0.7 + yy * 0.3; on++; break; } }
+      }
+      if (on >= 3) { last = x; lastY = y.slice(); miss = 0; } else miss++;
+      x += step;
+    }
+    return { x: last, ys: lastY };
+  };
+  const median = v => v.slice().sort((p, q) => p - q)[v.length >> 1];
+  const votes = [];
+  for (const st of staves) {
+    const left = follow(st, -1), right = follow(st, 1), x0 = left.x, x1 = right.x;
+    if (x1 - x0 < (b - a) * 0.5) continue; // a short stretch of staff tells little
+    // ink just above and just below the staff (0.7 to 2 line gaps out), near each end:
+    // a clef or brace sticks out there, a closing barline doesn't
+    const win = 4 * d;
+    const outside = (xa, xb, top, bottom) => {
+      let n = 0;
+      const bands = [[top - 2 * d, top - 0.7 * d], [bottom + 0.7 * d, bottom + 2 * d]];
+      for (const [ya, yb] of bands) for (let y = Math.max(0, Math.round(ya)); y <= Math.min(H - 1, Math.round(yb)); y++) {
+        const o = y * W; for (let x = Math.max(0, xa); x < Math.min(W, xb); x++) if (ink[o + x]) n++;
+      }
+      return n;
+    };
+    const start = outside(x0, x0 + win, left.ys[0], left.ys[4]), end = outside(x1 - win + 1, x1 + 1, right.ys[0], right.ys[4]);
+    votes.push(Math.log((start + 1) / (end + 1)));
+
+  }
+  if (!votes.length) return { score: 0, staves: 0 };
+
+  return { score: median(votes), staves: votes.length };
+}
 function detectLayout(rgba, w, h) {
   INK_T = 215;
   // 1. staff lines run across the page: pick the quarter turn that makes them horizontal
@@ -549,7 +645,10 @@ function detectLayout(rgba, w, h) {
     for (let y = 0; y < H; y++) if (lineRow[y]) for (let k = Math.max(0, y - 2 * d); k <= Math.min(H - 1, y + 2 * d); k++) inStaff[k] = 1; }
   const dens = (x0, x1) => { let s = 0, c = 0; for (let y = 0; y < H; y++) { if (!inStaff[y]) continue; const o = y * W; for (let x = x0; x < x1; x++) { if (S.hl[o + x]) continue; s += S.ink[o + x]; c++; } } return c ? s / c : 0; };
   const dl = dens(main.a + inner, main.a + inner + band), dr = dens(main.b - inner - band, main.b - inner);
-  if (dr > dl * 1.15) { rot = (rot + 180) % 360; runs = runs.map(r => ({ a: W - r.b, b: W - r.a, m: r.m })); }
+  const up = whichWayUp(S, main.a, main.b);
+  // Staff by staff when enough staves could be read; otherwise the old whole-band comparison.
+  const flip = up.staves >= 3 ? up.score < 0 : dr > dl * 1.15;
+  if (flip) { rot = (rot + 180) % 360; runs = runs.map(r => ({ a: W - r.b, b: W - r.a, m: r.m })); }
   // 4. one page, or a two-page spread
   const big = runs[0];
   const keep = runs.filter(r => r.m >= big.m * 0.45 && (r.b - r.a) >= (big.b - big.a) * 0.6).sort((p, q) => p.a - q.a);
@@ -561,7 +660,7 @@ function detectLayout(rgba, w, h) {
     const lo = i > 0 ? (all[i - 1].b + r.a) / 2 : 0, hi = i < all.length - 1 ? (r.b + all[i + 1].a) / 2 : W;
     parts.push([Math.max(lo, r.a - pad) / W, Math.min(hi, r.b + pad) / W]);
   }
-  return { rot, parts, spread: parts.length === 2, dl, dr, d };
+  return { rot, parts, spread: parts.length === 2, dl, dr, d, up: +up.score.toFixed(2), upStaves: up.staves };
 }
 
 function processImage(rgba, W, H, opt, log = () => {}) {
