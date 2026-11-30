@@ -304,16 +304,33 @@ function findStaves(hl, w, h) {
   }
   const yAt = t => interp(cx, t.x, t.y), len = t => t.x[t.x.length - 1] - t.x[0];
   lines.sort((a, b) => yAt(a) - yAt(b));
-  const merged = [];
+  // Traces of the same line (from different columns) are merged. Each is
+  // compared with where the line was first found, not with the trace kept so
+  // far, so a trace that drifted a few pixels can't pull the next line, one
+  // line gap down, into this one; and the longest trace that stays within
+  // 3 px of that place is kept.
+  const merged = [], firstY = [];
   for (const t of lines) {
-    if (merged.length && Math.abs(yAt(t) - yAt(merged[merged.length - 1])) < 7) { if (len(t) > len(merged[merged.length - 1])) merged[merged.length - 1] = t; }
-    else merged.push(t);
+    const k = merged.length - 1, off = k >= 0 ? Math.abs(yAt(t) - firstY[k]) : Infinity;
+    if (off < 7) { if (off <= 3 && len(t) > len(merged[k])) merged[k] = t; }
+    else { merged.push(t); firstY.push(yAt(t)); }
   }
   const ys = merged.map(yAt), gaps = [];
   for (let i = 1; i < ys.length; i++) if (ys[i] - ys[i - 1] < 45) gaps.push(ys[i] - ys[i - 1]);
   const d = median(gaps), staves = [];
+  // Five lines make a staff when their four gaps all match the usual line gap.
+  // Beams lying along a line can shift where it seems to be, so a staff also
+  // counts when three gaps match and the odd one is within 0.6 to 1.4 gaps,
+  // but only when the strict rule fails here and one line further on too, so a
+  // stray line just above a real staff can't be taken into it.
+  const strict = i => { for (let k = 0; k < 4; k++) if (Math.abs(ys[i + k + 1] - ys[i + k] - d) >= 4) return false; return true; };
+  const loose = i => {
+    let good = 0;
+    for (let k = 0; k < 4; k++) { const gap = ys[i + k + 1] - ys[i + k]; if (Math.abs(gap - d) < 4) good++; else if (gap < 0.6 * d || gap > 1.4 * d) return false; }
+    return good >= 3;
+  };
   for (let i = 0; i + 4 < merged.length;) {
-    let ok = true; for (let k = 0; k < 4; k++) if (Math.abs(ys[i + k + 1] - ys[i + k] - d) >= 4) ok = false;
+    const ok = strict(i) || (!(i + 5 < merged.length && strict(i + 1)) && loose(i));
     if (ok) { staves.push(merged.slice(i, i + 5)); i += 5; } else i++;
   }
   return { staves, d };
@@ -564,8 +581,9 @@ function findRuns(col, w) {
 // and ends. The start holds the clef and key signature, so more ink sits just
 // inside it than just inside the end. Each staff votes and the answer is the
 // median, so a few staves spoiled by a shadow, a finger or the next page
-// can't overturn the rest. Returns { score, staves }: score is the median
-// of log(start ink / end ink), above 0 for upright.
+// can't overturn the rest. Returns { score, staves, start, end }: score is
+// the median of log(start ink / end ink), above 0 for upright; start and end
+// are the median x where the staves begin and stop.
 function whichWayUp(S, a, b) {
   const { ink, hl, w: W, h: H, d } = S;
   if (d < 3) return { score: 0, staves: 0 };
@@ -603,7 +621,7 @@ function whichWayUp(S, a, b) {
     return { x: last, ys: lastY };
   };
   const median = v => v.slice().sort((p, q) => p - q)[v.length >> 1];
-  const votes = [];
+  const votes = [], starts = [], ends = [];
   for (const st of staves) {
     const left = follow(st, -1), right = follow(st, 1), x0 = left.x, x1 = right.x;
     if (x1 - x0 < (b - a) * 0.5) continue; // a short stretch of staff tells little
@@ -619,12 +637,12 @@ function whichWayUp(S, a, b) {
       return n;
     };
     const start = outside(x0, x0 + win, left.ys[0], left.ys[4]), end = outside(x1 - win + 1, x1 + 1, right.ys[0], right.ys[4]);
-    votes.push(Math.log((start + 1) / (end + 1)));
+    votes.push(Math.log((start + 1) / (end + 1))); starts.push(x0); ends.push(x1);
 
   }
   if (!votes.length) return { score: 0, staves: 0 };
 
-  return { score: median(votes), staves: votes.length };
+  return { score: median(votes), staves: votes.length, start: median(starts), end: median(ends) };
 }
 function detectLayout(rgba, w, h) {
   INK_T = 215;
@@ -648,6 +666,9 @@ function detectLayout(rgba, w, h) {
   const up = whichWayUp(S, main.a, main.b);
   // Staff by staff when enough staves could be read; otherwise the old whole-band comparison.
   const flip = up.staves >= 3 ? up.score < 0 : dr > dl * 1.15;
+  // The band of long staff lines begins after the clef, key and time signature;
+  // the staves followed above show where they really begin and end.
+  if (up.staves >= 3) { main.a = Math.min(main.a, Math.round(up.start)); main.b = Math.max(main.b, Math.round(up.end) + 1); }
   if (flip) { rot = (rot + 180) % 360; runs = runs.map(r => ({ a: W - r.b, b: W - r.a, m: r.m })); }
   // 4. one page, or a two-page spread
   const big = runs[0];
