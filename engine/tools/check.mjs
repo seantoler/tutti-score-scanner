@@ -14,6 +14,15 @@ const sets = [
   { set: 'christmas-scanner', profile: 'scanner', skip: '0', staves: [11, 10, 9] },
   { set: 'small-13-phone', profile: 'phone', staves: [11, 10] },
   { set: 'small-13-scanner', profile: 'scanner', staves: [11, 10] },
+  // Added Nov 30, 2026: harder phone photos (the next page showing, fingers, a spread shot upside down,
+  // a page shot sideways). Counts checked by Sean.
+  { set: 'deck-the-hall-phone', profile: 'phone', staves: [8] },
+  { set: 'do-you-hear-phone', profile: 'phone', staves: [11, 12, 12] },
+  { set: 'let-it-snow-phone', profile: 'phone', staves: [8] },
+  { set: 'little-christmas-phone', profile: 'phone', staves: [8] },
+  { set: 'rubank-16-phone', profile: 'phone', staves: [12] },
+  { set: 'rubank-17-phone', profile: 'phone', staves: [11] },
+  { set: 'rubank-8-phone', profile: 'phone', staves: [12, 12] },
 ];
 fs.mkdirSync(path.join(root, 'out'), { recursive: true });
 let bad = 0, ran = 0;

@@ -11,5 +11,12 @@ Put each set in its own folder here, then run `npm run check` in `engine/`:
 | `christmas-scanner/` | The 2 raw CZUR spreads; the left half of the first is skipped | 3 |
 | `small-13-phone/` | The 2 Pixel 6 photos of J.L. Small No. 13 | 2 |
 | `small-13-scanner/` | The 1 raw CZUR spread | 2 |
+| `deck-the-hall-phone/` | 1 Pixel 6 photo: Deck the Hall, parts of the pages either side showing | 1 |
+| `do-you-hear-phone/` | 2 Pixel 6 photos: an open book shot upside down (pp. 48–49), then p. 50 shot sideways with fingers | 3 |
+| `let-it-snow-phone/` | 1 Pixel 6 photo, the next page showing | 1 |
+| `little-christmas-phone/` | 1 Pixel 6 photo: We Need a Little Christmas, the next page showing | 1 |
+| `rubank-16-phone/` | 1 Pixel 6 photo: Rubank Advanced Method Vol. 1, p. 33 | 1 |
+| `rubank-17-phone/` | 1 Pixel 6 photo: Rubank p. 34, fingers on the page | 1 |
+| `rubank-8-phone/` | 2 Pixel 6 photos: Rubank pp. 26–27, fingers, the next page showing | 2 |
 
-The originals are in Sean's "Scanning Comparisons" folder (Mountain Duck, My Files).
+The originals are in Sean's "Scanning Comparisons" folder (Mountain Duck, My Files); the sets added Nov 30, 2026 are in D:\Documents\Tutti Score Scanner, one folder per piece.
