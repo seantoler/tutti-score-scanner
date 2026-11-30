@@ -186,10 +186,41 @@ function makeRoomForToast() {
   let shown = lists.reduce((count, list) => count + list.children.length, 0);
   for (const list of lists) {
     while (shown >= MOST_TOASTS && list.firstElementChild) {
-      list.firstElementChild.remove();
+      removeRow(list.firstElementChild);
       shown -= 1;
     }
   }
+}
+
+// Tutti shows the messages as one card, oldest row at the top, a faint line
+// between rows (Tutti Studio step 1.71). site.css draws that line above
+// every row but the one marked data-first-row; in Tutti, top_bar.js marks
+// it and orders the rows. Here each row gets its arrival number as its
+// order, and the first row is marked again whenever a row comes or goes.
+let arrivals = 0;
+
+function markFirstRow() {
+  const rows = Array.from(document.querySelectorAll('[data-toast-stack] .toast'));
+  let first = null;
+  for (const row of rows) {
+    row.removeAttribute('data-first-row');
+    if (!first || Number(row.dataset.arrived) < Number(first.dataset.arrived)) first = row;
+  }
+  if (first) first.setAttribute('data-first-row', '');
+}
+
+function addRow(list, message) {
+  arrivals += 1;
+  message.dataset.arrived = String(arrivals);
+  // The order the card shows rows in is a value that changes while the page runs.
+  message.style.setProperty('--message-order', String(arrivals));
+  list.append(message);
+  markFirstRow();
+}
+
+function removeRow(message) {
+  message.remove();
+  markFirstRow();
 }
 
 function toast({ kind = 'success', text }) {
@@ -201,8 +232,8 @@ function toast({ kind = 'success', text }) {
     message.className = 'toast toast-success';
     message.textContent = text;
     // site.css fades it after 5 seconds; then it is taken off the page.
-    message.addEventListener('animationend', () => message.remove());
-    list.append(message);
+    message.addEventListener('animationend', () => removeRow(message));
+    addRow(list, message);
     return;
   }
   const message = document.createElement('div');
@@ -216,12 +247,12 @@ function toast({ kind = 'success', text }) {
   close.setAttribute('aria-label', 'Dismiss this message');
   close.title = 'Dismiss';
   close.textContent = '×';
-  close.addEventListener('click', () => message.remove());
+  close.addEventListener('click', () => removeRow(message));
   message.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') message.remove();
+    if (event.key === 'Escape') removeRow(message);
   });
   message.append(words, close);
-  list.append(message);
+  addRow(list, message);
 }
 
 // --- The question dialog (Tutti Studio's shared "Are you sure?") -----------

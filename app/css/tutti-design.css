@@ -2,7 +2,7 @@
 
    MADE BY A SCRIPT: don't edit this file. Every rule below is cut,
    unchanged, from tutti-studio's static/css/site.css by
-   tools/sync-design.mjs (from tutti-studio 23656d4 (2026-11-28)).
+   tools/sync-design.mjs (from tutti-studio 6218689 (2026-11-29)).
    To pick up a change made in Tutti Studio, run
      npm run sync-design
    and commit what it changes. npm run check-design says whether this file
@@ -117,7 +117,7 @@
   --disabled-opacity: 0.45;
   --editor-row-top: var(--top-bar-height);  /* where the editor's row sticks */
   --drop-line: 3px;
-  --radius-pill: 999px;        /* fully rounded ends, such as the lesson page's status pill */
+  --radius-pill: 999px;        /* fully rounded ends, such as a small label's */
   --close-button-size: 2rem;     /* a dialog's × button and a message's (step 1.50) */
   --close-mark-length: 0.875rem; /* the ×'s two strokes, drawn in CSS */
   --close-mark-thickness: 2px;
@@ -199,6 +199,20 @@
   --top-bar-height: 3.25rem;
   --sidebar-width: 14rem;
   --toast-width: 28rem;                 /* the page toasts' stack from 40rem wide (step 1.57) */
+  --message-line: 1.45;                 /* a message's line height, in the line and in the card (step 1.71) */
+  --message-hairline: 1.25rem;          /* the hairline between a message and the status line: 20px tall */
+  --message-hairline-room: 0.625rem;    /* the room each side of it: 10px (6px until 1.71's fix round) */
+  --message-leave-time: 300ms;          /* a message fading out (Undo, ×, a page change it can't follow) and the studio's name fading back */
+  --message-close-size: 2rem;           /* a message's and a failure line's ×: a normal click area, 32px */
+  --message-close-mark: 0.75rem;        /* its two drawn strokes: 12px long */
+  --message-close-thickness: 1.5px;     /* and 1.5px thick, the weight of the 16px signs beside it */
+  --message-card-side: 0.75rem;         /* a card row's side padding */
+  --message-card-drop: 0.625rem;        /* how far the card slides as it arrives: 10px */
+  --notification-panel-width: 24rem;    /* the bell's panel; the message card sits beside it while it is open */
+  --bar-dot: 0.5rem;                    /* the status line's pulsing dot: 8px (step 1.71) */
+  --bar-sign: 1rem;                     /* the status line's and a message's sign: 16px */
+  --bar-sign-gap: 0.375rem;             /* between a sign and its words: 6px */
+  --bar-name-most: 12rem;               /* a student's first name on the status line, before "…" */
   --sidebar-small-text: 0.875rem;       /* the navigation foot's Theme (step 1.57) */
   --account-menu-bottom: 3.75rem;       /* a teacher's account menu, just above its button at the navigation's foot (step 1.57) */
   --worker-dot-size: 0.75rem;  /* the dot before each Tutti worker (step 1.41a) */
@@ -231,7 +245,7 @@
   --list-most: 24rem;                   /* the list beside a lesson at most; the lesson takes the rest (step 1.54, Sean 2026-11-11; about 40/60 at 1366 px until then) */
   --list-least: 18rem;                  /* the list beside a lesson: one card's width at least */
   --pane-least: 41rem;                  /* the lesson beside the list: enough for its wide layout (40rem, .lesson-page) */
-  --chip-row-height: 2.25rem;           /* the lesson page's chips row: one line, so the status pill never changes its height */
+  --chip-row-height: 2.25rem;           /* the lesson page's chips row: one line */
   --tool-row-height: 2.75rem;           /* the row at the top of each lesson tab: the Jottings toolbar, the Transcript row, the Notes version line (step 1.54) */
   --tool-control: 2.125rem;             /* every control in the lesson tabs' tool rows: the chips' height (34px), with their padding and font size; 44px tap areas on touch (step 1.54) */
   --tool-control-padding: calc((var(--tool-control) - 1.5rem) / 2);  /* a button's room above and below its one line (1.5rem) to make it --tool-control tall */
@@ -343,7 +357,9 @@ h1 {
    box stays in the body font. */
 h1,
 .notes-section :is(h3, h4),
-.markdown-editor-notes :is(h1, h2, h3) {
+.markdown-editor-notes :is(h1, h2, h3),
+.lessons-heading,
+.student-side .person-name {
   font-family: var(--font-title);
   font-weight: 600;
 }
@@ -387,111 +403,146 @@ h1,
   scrollbar-width: thin;
 }
 
-/* --- Toasts ----------------------------------------------------------------- */
+/* --- Messages (step 1.71; "Toasts" until then, step 1.57) ---------------------
+   Every page message is one of the three lists in .toast-stack
+   (templates/_page_toasts.html), which is part of the top bar. The stack
+   has two layouts, chosen by top_bar.js (data-place), which measures what
+   fits; neither ever moves the page:
 
-/* Every page message floats in one stack (step 1.57, Open item 82;
-   templates/_page_toasts.html, page_navigation.js 13) that never moves
-   the page. From 40rem it is centered over the main column just under
-   the top bar, where only the page's heading text is, never ⋯, ×,
-   Hide list, the chips row, the Record spot or a toolbar (checked by
-   lessons/tests/test_page_toasts_in_browser.py); on a phone it sits at
-   the window's foot, above the recorder bar while it is open.
-   pointer-events: none lets clicks pass through the empty stack to the
-   page; each toast takes them again. The recorder's own toast
-   (lessons/_recorder.html) stays in the bottom-right corner. */
+   line   one message that fits on one line: in the bar itself, directly
+          left of the status line (or of New lesson), after a hairline;
+   card   a message that needs more than a line, or more than one
+          message: a card 8px under the bar at its right end, up to
+          three rows. On a phone always: at the window's foot, above the
+          recorder bar. Also where there is no script (a signed-out page).
+
+   A message is a small sign (drawn here, so every page and reply that
+   makes one stays as it was), then its words in 14px ink: a felt check
+   for a success, a felt "i" in a ring for information, the red-pencil
+   "!" in a ring for an error. Information and errors end with a small ×
+   and stay until it is pressed; a success fades after 5 seconds (10
+   with an action such as Undo) and is then taken away
+   (page_navigation.js). The pointer over it, or the keyboard inside it,
+   pauses the countdown. The recorder's own toast (lessons/_recorder.html)
+   is not one of these and keeps its look, below. */
 .toast-stack {
-  --toast-stack-left: 0px;  /* the main column's left edge: the sidebar's width once it shows */
-  position: fixed;
-  top: calc(var(--top-bar-height) + var(--space-small));
-  left: calc(var(--toast-stack-left) + (100vw - var(--toast-stack-left)) / 2);
-  transform: translateX(-50%);
-  z-index: 30;
-  display: grid;
-  gap: var(--space-small);
-  width: min(var(--toast-width), calc(100vw - var(--toast-stack-left) - 2 * var(--space)));
-  pointer-events: none;
+  /* The signs: Lucide's check, info and circle-alert (templates/icons/),
+     as masks, so each takes its color from the rule that uses it. */
+  --sign-check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  --sign-info: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 16v-4'/%3E%3Cpath d='M12 8h.01'/%3E%3C/svg%3E");
+  --sign-alert: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cline x1='12' x2='12' y1='8' y2='12'/%3E%3Cline x1='12' x2='12.01' y1='16' y2='16'/%3E%3C/svg%3E");
+  font-size: var(--text-control);
+  font-weight: normal;
 }
 
-@media (min-width: 60rem) {
-  .has-navigation .toast-stack {
-    --toast-stack-left: var(--sidebar-width);
-  }
-}
-
-/* From 75rem the full student page's tab row (and the lesson's title
-   beside the list) starts right under the top bar, so the stack sits over
-   the top bar's empty middle instead, between the title on the left and
-   New lesson on the right (measured 2026-11-14: at 1200px the title's
-   words end near 260px and New lesson starts at 996px; a two-line toast
-   ends at about 72px, above every page's first row). */
-@media (min-width: 75rem) {
-  .toast-stack {
-    top: var(--space-tiny);
-  }
-}
-
-@media (max-width: 39.99rem) {
-  .toast-stack {
-    top: auto;
-    bottom: var(--space);
-    left: var(--space);
-    transform: none;
-    width: calc(100vw - 2 * var(--space));
-  }
-
-  /* Above the recorder bar while it is open (recorder.js measures it). */
-  :root[data-recorder-active] .toast-stack {
-    bottom: calc(var(--recorder-bar-height, var(--recorder-bar-room)) + var(--space));
-  }
-}
-
-.toasts {
-  display: grid;
-  gap: var(--space-small);
-}
-
-/* A list with nothing in it. */
 .toasts:empty {
   display: none;
 }
 
-.toast {
-  margin: 0;
-  padding: var(--space-small) var(--space);
-  background: var(--color-surface);
-  color: var(--color-text);
-  border: 1px solid var(--color-border);
-  border-left: 4px solid var(--color-success);
-  border-radius: var(--radius);
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
-  pointer-events: auto;
-}
-
-.toast-error {
-  border-left-color: var(--color-error);
-}
-
-.toast-info {
-  border-left-color: var(--color-accent);
-}
-
-/* An error or information toast: its words, then its × at the end of
-   the first line. */
-.toast-dismissible {
+.toasts .toast {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-small);
-  padding-right: var(--space-small);
+  gap: var(--bar-sign-gap);
+  margin: 0;
+  color: var(--color-text);
+  line-height: var(--message-line);
 }
 
-/* The × itself: drawn like a dialog's × (.choice-dialog-close, below). */
+/* The sign, level with the first line of words. */
+.toasts .toast::before {
+  content: "";
+  flex: none;
+  width: var(--bar-sign);
+  height: var(--bar-sign);
+  margin-top: calc((1lh - var(--bar-sign)) / 2);
+  background: var(--color-accent);
+  mask: var(--sign-check) center / contain no-repeat;
+}
 
-/* A success fades out after 5 seconds and is then taken away
-   (page_navigation.js). The pointer over it, or the keyboard inside it,
-   pauses the countdown. */
+.toasts .toast-info::before {
+  mask-image: var(--sign-info);
+}
+
+.toasts .toast-error::before {
+  background: var(--color-error);
+  mask-image: var(--sign-alert);
+}
+
+/* The words take the room; × sits at the end of the first line. */
+.toasts .toast-dismissible > span {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* × is the status line's (":is(.bar-dismiss, .toasts .message-dismiss)"
+   above): centered on the first line, the same weight in the line and
+   the card. */
+
+/* An action (Undo, the recorder's Assign it and Open it): a plain felt
+   word, not an outlined button. */
+.toasts .toast-action {
+  font: inherit;
+  font-weight: 600;
+  color: var(--color-accent);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .toasts .toast-action:hover {
+    text-decoration: underline;
+  }
+}
+
+/* A success fades out after --message-lasts and is then taken away
+   (page_navigation.js): 5 seconds; 10 with an action ("Line deleted ·
+   Undo"); the recorder's 6, or 12 with its link (step 1.6's times, from
+   1.71's fix round in the bar, not its own box). One carried across a
+   boosted page load (top_bar.js) keeps its time: --message-elapsed says
+   how long it has already shown. */
 .toasts .toast-success {
-  animation: toast-fade-out 0.4s ease-in 5s forwards;
+  --message-lasts: 5s;
+  animation: toast-fade-out 0.4s ease-in calc(var(--message-lasts) - var(--message-elapsed, 0s)) forwards;
+}
+
+.toasts .toast-success.toast-with-action {
+  --message-lasts: 10s;
+}
+
+.toasts .toast-success.toast-recorder {
+  --message-lasts: 6s;
+}
+
+.toasts .toast-success.toast-recorder.toast-with-action {
+  --message-lasts: 12s;
+}
+
+/* Leaving: after Undo or ×, or as a page it can't follow opens (an Undo,
+   an error tied to its page), it fades out over --message-leave-time
+   (1.71's fix round: it vanished at once), then is taken away. */
+.toasts .toast[data-leaving] {
+  opacity: 0;
+  animation: none;
+  transition: opacity var(--message-leave-time) ease-in;
+}
+
+/* A copy of the messages that can't follow a boosted page load, over the
+   new page where they were while they fade (top_bar.js): it takes no
+   clicks and nothing in it moves. */
+.toast-stack.messages-leaving {
+  position: fixed;
+  z-index: 31;
+  margin: 0;
+  pointer-events: none;
+  animation: none;
+  transition: opacity var(--message-leave-time) ease-in;
+}
+
+.toast-stack.messages-leaving[data-leaving] {
+  opacity: 0;
+}
+
+.toast-stack.messages-leaving .toast {
+  animation: none;
 }
 
 .toasts .toast:hover,
@@ -513,9 +564,93 @@ h1,
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .toasts .toast-success {
-    animation: toast-hide 0s 5s forwards;
+/* --- The card: what doesn't fit the line ---------------------------------------
+   The paper's surface with a 1px edge, no shadow and no colored stripe
+   (Sean 2026-11-28: the floating boxes looked removed from the page).
+   Rows are divided by the faint line. It slides down about 10px and
+   fades in as it arrives. */
+.toast-stack:not([data-place="line"]) {
+  display: grid;
+  position: fixed;
+  top: calc(var(--top-bar-height) + var(--space-small));
+  right: var(--space-small);
+  z-index: 30;
+  width: min(var(--toast-width), calc(100vw - 2 * var(--space-small)));
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  /* Inside the bar's HTML, but a card on the paper: its muted color too. */
+  --color-text-muted: var(--color-text-muted-paper);
+  animation: message-card-in var(--list-slide-time) ease-out;
+  transition: right var(--list-slide-time) ease;
+}
+
+.toast-stack:not([data-place="line"]):not(:has(.toast)) {
+  display: none;
+}
+
+@keyframes message-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(calc(-1 * var(--message-card-drop)));
+  }
+}
+
+.toast-stack:not([data-place="line"]) .toast {
+  padding: var(--space-small) var(--message-card-side);
+  overflow-wrap: anywhere;
+}
+
+/* Rows in the order they arrived, oldest at the top (1.71's fix round;
+   until then errors, then information, then successes, list by list).
+   The three lists stay on the page for what screen readers hear and for
+   replies that add to them, but their rows are the card's own grid items
+   (display: contents), ordered by top_bar.js (--message-order), which
+   also marks the top row. The faint line divides the rows. */
+.toast-stack:not([data-place="line"]) > .toasts {
+  display: contents;
+}
+
+.toast-stack:not([data-place="line"]) .toast {
+  order: var(--message-order, 0);
+}
+
+.toast-stack:not([data-place="line"]) .toast:not([data-first-row]) {
+  border-top: 1px solid var(--color-divider);
+}
+
+/* While the bell's panel is open the card sits beside it, with the same
+   8px between them, and slides back when the panel closes; opening the
+   bell never dismisses a message. Only where the window has room for
+   both beside the sidebar: narrower, the panel (in the browser's top
+   layer) simply covers the card. */
+@media (min-width: 68rem) {
+  :root:has(#notification-panel:popover-open) .toast-stack:not([data-place="line"]) {
+    right: calc(var(--notification-panel-width) + 2 * var(--space-small));
+  }
+}
+
+/* A phone: at the window's foot, above the recorder bar while it is open
+   (recorder.js measures it), as the toasts were. It rises instead. */
+@media (max-width: 39.99rem) {
+  .toast-stack:not([data-place="line"]) {
+    top: auto;
+    right: var(--space);
+    bottom: var(--space);
+    left: var(--space);
+    width: auto;
+    animation-name: message-card-up;
+  }
+
+  :root[data-recorder-active] .toast-stack:not([data-place="line"]) {
+    bottom: calc(var(--recorder-bar-height, var(--recorder-bar-room)) + var(--space));
+  }
+}
+
+@keyframes message-card-up {
+  from {
+    opacity: 0;
+    transform: translateY(var(--message-card-drop));
   }
 }
 
@@ -857,7 +992,7 @@ button,
   font-weight: 600;
 }
 
-:is(.tab-scroll, .toolbar-scroll, .toast-close) {
+:is(.tab-scroll, .toolbar-scroll) {
   font-weight: 600;
 }
 
@@ -1048,6 +1183,53 @@ button,
   font-size: 1.125rem;
 }
 
+/* --- From site.css: A message's × --- */
+
+/* × on a line that stays and on a message that stays (one look, 1.71's
+   fix round): a normal 32px click area, its two strokes drawn here in
+   the muted color, at the weight of the 16px signs beside them, with the
+   bare buttons' hover fill. In a row of words it is centered on the
+   first line, its click area reaching past the line's height without
+   making the row taller. */
+:is(.bar-dismiss, .toasts .message-dismiss) {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  width: var(--message-close-size);
+  height: var(--message-close-size);
+  margin-block: calc((1lh - var(--message-close-size)) / 2);
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text-muted);
+  /* The row's own size and line height, so 1lh above is one line of its
+     words (a font size of 0 made it 0, and the × sat too high: 1.71's fix
+     round). */
+  font-size: var(--text-control);
+  line-height: var(--message-line);
+  /* The "×" a message's markup holds is clear: the strokes show instead. */
+  color: transparent;
+}
+
+:is(.bar-dismiss, .toasts .message-dismiss)::before,
+:is(.bar-dismiss, .toasts .message-dismiss)::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: var(--message-close-mark);
+  height: var(--message-close-thickness);
+  border-radius: var(--message-close-thickness);
+  background: var(--color-text-muted);
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+:is(.bar-dismiss, .toasts .message-dismiss)::after {
+  transform: translate(-50%, -50%) rotate(-45deg);
+}
+
 /* --- From site.css: Icons --- */
 
 /* An icon from templates/icons/, the size of the text around it. */
@@ -1094,14 +1276,15 @@ button,
 
 /* --- From site.css: The top bar's title --- */
 
-/* The title takes the space left over. A long title is cut off with "…"
-   instead of pushing the account button off the screen. */
+/* The page's own words. They never give way to the studio's name, the
+   status line or a message (a title squeezed by a fraction of a pixel
+   would already show "…"). Only when the bar can't hold everything even
+   with the status line down to its sign, a very long title on a very
+   narrow phone, top_bar.js marks the bar data-title-gives-way and the
+   title is cut off with "…" instead of pushing a button off the screen. */
 .top-bar-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
+  flex: none;
   white-space: nowrap;
-  text-overflow: ellipsis;
   font-weight: 700;
 }
 

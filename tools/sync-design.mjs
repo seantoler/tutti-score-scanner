@@ -33,7 +33,9 @@ if (!studioFolder || !existsSync(join(studioFolder, 'static/css/site.css'))) {
 
 // Whole sections of site.css, by the name in their "/* --- Name ---" heading.
 // Each runs up to the next such heading.
-const SECTIONS = ['Themes', 'Design values', 'Fonts', 'Page basics', 'Toasts', 'Forms', 'Hover and press'];
+// "Messages" and "The card:" are Tutti's toasts since step 1.71 (the scanner
+// always shows them as the card: it has no status line in its top bar).
+const SECTIONS = ['Themes', 'Design values', 'Fonts', 'Page basics', 'Messages', 'The card:', 'Forms', 'Hover and press'];
 
 // Single rules from elsewhere in site.css. "first" is the rule's first line
 // exactly as written there; "blocks" is how many top-level rules to take from
@@ -49,6 +51,7 @@ const RULES = [
   { name: 'A row of buttons, and dialogs\' buttons on a phone', first: '.form-actions,', blocks: 4 },
   { name: 'Red buttons and links', first: '.danger-link {', blocks: 2 },
   { name: 'Question dialogs', first: '.recorder-confirm,', blocks: 3 },
+  { name: 'A message\'s ×', first: ':is(.bar-dismiss, .toasts .message-dismiss) {', blocks: 3 },
   { name: 'Icons', first: '.icon {', blocks: 2 },
   { name: 'The top bar', first: '.top-bar {', blocks: 3 },
   { name: 'The top bar\'s title', first: '.top-bar-title {', blocks: 1 },
