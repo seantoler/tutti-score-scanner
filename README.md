@@ -11,6 +11,8 @@ Turns phone photos of printed sheet music into flat, clean, printable PDFs, enti
 | `engine/` | The scanning engine (`@tutti/score-engine`): plain JavaScript, no dependencies, runs in a browser worker or in Node |
 | `engine/tools/scan.mjs` | Command-line scanner: photos in, PDF out |
 | `engine/tools/check.mjs` | Regression check on the test pieces (`npm run check`) |
+| `engine/test/` | Automated tests on made-up pages (`npm test`); GitHub runs them on every push |
+| `.github/workflows/` | The instructions GitHub follows to run those tests |
 | `prototypes/` | The two single-page prototypes the engine came from (scanner and phone tunings) |
 | `docs/PLAN.md` | The plan: decisions, features, phases |
 | `docs/TEST-RESULTS.md` | Blind test results against CZUR and vFlat |
@@ -25,7 +27,10 @@ npm install
 npm run scan -- --profile phone --out "My piece.pdf" photo1.jpg photo2.jpg
 npm run scan -- --profile scanner --out "My piece.pdf" spread1.png spread2.png
 npm run check      # needs photos in test-photos/, see test-photos/README.md
+npm test           # automated tests on made-up pages; no photos needed (about 30 s)
 ```
+
+There are two kinds of checks. `npm test` uses fake pages drawn by `engine/test/fake-music.mjs`, so it can run anywhere, including on GitHub after every push (a green check or red X on each pull request). `npm run check` uses the real, copyrighted test photos, so it only runs on your computer; it stays the main check of scan quality.
 
 Options: `--bw` (black and white, 600 dpi), `--page 8.5x11`, `--skip 0` (leave out page 0), `--time`.
 

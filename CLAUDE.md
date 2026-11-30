@@ -5,6 +5,7 @@ Read `docs/PLAN.md` first. Sean (the owner) is a private music teacher, not a de
 ## Ground rules
 
 - **The engine is tested; protect it.** `engine/src/score-engine.js` reproduces the tested outputs pixel for pixel. Any change to it must pass `npm run check` in `engine/` (all sets ✓) and you must look at the PDFs in `out/` before and after. Never "simplify" its thresholds by guesswork.
+- **Automated tests.** `npm test` in `engine/` runs `engine/test/` on made-up pages (never real scans), and GitHub Actions runs it on every push and pull request (`.github/workflows/engine-tests.yml`). Keep it passing, and add a test for each new behavior. It does not replace `npm run check` on the real photos.
 - **No uploads.** Photos and pages never leave the device. No analytics, no external calls except fonts.
 - **Never commit scans.** Test photos are copyrighted music: they live in `test-photos/` (git-ignored), even after the repo goes public. The repo starts private and goes public once Sean says it's ready; before that, check that no scans, personal data or keys are in the history.
 - **Say what it is.** A scanner: photos in, PDFs out. It does not play music, read notes, or convert to MusicXML or MIDI. Keep that clear in the app's copy, icon and README (no play buttons or speaker icons).
