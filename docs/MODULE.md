@@ -11,6 +11,9 @@ app/scanner/                   the scanner module: its screens and their logic. 
   host-contract.js             what every host must supply (storage, photos, PDF export, toasts, questions)
   router.js                    which screen shows, from the address after "#" (#/library, #/piece/<id>): Back and bookmarks work, and changing screens never reloads the page
   pieces.js                    what a piece is; searching, filtering and sorting
+  cleaner.js                   the queue of photos to clean: one at a time, in the background, carrying on after the app was closed
+  cleaning-worker.js           the Web Worker that runs the engine on one photo, so the screens stay smooth
+  staff-width.js               the staff width a piece's pages share (used by both of the above)
   screens/                     one file per screen (library.js, …)
 app/css/scanner.css            the module's own styles: Tutti's variables only, all inside .score-scanner
 app/css/tutti-design.css       Tutti Studio's design system, copied by a script (stand-alone app only)
@@ -36,9 +39,10 @@ Tutti Studio's rules allow this without changing the module (its CLAUDE.md: no f
 
 1. **The files:** `engine/src/` and `app/scanner/` and `app/css/scanner.css` copied into Studio's `static/score_scanner/`, keeping their folder layout (the module finds the engine by its relative path). `tutti-design.css`, the fonts and the icons are *not* copied: site.css and Studio's own fonts are already on every page.
 2. **A page:** a Django template extending `base.html` with `<div data-score-scanner></div>` in its content, loading `scanner.css` and one script with `{% versioned_static %}`.
-3. **A Studio host** (`static/js/score_scanner_host.js`): the library and files through Tutti's server and storage layer (a sheet-music library with its own storage limit, apart from the 40 GB lesson cache, as the plan says); toasts through page_navigation.js's toast stack; questions through Tutti's shared question dialog; PDF export as a download or, later, "Send to a student's lesson".
-4. **Boosted pages:** the script mounts the module on `htmx:load` when the page has `[data-score-scanner]`, and calls `unmount()` on `htmx:beforeSwap`, so moving around Tutti (even while recording) never leaves a half-drawn scanner.
-5. **The menu:** an item in Tutti's tools menu.
+3. **The status line:** the module tells its host what to show while pages are cleaned (`host.showWork`, host-contract.js). The stand-alone host draws it with Studio's own status-line markup and site.css rules; in Studio, its host would add the scanner's entries to Studio's own status line (lessons/work_in_progress.py's entries come from the server, so this needs Sean's approval as a change to top_bar.js).
+4. **A Studio host** (`static/js/score_scanner_host.js`): the library and files through Tutti's server and storage layer (a sheet-music library with its own storage limit, apart from the 40 GB lesson cache, as the plan says); toasts through page_navigation.js's toast stack; questions through Tutti's shared question dialog; PDF export as a download or, later, "Send to a student's lesson".
+5. **Boosted pages:** the script mounts the module on `htmx:load` when the page has `[data-score-scanner]`, and calls `unmount()` on `htmx:beforeSwap`, so moving around Tutti (even while recording) never leaves a half-drawn scanner. `unmount()` also stops the cleaning; pages still waiting are picked up again the next time the scanner is mounted (cleaner.js). Keeping it cleaning while the teacher is elsewhere in Tutti would mean starting the cleaner in the part of the page that stays, as the recorder is: a decision for then.
+6. **The menu:** an item in Tutti's tools menu.
 
 The theme needs nothing: the module's colors follow Studio's `#theme-marker`, the same element the stand-alone app uses.
 

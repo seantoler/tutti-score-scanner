@@ -1,0 +1,168 @@
+// cleaning-worker.js — cleans photos in the background, off the page's own
+// thread, so the screens stay smooth while the engine works.
+//
+// It runs as a Web Worker (cleaner.js starts it) and does only image work:
+// it never touches storage or the screen. Two kinds of message come in:
+//
+//   { type: 'clean', job, photo, otherWidths }
+//       photo: the photo's Blob; otherWidths: the staff widths (Wr) of the
+//       piece's pages already cleaned, so the preview is sized like them.
+//       → { type: 'progress', job, fraction }   now and then, 0 to 1
+//       → { type: 'cleaned', job, rotation, pages: [{ side, error } or
+//            { side, data, preview }] }
+//         data: the cleaned page and its measurements (see pageData below),
+//         its pixels as an ArrayBuffer handed over without copying;
+//         preview: a PNG of the page as it will look in the PDF, small.
+//
+//   { type: 'preview', job, page, staffWidths }
+//       → { type: 'previewed', job, preview }   the page drawn again when the
+//         piece's other pages change the shared staff width.
+//
+// Every failure answers { type: 'failed', job, message }.
+//
+// The steps are the ones prototypes/score-flattener-phone.html uses (and
+// CLAUDE.md's Engine API): find which way up the music is on a small copy,
+// turn the full photo upright at about 4272 px tall, clean it, then draw
+// each page at the size it will have in the PDF.
+
+import { processImage, compose, detectLayout, downscale, DPI } from '../../engine/src/score-engine.js';
+import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
+
+const PAGE_WIDTH = Math.round(PAGE_WIDTH_INCHES * DPI);
+const PAGE_HEIGHT = Math.round(PAGE_HEIGHT_INCHES * DPI);
+const PREVIEW_SHRINK = 4;            // 2700 × 3600 drawn as 675 × 900
+const LAYOUT_COPY_SIDE = 1600;       // the small copy used to find the page(s)
+const UPRIGHT_HEIGHT = 4272;         // the height the engine is tuned for
+const IOS_MOST_PIXELS = 16e6;        // iOS Safari draws nothing on a canvas over about 16.7 million pixels
+
+// True when a canvas came back empty (every pixel see-through): what iOS
+// Safari gives for a canvas past its limit instead of an error.
+function isBlank(rgba, width, height) {
+  for (let row = 1; row < 8; row += 1) {
+    const y = Math.floor((height * row) / 8);
+    for (let column = 1; column < 8; column += 1) {
+      const x = Math.floor((width * column) / 8);
+      if (rgba[(y * width + x) * 4 + 3] !== 0) return false;
+    }
+  }
+  return true;
+}
+
+// The photo's pixels, turned upright and scaled for the engine.
+async function readPhoto(photo) {
+  const probe = await createImageBitmap(photo);
+  const fullWidth = probe.width;
+  const fullHeight = probe.height;
+  probe.close();
+
+  // 1. A small copy, to work out which way up the music is and where the page(s) are.
+  const shrink = LAYOUT_COPY_SIDE / Math.max(fullWidth, fullHeight);
+  const smallWidth = Math.round(fullWidth * shrink);
+  const smallHeight = Math.round(fullHeight * shrink);
+  const smallBitmap = await createImageBitmap(photo, { resizeWidth: smallWidth, resizeHeight: smallHeight, resizeQuality: 'high' });
+  const smallCanvas = new OffscreenCanvas(smallWidth, smallHeight);
+  const smallContext = smallCanvas.getContext('2d', { willReadFrequently: true });
+  smallContext.drawImage(smallBitmap, 0, 0);
+  smallBitmap.close();
+  const layout = detectLayout(smallContext.getImageData(0, 0, smallWidth, smallHeight).data, smallWidth, smallHeight);
+
+  // 2. The full photo, turned upright, scaled so the page is about 4272 px tall.
+  const turnedSideways = layout.rot === 90 || layout.rot === 270;
+  const uprightHeight = turnedSideways ? fullWidth : fullHeight;
+  let scale = Math.min(1.6, Math.max(0.6, UPRIGHT_HEIGHT / uprightHeight));
+  // The engine is tuned for this size, so it is kept wherever the browser
+  // allows it. Where it doesn't (iOS Safari's canvas limit), the canvas
+  // comes back blank or throws: try again at a size it allows.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const drawWidth = Math.round(fullWidth * scale);
+    const drawHeight = Math.round(fullHeight * scale);
+    const width = turnedSideways ? drawHeight : drawWidth;
+    const height = turnedSideways ? drawWidth : drawHeight;
+    try {
+      const bitmap = await createImageBitmap(photo, { resizeWidth: drawWidth, resizeHeight: drawHeight, resizeQuality: 'high' });
+      const canvas = new OffscreenCanvas(width, height);
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.translate(width / 2, height / 2);
+      context.rotate((layout.rot * Math.PI) / 180);
+      context.drawImage(bitmap, -drawWidth / 2, -drawHeight / 2);
+      bitmap.close();
+      const rgba = context.getImageData(0, 0, width, height).data;
+      if (isBlank(rgba, width, height)) throw new Error('blank canvas');
+      return { rgba, width, height, layout };
+    } catch {
+      const pixels = fullWidth * fullHeight * scale * scale;
+      scale *= pixels > IOS_MOST_PIXELS ? Math.sqrt(IOS_MOST_PIXELS / pixels) * 0.98 : 0.85;
+    }
+  }
+  throw new Error('This photo is too large for this browser.');
+}
+
+// What is kept of a cleaned page: its pixels and the measurements compose() needs.
+function pageData(page) {
+  return {
+    pixels: page.buf.buffer,
+    W: page.W, H: page.H, X0: page.X0, Wr: page.Wr,
+    top: page.top, bot: page.bot, ct: page.ct, cb: page.cb,
+    how: page.how, staves: page.staves,
+  };
+}
+
+// The page as it will look in the PDF, small, as a PNG.
+async function previewOf(data, staffWidth) {
+  const page = { ...data, buf: new Uint8Array(data.pixels) };
+  const full = compose(page, PAGE_WIDTH, PAGE_HEIGHT, staffWidth);
+  const small = downscale(full, PAGE_WIDTH, PAGE_HEIGHT, PREVIEW_SHRINK);
+  const canvas = new OffscreenCanvas(small.w, small.h);
+  canvas.getContext('2d').putImageData(new ImageData(small.data, small.w, small.h), 0, 0);
+  return canvas.convertToBlob({ type: 'image/png' });
+}
+
+async function clean(message) {
+  const { job } = message;
+  const progress = (fraction) => postMessage({ type: 'progress', job, fraction });
+  progress(0.05);
+  const { rgba, width, height, layout } = await readPhoto(message.photo);
+  progress(0.2);
+
+  // The engine reports each stage; each report moves the bar a little toward 90%.
+  let reports = 0;
+  const pages = processImage(rgba, width, height, {
+    profile: 'phone', layout: 'auto', parts: layout.parts, eraseColor: true,
+    pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES,
+  }, () => {
+    reports += 1;
+    progress(Math.min(0.9, 0.2 + reports * 0.06));
+  });
+
+  const cleanedWidths = pages.filter((page) => !page.error).map((page) => page.Wr);
+  const staffWidth = sharedStaffWidth([...message.otherWidths, ...cleanedWidths]);
+  const answer = [];
+  const handOver = [];
+  for (const page of pages) {
+    if (page.error) {
+      answer.push({ side: page.side, error: page.error });
+      continue;
+    }
+    const data = pageData(page);
+    const preview = await previewOf(data, staffWidth);
+    answer.push({ side: page.side, data, preview, staffWidth });
+    handOver.push(data.pixels);
+  }
+  postMessage({ type: 'cleaned', job, rotation: layout.rot, pages: answer }, handOver);
+}
+
+async function redraw(message) {
+  const preview = await previewOf(message.page, sharedStaffWidth(message.staffWidths));
+  postMessage({ type: 'previewed', job: message.job, preview });
+}
+
+// One message at a time, in the order they came.
+let queue = Promise.resolve();
+
+self.onmessage = (event) => {
+  const message = event.data;
+  queue = queue
+    .then(() => (message.type === 'clean' ? clean(message) : redraw(message)))
+    .catch((error) => postMessage({ type: 'failed', job: message.job, message: String((error && error.message) || error) }));
+};
+

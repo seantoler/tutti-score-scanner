@@ -299,10 +299,184 @@ function showBack(back) {
   title.replaceChildren(link);
 }
 
+// --- The status line (Tutti Studio's templates/_top_bar_status.html) -------
+//
+// The scanner's work ("Cleaning 2 of 3") at the top bar's right end, drawn
+// with Tutti's own markup so site.css's rules (copied into
+// tutti-design.css) give it Tutti's look: the pulsing dot, the felt check
+// when it has ended, "+1" when two pieces are being cleaned, the piece's
+// title sliding shut on its own page. Tapping it goes to the piece; on the
+// piece's own page it opens a small panel instead: "Cleaning page 2 of 3",
+// a progress bar and the reminder to keep the app open (Doop frame 3g).
+
+const CHECK_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+const PHONE_WIDTH = window.matchMedia('(max-width: 39.99rem)');
+
+let workPanel = null;
+let leavingTimer = null;
+
+function workSign(kind) {
+  const sign = document.createElement('span');
+  sign.className = 'bar-work-sign';
+  sign.setAttribute('aria-hidden', 'true');
+  if (kind === 'ended') {
+    const holder = document.createElement('span');
+    holder.className = 'icon';
+    holder.innerHTML = CHECK_ICON;
+    sign.append(holder);
+  } else {
+    sign.append(Object.assign(document.createElement('span'), { className: 'bar-work-dot' }));
+  }
+  return sign;
+}
+
+// One entry: its sign, its words, then " · " and the piece's title, all one link.
+function workEntry(entry, inLine) {
+  const holder = document.createElement('span');
+  holder.className = `bar-work bar-work-${entry.kind === 'ended' ? 'ended' : 'running'}`;
+  // On the piece's own page the title slides shut; on a phone it never shows (Doop frame 1c).
+  if (inLine && (entry.here || PHONE_WIDTH.matches)) holder.setAttribute('data-own-page', '');
+  const link = document.createElement('a');
+  link.className = inLine ? 'bar-work-link' : 'bar-work-link menu-item';
+  link.href = entry.address;
+  const words = document.createElement('span');
+  words.className = 'bar-work-words';
+  words.textContent = entry.words;
+  const who = document.createElement('span');
+  who.className = 'bar-work-who';
+  const whoBox = document.createElement('span');
+  whoBox.className = 'bar-work-who-box';
+  const divider = document.createElement('span');
+  divider.className = 'bar-work-divider';
+  divider.setAttribute('aria-hidden', 'true');
+  divider.textContent = ' · ';
+  const name = document.createElement('span');
+  name.className = 'bar-work-name';
+  name.textContent = entry.who;
+  whoBox.append(divider, name);
+  who.append(whoBox);
+  link.append(workSign(entry.kind), words, who);
+  holder.append(link);
+  if (inLine && entry.here && entry.panel) {
+    link.setAttribute('aria-expanded', 'false');
+    link.setAttribute('aria-controls', 'scanner-work-panel');
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      workPanel.togglePopover();
+    });
+  }
+  return holder;
+}
+
+function makeWorkPanel() {
+  const panel = document.createElement('div');
+  panel.id = 'scanner-work-panel';
+  panel.className = 'chip-menu standalone-work-panel';
+  panel.setAttribute('popover', 'auto');
+  panel.setAttribute('role', 'status');
+  const heading = document.createElement('p');
+  heading.className = 'standalone-work-heading';
+  const bar = document.createElement('div');
+  bar.className = 'standalone-work-bar';
+  bar.setAttribute('role', 'progressbar');
+  bar.setAttribute('aria-valuemin', '0');
+  bar.setAttribute('aria-valuemax', '100');
+  const fill = document.createElement('div');
+  fill.className = 'standalone-work-fill';
+  bar.append(fill);
+  const note = document.createElement('p');
+  note.className = 'standalone-work-note';
+  panel.append(heading, bar, note);
+  panel.addEventListener('toggle', (event) => {
+    const link = document.querySelector('[data-top-bar-status] [aria-controls="scanner-work-panel"]');
+    if (link) link.setAttribute('aria-expanded', String(event.newState === 'open'));
+  });
+  document.body.append(panel);
+  return panel;
+}
+
+function fillWorkPanel(panel) {
+  if (!panel) return;
+  const heading = workPanel.querySelector('.standalone-work-heading');
+  const bar = workPanel.querySelector('.standalone-work-bar');
+  const percent = Math.round(panel.fraction * 100);
+  heading.textContent = panel.heading;
+  bar.setAttribute('aria-valuenow', String(percent));
+  bar.setAttribute('aria-label', panel.heading);
+  // The bar's length is a value that changes while the page runs.
+  bar.style.setProperty('--standalone-work-done', String(panel.fraction));
+  workPanel.querySelector('.standalone-work-note').textContent = panel.note;
+}
+
+// entries: [{ id, kind: 'running' | 'ended', words, who, address, here, panel? }]
+// panel: { heading, fraction (0 to 1), note }, shown only on the piece's own page.
+function showWork(entries) {
+  const line = document.querySelector('[data-top-bar-status]');
+  if (!line) return;
+  if (!workPanel) workPanel = makeWorkPanel();
+  clearTimeout(leavingTimer);
+
+  // Nothing left: the whole line fades out together, as in Tutti.
+  if (entries.length === 0) {
+    if (workPanel.matches(':popover-open')) workPanel.hidePopover();
+    if (!line.querySelector('.bar-work')) return;
+    line.setAttribute('data-leaving', '');
+    const fadeTime = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--message-leave-time')) || 300;
+    leavingTimer = setTimeout(() => {
+      line.replaceChildren();
+      line.removeAttribute('data-leaving');
+    }, fadeTime);
+    return;
+  }
+  line.removeAttribute('data-leaving');
+
+  const first = entries[0];
+  const hadFocus = line.contains(document.activeElement);
+  const menuWasOpen = Boolean(line.querySelector('.bar-work-menu:popover-open'));
+  const parts = [workEntry(first, true)];
+  if (entries.length > 1) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'bar-work-more';
+    more.id = 'bar-work-more';
+    more.setAttribute('popovertarget', 'bar-work-menu');
+    more.setAttribute('aria-label', `${entries.length - 1} more: show all ${entries.length}`);
+    more.textContent = `+${entries.length - 1}`;
+    const menu = document.createElement('div');
+    menu.id = 'bar-work-menu';
+    menu.className = 'chip-menu bar-work-menu';
+    menu.setAttribute('popover', 'auto');
+    menu.setAttribute('aria-label', 'Pieces being cleaned');
+    const list = document.createElement('ul');
+    list.className = 'menu-list';
+    for (const entry of entries) {
+      const row = document.createElement('li');
+      row.append(workEntry(entry, false));
+      list.append(row);
+    }
+    menu.append(list);
+    menu.addEventListener('click', (event) => {
+      if (event.target.closest('a')) menu.hidePopover();
+    });
+    parts.push(more, menu);
+  }
+  line.replaceChildren(...parts);
+  if (menuWasOpen) line.querySelector('.bar-work-menu')?.showPopover();
+  if (hadFocus) line.querySelector('.bar-work-link')?.focus();
+
+  // The panel follows the entry for the piece on screen, and closes once it is done.
+  if (first.here && first.panel) {
+    fillWorkPanel(first.panel);
+  } else if (workPanel.matches(':popover-open')) {
+    workPanel.hidePopover();
+  }
+}
+
 export function makeStandaloneHost() {
   return {
     name: 'standalone',
     showBack,
+    showWork,
     library,
     files,
     pickPhotos,

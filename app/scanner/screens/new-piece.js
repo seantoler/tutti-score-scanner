@@ -47,7 +47,7 @@ function photoTips() {
   return holder;
 }
 
-export function newPieceScreen({ host, signal }) {
+export function newPieceScreen({ host, signal, cleaner }) {
   const root = element('div', 'scanner-new-piece');
   root.append(element('h1', 'scanner-page-heading', 'New piece'));
   const formHolder = element('div');
@@ -87,6 +87,7 @@ export function newPieceScreen({ host, signal }) {
         pages.push(page);
       }
       const saved = await host.library.save({ ...details, pages });
+      cleaner.add(saved.id);
       goTo(`/piece/${encodeURIComponent(saved.id)}`);
     } catch (error) {
       host.toast({ kind: 'error', text: 'The photos couldn\'t be saved. There may not be enough room on this device.' });

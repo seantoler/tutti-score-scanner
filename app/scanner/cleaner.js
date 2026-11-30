@@ -1,0 +1,346 @@
+// cleaner.js — the queue of photos waiting to be cleaned, worked through in
+// the background while you keep using the app.
+//
+// One cleaner lives as long as the scanner is on the page (scanner-module.js
+// makes it). It hands one photo at a time to the cleaning worker
+// (cleaning-worker.js), keeps what comes back through the host (files.put,
+// library.save), and tells whoever listens how far it has got: the screens
+// (a page's spinner, the Library's "1 still cleaning") and the status line
+// in the top bar ("Cleaning 2 of 3").
+//
+// Nothing is lost if the app is closed mid-way: a page counts as cleaned
+// only once its clean copy is saved, so start() finds every page still
+// waiting and carries on.
+//
+// What a page holds once cleaned (pieces.js describes the piece):
+//   cleanKey      the cleaned page's pixels (greyscale, one byte each), kept by the host
+//   clean         its measurements: { W, H, X0, Wr, top, bot, ct, cb, how, staves }
+//   previewKey    a small PNG of the page as it will look in the PDF
+//   previewWidth  the staff width that preview was drawn with
+//   failed        instead, when it couldn't be cleaned: the engine's reason
+
+import { sharedStaffWidth } from './staff-width.js';
+
+const ENDED_SHOWS_FOR = 5000; // "3 pages cleaned" stays in the status line about 5 seconds, as in Tutti Studio
+
+function newId() {
+  return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+// A page still to clean: it has its photo, no clean copy and no failure.
+export function isWaiting(page) {
+  return Boolean(page.photoKey) && !page.cleanKey && !page.failed;
+}
+
+export function createCleaner(host) {
+  const listeners = new Set();
+  const waiting = [];            // [{ pieceId, pageId }] in the order they came
+  const pieces = new Map();      // the latest copy of each piece being cleaned
+  const ended = new Map();       // pieceId → { count, timer }: just finished
+  let current = null;            // { pieceId, pageId, fraction }
+  let running = false;
+  let stopped = false;
+
+  // --- The worker -----------------------------------------------------------------
+  let worker = null;
+  let jobCount = 0;
+  const answers = new Map();     // job → { resolve, reject, onProgress }
+
+  function startWorker() {
+    worker = new Worker(new URL('./cleaning-worker.js', import.meta.url), { type: 'module' });
+    worker.onmessage = (event) => {
+      const message = event.data;
+      const waiter = answers.get(message.job);
+      if (!waiter) return;
+      if (message.type === 'progress') {
+        waiter.onProgress(message.fraction);
+        return;
+      }
+      answers.delete(message.job);
+      if (message.type === 'failed') waiter.reject(new Error(message.message));
+      else waiter.resolve(message);
+    };
+    // The worker itself broke (usually out of memory on a phone): fail what
+    // it was doing and start a fresh one for the next page.
+    worker.onerror = (event) => {
+      event.preventDefault();
+      for (const waiter of answers.values()) waiter.reject(new Error('The phone ran out of memory cleaning this photo.'));
+      answers.clear();
+      worker.terminate();
+      worker = null;
+    };
+  }
+
+  function ask(message, onProgress = () => {}, handOver = []) {
+    if (!worker) startWorker();
+    jobCount += 1;
+    const job = jobCount;
+    return new Promise((resolve, reject) => {
+      answers.set(job, { resolve, reject, onProgress });
+      worker.postMessage({ ...message, job }, handOver);
+    });
+  }
+
+  // --- Telling the listeners -----------------------------------------------------
+  function tell(change = {}) {
+    const status = statusNow();
+    for (const listener of listeners) {
+      try {
+        listener(status, change);
+      } catch (error) {
+        console.error(error);
+      }
+    }
+  }
+
+  // Where each piece stands, for the status line and the screens:
+  //   [{ pieceId, title, kind: 'running' | 'waiting' | 'ended',
+  //      position, total, fraction, activePageId, waitingPageIds, count }]
+  function statusNow() {
+    const entries = [];
+    const seen = new Set();
+    const order = [];
+    if (current) order.push(current.pieceId);
+    for (const item of waiting) order.push(item.pieceId);
+    for (const pieceId of order) {
+      if (seen.has(pieceId)) continue;
+      seen.add(pieceId);
+      const piece = pieces.get(pieceId);
+      if (!piece) continue;
+      const pages = piece.pages || [];
+      const waitingPageIds = waiting.filter((item) => item.pieceId === pieceId).map((item) => item.pageId);
+      const isCurrent = current && current.pieceId === pieceId;
+      const activeIndex = isCurrent ? pages.findIndex((page) => page.id === current.pageId) : -1;
+      const done = pages.filter((page) => page.cleanKey || page.failed).length;
+      const activePage = activeIndex >= 0 ? pages[activeIndex] : null;
+      const partDone = activePage && isWaiting(activePage) ? current.fraction : 0;
+      const fraction = pages.length ? Math.min(1, (done + partDone) / pages.length) : 0;
+      entries.push({
+        pieceId,
+        title: piece.title,
+        kind: isCurrent ? 'running' : 'waiting',
+        position: activeIndex + 1,
+        total: pages.length,
+        fraction,
+        activePageId: isCurrent ? current.pageId : null,
+        waitingPageIds,
+      });
+    }
+    for (const [pieceId, finished] of ended) {
+      if (seen.has(pieceId)) continue;
+      const piece = pieces.get(pieceId);
+      entries.push({ pieceId, title: piece ? piece.title : '', kind: 'ended', count: finished.count, fraction: 1, waitingPageIds: [] });
+    }
+    return entries;
+  }
+
+  // --- The queue -------------------------------------------------------------------
+  function queuePiece(piece) {
+    pieces.set(piece.id, piece);
+    let added = 0;
+    for (const page of piece.pages || []) {
+      if (!isWaiting(page)) continue;
+      const already = waiting.some((item) => item.pageId === page.id) || (current && current.pageId === page.id);
+      if (already) continue;
+      waiting.push({ pieceId: piece.id, pageId: page.id });
+      added += 1;
+    }
+    if (added > 0) {
+      const finished = ended.get(piece.id);
+      if (finished) {
+        clearTimeout(finished.timer);
+        ended.delete(piece.id);
+      }
+    }
+    return added;
+  }
+
+  // Saves a changed piece and keeps the cleaner's copy current.
+  async function savePiece(piece) {
+    const saved = await host.library.save(piece);
+    pieces.set(saved.id, saved);
+    return saved;
+  }
+
+  async function cleanOne({ pieceId, pageId }) {
+    let piece = await host.library.get(pieceId);
+    if (!piece) return;
+    pieces.set(pieceId, piece);
+    const page = (piece.pages || []).find((candidate) => candidate.id === pageId);
+    if (!page || !isWaiting(page)) return;
+
+    current = { pieceId, pageId, fraction: 0 };
+    tell({ pieceId });
+
+    const photo = await host.files.get(page.photoKey);
+    const otherWidths = (piece.pages || []).filter((other) => other.clean && other.id !== pageId).map((other) => other.clean.Wr);
+    let answer = null;
+    let failure = null;
+    if (!photo) {
+      failure = 'Its photo is missing.';
+    } else {
+      try {
+        answer = await ask({ type: 'clean', photo, otherWidths }, (fraction) => {
+          current.fraction = fraction;
+          tell({ pieceId, progress: true });
+        });
+      } catch (error) {
+        failure = error.message;
+      }
+    }
+
+    // Keep what came back, then put it into the piece as it is now (its
+    // details may have been edited meanwhile; the page may have been deleted).
+    const madePages = [];
+    if (answer) {
+      for (const result of answer.pages) {
+        if (result.error) {
+          madePages.push({ failed: result.error, side: result.side });
+          continue;
+        }
+        const { pixels, ...measurements } = result.data;
+        const cleanKey = `clean-${newId()}`;
+        const previewKey = `preview-${newId()}`;
+        await host.files.put(cleanKey, new Blob([pixels]));
+        await host.files.put(previewKey, result.preview);
+        madePages.push({ cleanKey, clean: measurements, previewKey, previewWidth: result.staffWidth, side: result.side, rotation: answer.rotation });
+      }
+    }
+    if (madePages.length === 0) madePages.push({ failed: failure || 'No page was found in this photo.' });
+
+    piece = await host.library.get(pieceId);
+    const pages = piece ? [...(piece.pages || [])] : [];
+    const index = pages.findIndex((candidate) => candidate.id === pageId);
+    if (!piece || index === -1) {
+      // The piece or the page went while it was being cleaned: let go of its files.
+      for (const made of madePages) {
+        if (made.cleanKey) await host.files.remove(made.cleanKey);
+        if (made.previewKey) await host.files.remove(made.previewKey);
+      }
+      tell({ pieceId, pageChanged: true });
+      return;
+    }
+    const before = pages[index];
+    const replacements = madePages.map((made, part) => ({
+      ...before,
+      ...made,
+      // The first keeps the photo's page id; a second page from the same photo gets its own.
+      id: part === 0 ? before.id : newId(),
+      part,
+    }));
+    pages.splice(index, 1, ...replacements);
+    piece = await savePiece({ ...piece, pages });
+    // current stays on this page until the next one starts, so the status
+    // line goes straight from "Cleaning 1 of 3" to "Cleaning 2 of 3".
+    current.fraction = 1;
+
+    const position = index + 1;
+    if (replacements.length === 2) {
+      host.toast({ kind: 'info', text: `Photo ${position} showed two pages. It was split into pages ${position} and ${position + 1}.` });
+    }
+    const failedHere = replacements.filter((made) => made.failed);
+    if (failedHere.length > 0) {
+      host.toast({ kind: 'error', text: `Page ${position} of “${piece.title}” couldn’t be cleaned. ${failedHere[0].failed}` });
+    }
+    tell({ pieceId, pageChanged: true });
+  }
+
+  // When a piece's last page is done: draw again any preview whose staff
+  // width is no longer the one the piece's pages share.
+  async function finishPiece(pieceId) {
+    let piece = await host.library.get(pieceId);
+    if (!piece) return;
+    const cleaned = (piece.pages || []).filter((page) => page.clean);
+    const widths = cleaned.map((page) => page.clean.Wr);
+    const shared = sharedStaffWidth(widths);
+    let changed = false;
+    for (const page of cleaned) {
+      if (Math.abs((page.previewWidth || 0) - shared) < 0.5) continue;
+      const pixelsBlob = await host.files.get(page.cleanKey);
+      if (!pixelsBlob) continue;
+      const pixels = await pixelsBlob.arrayBuffer();
+      try {
+        const answer = await ask({ type: 'preview', page: { ...page.clean, pixels }, staffWidths: widths }, () => {}, [pixels]);
+        const previewKey = `preview-${newId()}`;
+        await host.files.put(previewKey, answer.preview);
+        piece = await host.library.get(pieceId);
+        if (!piece) return;
+        const pages = (piece.pages || []).map((candidate) => {
+          if (candidate.id !== page.id) return candidate;
+          return { ...candidate, previewKey, previewWidth: shared };
+        });
+        const old = page.previewKey;
+        piece = await savePiece({ ...piece, pages });
+        if (old) await host.files.remove(old);
+        changed = true;
+      } catch (error) {
+        console.error('A preview couldn’t be drawn again:', error);
+      }
+    }
+    const count = cleaned.length;
+    const timer = setTimeout(() => {
+      ended.delete(pieceId);
+      tell({ pieceId });
+    }, ENDED_SHOWS_FOR);
+    ended.set(pieceId, { count, timer });
+    tell({ pieceId, pageChanged: changed, finished: true });
+  }
+
+  async function run() {
+    if (running) return;
+    running = true;
+    try {
+      while (waiting.length > 0 && !stopped) {
+        const next = waiting.shift();
+        try {
+          await cleanOne(next);
+        } catch (error) {
+          console.error('Cleaning stopped on a page:', error);
+          host.toast({ kind: 'error', text: 'A page couldn’t be cleaned. Its photo is kept.' });
+        }
+        const morePages = waiting.some((item) => item.pieceId === next.pieceId);
+        if (!morePages) {
+          current = null;
+          if (!stopped) await finishPiece(next.pieceId);
+        }
+      }
+    } finally {
+      running = false;
+    }
+  }
+
+  return {
+    // Finds every page still waiting (after the app was closed mid-way) and carries on.
+    async start() {
+      const all = await host.library.list();
+      let added = 0;
+      for (const piece of all) added += queuePiece(piece);
+      if (added > 0) {
+        tell();
+        run();
+      }
+    },
+    // A piece got new photos: queue its waiting pages.
+    async add(pieceId) {
+      const piece = await host.library.get(pieceId);
+      if (!piece) return;
+      if (queuePiece(piece) > 0) {
+        tell({ pieceId });
+        run();
+      }
+    },
+    status: statusNow,
+    // listener(status, change): change.pieceId says which piece, if one.
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    stop() {
+      stopped = true;
+      for (const finished of ended.values()) clearTimeout(finished.timer);
+      if (worker) worker.terminate();
+      worker = null;
+      listeners.clear();
+    },
+  };
+}

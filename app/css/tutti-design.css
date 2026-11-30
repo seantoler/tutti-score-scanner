@@ -1569,3 +1569,276 @@ button,
     display: none;
   }
 }
+
+/* --- From site.css: The top bar's status line (the scanner's "Cleaning 2 of 3") --- */
+
+/* --- The status line (step 1.71; templates/_top_bar_status.html) ---------------
+   Work in progress, what has just ended and what failed, just left of
+   New lesson: 14px medium in the bar's muted color, no outline and no
+   fill, a hover fill. Words that wait for the teacher (a failure, "No
+   speech found") are ink; never red, which is only 3.95:1 on the bar. */
+.top-bar-status {
+  display: flex;
+  flex: none;
+  align-items: center;
+  font-size: var(--text-control);
+  font-weight: 500;
+}
+
+/* The line is never squeezed (1.71's fix round: a name was cut to "Pri…"
+   while the studio's name still had room). The studio's name gives way
+   first, and only the studio's name; on a phone the line then says less,
+   measured by top_bar.js: no time ("Writing notes · Priya", as the words
+   take the studio name's place); the work's words alone when the whole
+   first name doesn't fit (data-who-away); the sign alone when even they
+   don't beside a long title (data-words-away; the words stay for screen
+   readers). A name is never cut there. */
+@media (max-width: 39.99rem) {
+  .top-bar-status > .bar-work .bar-work-when {
+    display: none;
+  }
+
+  .top-bar-status > .bar-work .bar-work-name {
+    max-width: none;
+  }
+
+  .top-bar-status .bar-work-link {
+    padding-inline: var(--space-tiny);
+  }
+}
+
+.top-bar-status > .bar-work[data-words-away] .bar-work-words {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Nothing to show: no box, so the bar's gap isn't doubled. */
+.top-bar-status:not(:has(.bar-work)) {
+  display: none;
+}
+
+.bar-work {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.bar-work-link {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--tool-control);
+  padding: 0 var(--space-small);
+  border-radius: var(--radius);
+  color: var(--color-text-muted);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color var(--slide-time) ease;
+}
+
+:is(.bar-work-failed, .bar-work-info) .bar-work-link {
+  color: var(--color-text);
+}
+
+@media (hover: hover) {
+  .bar-work-link:hover {
+    background-color: var(--color-hover);
+  }
+}
+
+.bar-work-link:active {
+  background-color: var(--color-press);
+}
+
+/* The sign: a box as wide as the 16px icons, the 8px dot in its middle. */
+.bar-work-sign {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--bar-sign);
+  height: var(--bar-sign);
+  margin-right: var(--bar-sign-gap);
+  color: var(--color-accent);
+}
+
+.bar-work-sign .icon svg {
+  width: var(--bar-sign);
+  height: var(--bar-sign);
+}
+
+.bar-work-failed .bar-work-sign {
+  color: var(--color-error);
+}
+
+/* "No speech found" is something to check (usually the wrong microphone):
+   the brass sign, at least 3:1 on the bar in both themes (fix round 2;
+   the brighter review-mark gold is about 2.2:1 on the light bar). Plain
+   information messages keep the felt "i". */
+.bar-work-info .bar-work-sign {
+  color: var(--color-warning);
+}
+
+.bar-work-dot {
+  width: var(--bar-dot);
+  height: var(--bar-dot);
+  border-radius: 50%;
+  background: currentColor;
+  animation: bar-work-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes bar-work-pulse {
+  0%, 100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* The work's words are never cut. */
+.bar-work-words {
+  flex: none;
+}
+
+/* "· Priya, 3:30 pm". On the lesson's own page it slides shut, leaving
+   only the work's words, and slides out to the left again on any other
+   page (the line is at the bar's right end, so growing pushes the words
+   left). top_bar.js marks the entry: only the page knows which lesson it
+   shows. The grid's one column goes from 1fr to 0fr, which a browser can
+   slide; the box inside is clipped. Also shut on a phone when the whole
+   first name doesn't fit (data-who-away, Sean 2026-11-28). */
+.bar-work-who {
+  display: grid;
+  grid-template-columns: 1fr;
+  min-width: 0;
+  transition: grid-template-columns var(--row-slide-time) ease-out;
+}
+
+.top-bar-status > .bar-work:is([data-own-page], [data-who-away]) .bar-work-who {
+  grid-template-columns: 0fr;
+}
+
+/* Set by top_bar.js for one frame, to put a newly drawn line in the state
+   the old one had before sliding to its own. */
+.bar-work-still .bar-work-who {
+  transition: none;
+}
+
+.bar-work-who-box {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+}
+
+/* " · ": the dot with an ordinary space each side (1.71's fix round: it
+   had a 6px gap and a 6px margin), kept by white-space: pre, as a flex
+   item would drop them. */
+.bar-work-divider {
+  flex: none;
+  white-space: pre;
+}
+
+/* A long name is cut with "…"; the time after it stays. */
+.bar-work-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: var(--bar-name-most);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bar-work-when {
+  flex: none;
+}
+
+/* For one measurement on a phone (top_bar.js): the line laid out with the
+   whole first name, to see whether the bar holds it. */
+.bar-work[data-measuring] :is(.bar-work-who, .bar-work-who-box, .bar-work-name) {
+  flex: none;
+  min-width: auto;
+  max-width: none;
+}
+
+/* Work that has just ended is said for about 5 seconds, then the whole
+   line fades out together, "+1" and its list with it (top_bar.js marks
+   it data-leaving; the bell's check then brings what remains). The 5
+   seconds start again whenever the mouse or keyboard leaves the line or
+   its list closes (1.71's fix round: "+1" never shows alone). */
+.top-bar-status[data-leaving] {
+  opacity: 0;
+  transition: opacity var(--message-leave-time) ease-in;
+}
+
+/* --- From site.css: The status line's "+1" and its list --- */
+
+/* "+1": the other entries, in a menu like the chips'. */
+.bar-work-more {
+  flex: none;
+  min-height: var(--tool-control);
+  padding: 0 var(--space-small);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-control);
+  font-weight: 500;
+  anchor-name: --bar-work-more;
+}
+
+.bar-work-menu .bar-work {
+  display: block;
+}
+
+/* Each row one run of words, spaced exactly as the bar's line (fix round
+   2: a menu item's own 8px gap stood before "·"). */
+.bar-work-menu .bar-work-link {
+  gap: 0;
+  color: var(--color-text);
+  font-size: var(--text-control);
+}
+
+/* As wide as its longest row, up to the window (1.71's fix round): a row
+   never wraps. Two classes, so it wins over .chip-menu's own width. Only
+   a row longer than the whole window cuts its name with "…". */
+.chip-menu.bar-work-menu {
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--space-small));
+}
+
+.bar-work-menu .bar-work-name {
+  max-width: none;
+}
+
+@media (hover: hover) {
+  :is(.bar-dismiss, .bar-work-more):hover {
+    background-color: var(--color-hover);
+  }
+}
+
+:is(.bar-dismiss, .bar-work-more):active {
+  background-color: var(--color-press);
+}
+
+/* --- From site.css: The status line standing still under reduced motion --- */
+
+@media (prefers-reduced-motion: reduce) {
+  .top-bar-studio,
+  .bar-work-link,
+  .bar-work-who {
+    transition: none;
+  }
+
+  /* The dot stands still. */
+  .bar-work-dot {
+    animation: none;
+  }
+
+  .top-bar-status[data-leaving] {
+    transition: none;
+  }
+}

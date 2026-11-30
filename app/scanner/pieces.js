@@ -14,7 +14,8 @@
 //     voiceType,     "Soprano"
 //     instruments,   ["Voice", "Piano"]
 //     arrangement,   "Sax quartet (SATB)"
-//     pages,         [{ id, photoKey, cleanKey, turn }] in order; keys name files kept by the host
+//     pages,         [{ id, photoKey, cleanKey, previewKey, turn, ... }] in order; keys name
+//                    files kept by the host (cleaner.js says what a cleaned page holds)
 //     addedAt, updatedAt   ISO dates
 //   }
 //
@@ -124,8 +125,8 @@ function joined(parts) {
 // The library row's lines under the title; an empty line is left out.
 export function rowLines(piece) {
   const pageCount = (piece.pages || []).length;
-  // A page with its photo but no clean copy yet is still being cleaned.
-  const waiting = (piece.pages || []).filter((page) => page.photoKey && !page.cleanKey).length;
+  // A page with its photo but no clean copy yet (and no failure) is still being cleaned.
+  const waiting = (piece.pages || []).filter((page) => page.photoKey && !page.cleanKey && !page.failed).length;
   return {
     workLine: joined([piece.work, piece.composer]),
     bookLine: clean(piece.book),

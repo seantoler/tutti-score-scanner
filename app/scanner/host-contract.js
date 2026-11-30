@@ -33,6 +33,11 @@
 //   showBack({ label, address } | null)  the top bar's "← Library" link for the screen shown;
 //                        null shows the app's own name. Without it, each screen
 //                        puts its back link at its own top.
+//   showWork(entries)    the top bar's status line while pages are cleaned; [] takes it away.
+//                        Each entry: { id, kind: 'running' | 'ended', words ("Cleaning 2 of 3"),
+//                        who (the piece's title), address (its page), here (true on that page),
+//                        panel? { heading, fraction 0–1, note } shown when tapped on its own page }.
+//                        Without it, the screens still show each page's progress.
 //
 // Photos and pages never leave the device in the stand-alone and native
 // hosts. A Tutti Studio host sends them only to the teacher's own Tutti server.

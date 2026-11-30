@@ -24,6 +24,13 @@
   --scanner-fade: 2.5rem;                     /* how tall the fade is above a bar pinned to the bottom */
   --scanner-about-width: 24rem;               /* an ⓘ panel at most, as Tutti's About these notes */
   --scanner-suggestions-width: 16rem;         /* a suggestion list at least, under a narrow box */
+  --scanner-detail-row-space: 0.1875rem;      /* above and below a details row: 3px */
+  --scanner-detail-label: 6rem;               /* a details row's name column on the piece's page: 96px */
+  --scanner-page-tile: 6.5rem;                /* a page in the piece's grid at least: three across on a phone */
+  --scanner-page-gap: 0.75rem;                /* between pages in the grid: 12px */
+  --scanner-cleaning-shade: rgb(0 0 0 / 0.45); /* over the photo being cleaned, under its spinner */
+  --scanner-spinner: 1.75rem;                 /* the spinner: 28px */
+  --scanner-spinner-line: 0.1875rem;          /* its ring: 3px */
 }
 
 /* --- The scanner's area -------------------------------------------------- */
@@ -492,6 +499,164 @@
   }
 }
 
+/* --- A piece's page (screens/piece.js; Doop frames 3 and 3g) ---------------------- */
+
+/* The page fills the window, so the bar sits at its foot even when the
+   piece has only a page or two. */
+.score-scanner .scanner-piece {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--top-bar-height) - var(--space));
+  /* Into the page's bottom padding, so the bar is at the window's foot, as when it is pinned. */
+  margin-bottom: calc(-1 * var(--space-large));
+}
+
+.score-scanner .scanner-piece .scanner-bottom-bar {
+  margin-top: auto;
+}
+
+.score-scanner h1.scanner-piece-heading {
+  margin-bottom: var(--space-small);
+  overflow-wrap: anywhere;
+}
+
+/* Work, Composer, Book…: the name in a muted column, the words on one line. */
+.score-scanner .scanner-details {
+  margin: 0 0 var(--space);
+}
+
+.score-scanner .scanner-detail-row {
+  display: grid;
+  grid-template-columns: var(--scanner-detail-label) minmax(0, 1fr);
+  gap: var(--space-small);
+  align-items: baseline;
+  padding: var(--scanner-detail-row-space) 0;
+}
+
+.score-scanner .scanner-detail-row dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.score-scanner .scanner-detail-row dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.score-scanner .scanner-pages-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap-target);
+  margin-bottom: var(--space-small);
+  padding-top: var(--space-small);
+  border-top: 1px solid var(--color-border);
+}
+
+.score-scanner .scanner-pages-heading h2 {
+  margin: 0;
+}
+
+/* Three across on a phone, more on a wider screen. */
+.score-scanner .scanner-page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--scanner-page-tile), 1fr));
+  gap: var(--scanner-page-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.score-scanner .scanner-page-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-tiny);
+  min-width: 0;
+}
+
+/* A page is paper: white in both themes, lifted off the background. */
+.score-scanner .scanner-page-picture {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--scanner-page-paper);
+  box-shadow: var(--scanner-page-shadow);
+}
+
+.score-scanner .scanner-page-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* A photo not cleaned yet fills its box. */
+.score-scanner .scanner-page-picture[data-shows="photo"] img {
+  object-fit: cover;
+}
+
+/* The page being cleaned: its photo shaded, a spinner in the middle. */
+.score-scanner .scanner-page-spinner {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--scanner-cleaning-shade);
+}
+
+.score-scanner .scanner-page-spinner::after {
+  content: "";
+  width: var(--scanner-spinner);
+  height: var(--scanner-spinner);
+  border: var(--scanner-spinner-line) solid var(--scanner-page-paper);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: scanner-spin 1s linear infinite;
+}
+
+@keyframes scanner-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .score-scanner .scanner-page-spinner::after {
+    animation-duration: 3s;
+  }
+}
+
+.score-scanner .scanner-page-number {
+  font-size: var(--text-small);
+}
+
+/* Export ▾ is as tall as the pill beside it. */
+.score-scanner .scanner-export-button {
+  min-height: var(--new-lesson-height);
+}
+
+.score-scanner .scanner-export-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* + Add pages opens its menu above itself, at the window's foot. */
+.scanner-add-pages { anchor-name: --scanner-add-pages; }
+
+@supports (anchor-name: --a) {
+  .score-scanner .scanner-add-pages-menu {
+    position-anchor: --scanner-add-pages;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-block;
+  }
+}
+
 /* --- A screen not built yet ----------------------------------------------------- */
 
 .scanner-coming-soon h1 {
@@ -515,6 +680,74 @@
 /* The top bar's own colors for muted text, as Tutti's sidebar Theme button has. */
 .standalone-top-bar .theme-toggle:hover {
   color: var(--color-text);
+}
+
+/* The status line ("Cleaning 2 of 3") sits just left of the Theme button,
+   as Tutti's sits just left of New lesson. */
+.standalone-top-bar .top-bar-status {
+  margin-left: auto;
+  anchor-name: --standalone-work-line;
+}
+
+.standalone-top-bar:has(.top-bar-status .bar-work) .theme-toggle {
+  margin-left: 0;
+}
+
+/* The panel the status opens on the piece's own page (Doop frame 3g):
+   "Cleaning page 2 of 3", a progress bar, the reminder to keep the app
+   open. A chip menu's card, under the line, its right edge at the line's. */
+.standalone-work-panel {
+  /* Its own values: the panel lives in the app's frame, outside .score-scanner. */
+  --standalone-work-panel-width: 16.5rem;     /* Doop frame 3g */
+  --standalone-work-bar: 0.375rem;            /* the progress bar's thickness: 6px */
+  width: var(--standalone-work-panel-width);
+  max-width: calc(100vw - 2 * var(--space-small));
+  padding: var(--space-small) var(--space);
+  font-size: var(--text-small);
+}
+
+.standalone-work-heading {
+  margin: 0 0 var(--space-small);
+  font-weight: 600;
+}
+
+.standalone-work-bar {
+  height: var(--standalone-work-bar);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+}
+
+/* Its length comes from --standalone-work-done (0 to 1), set as cleaning goes. */
+.standalone-work-fill {
+  width: calc(var(--standalone-work-done, 0) * 100%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width var(--slide-time) ease;
+}
+
+.standalone-work-note {
+  margin: var(--space-small) 0 0;
+  color: var(--color-text-muted);
+}
+
+@supports (anchor-name: --a) {
+  .standalone-work-panel,
+  .standalone-top-bar .bar-work-menu {
+    inset: auto;
+    margin: var(--space-tiny) 0;
+    position-anchor: --standalone-work-line;
+    top: anchor(bottom);
+    right: anchor(right);
+    position-try-fallbacks: --menu-at-window-right;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .standalone-work-fill {
+    transition: none;
+  }
 }
 
 /* Room under the top bar and at the sides, on a phone and wider (Tutti's .page). */

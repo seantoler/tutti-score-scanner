@@ -65,6 +65,9 @@ const RULES = [
   { name: 'The top bar', first: '.top-bar {', blocks: 3 },
   { name: 'The top bar\'s title', first: '.top-bar-title {', blocks: 1 },
   { name: 'The Theme button (a sun or a moon)', first: '.theme-toggle {', blocks: 8 },
+  { name: 'The top bar\'s status line (the scanner\'s "Cleaning 2 of 3")', first: '.top-bar-status {', blocks: 25 },
+  { name: 'The status line\'s "+1" and its list', first: '.bar-work-more {', blocks: 7 },
+  { name: 'The status line standing still under reduced motion', first: '@media (prefers-reduced-motion: reduce) {', blocks: 1 },
 ];
 
 // Icons copied from Tutti Studio's templates/icons/ (Lucide, ISC license).

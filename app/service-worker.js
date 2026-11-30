@@ -11,9 +11,13 @@
 
 const CACHE_NAME = 'tutti-score-scanner';
 
+// Kept at once, so the app opens offline after one visit and can clean
+// photos offline even before it has cleaned any (the cleaning worker and
+// the engine are only fetched when the first photo comes in).
+const KEEP_AT_ONCE = ['./', 'scanner/cleaning-worker.js', 'scanner/staff-width.js', '../engine/src/score-engine.js'];
+
 self.addEventListener('install', (event) => {
-  // Keep the front page at once, so the app opens offline after one visit.
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.add('./')));
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(KEEP_AT_ONCE)));
   self.skipWaiting();
 });
 

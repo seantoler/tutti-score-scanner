@@ -48,7 +48,7 @@ function chosenCount(chosen) {
   return count;
 }
 
-export function libraryScreen({ host, address, signal }) {
+export function libraryScreen({ host, address, signal, cleaner }) {
   const root = element('div', 'scanner-library');
   const thumbnailAddresses = [];
   let pieces = [];
@@ -230,7 +230,7 @@ export function libraryScreen({ host, address, signal }) {
   // --- The list -----------------------------------------------------------------
   function drawThumbnail(holder, piece) {
     const firstPage = (piece.pages || [])[0];
-    const key = firstPage && (firstPage.cleanKey || firstPage.photoKey);
+    const key = firstPage && (firstPage.previewKey || firstPage.photoKey);
     if (!key) return;
     host.files.get(key).then((blob) => {
       if (!blob || signal.aborted) return;
@@ -245,6 +245,7 @@ export function libraryScreen({ host, address, signal }) {
 
   function pieceRow(piece) {
     const row = element('a', 'scanner-piece-row');
+    row.dataset.pieceId = piece.id;
     row.href = `#/piece/${encodeURIComponent(piece.id)}`;
     const thumbnail = element('span', 'scanner-thumbnail');
     thumbnail.setAttribute('aria-hidden', 'true');
@@ -320,6 +321,21 @@ export function libraryScreen({ host, address, signal }) {
     countLine.textContent = '';
     host.toast({ kind: 'error', text: 'The library couldn\'t be opened on this device.' });
   });
+
+  // A page cleaned: that piece's row is drawn again ("1 still cleaning", its picture).
+  const stopListening = cleaner.subscribe((status, change) => {
+    if (signal.aborted || !change.pieceId || change.progress) return;
+    if (!change.pageChanged && !change.finished) return;
+    host.library.get(change.pieceId).then((piece) => {
+      if (!piece || signal.aborted) return;
+      const index = pieces.findIndex((candidate) => candidate.id === piece.id);
+      if (index === -1) return;
+      pieces[index] = piece;
+      const row = Array.from(list.children).find((candidate) => candidate.dataset.pieceId === piece.id);
+      if (row) row.replaceWith(pieceRow(piece));
+    }, () => {});
+  });
+  signal.addEventListener('abort', stopListening);
 
   return {
     root,

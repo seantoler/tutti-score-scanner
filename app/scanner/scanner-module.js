@@ -23,18 +23,54 @@
 //            redrawing it (the Library keeps an open menu open); returns true if it did
 //   destroy  optional: lets go of what the screen holds (picture addresses)
 // signal is aborted when the screen goes, which removes its listeners.
+// cleaner is the module's one cleaning queue (cleaner.js): screens add
+// photos to it and follow its progress.
+//
+// While pages are cleaned, the module tells the host what to show in its
+// status line (host.showWork, optional): "Cleaning 2 of 3", which goes to
+// the piece, and on the piece's own page its panel (Doop frames 1c, 3, 3g).
 
 import { checkHost } from './host-contract.js';
 import { readAddress, watchAddress } from './router.js';
 import { element } from './dom.js';
 import { libraryScreen } from './screens/library.js';
 import { newPieceScreen } from './screens/new-piece.js';
+import { pieceScreen } from './screens/piece.js';
 import { comingSoonScreen } from './screens/coming-soon.js';
+import { createCleaner } from './cleaner.js';
+import { countOf } from './dom.js';
 
 const SCREENS = {
   library: libraryScreen,
   new: newPieceScreen,
+  piece: pieceScreen,
 };
+
+const KEEP_OPEN = 'Keep the app open until the pages are done.';
+
+// The cleaner's status in the words of the status line.
+function workEntries(status, shownPieceId) {
+  return status.map((item) => {
+    const entry = {
+      id: item.pieceId,
+      who: item.title,
+      address: `#/piece/${encodeURIComponent(item.pieceId)}`,
+      here: item.pieceId === shownPieceId,
+    };
+    if (item.kind === 'ended') {
+      return { ...entry, kind: 'ended', words: `${countOf(item.count, 'page', 'pages')} cleaned` };
+    }
+    if (item.kind === 'waiting') {
+      return { ...entry, kind: 'running', words: `${countOf(item.waitingPageIds.length, 'page', 'pages')} waiting` };
+    }
+    return {
+      ...entry,
+      kind: 'running',
+      words: `Cleaning ${item.position} of ${item.total}`,
+      panel: { heading: `Cleaning page ${item.position} of ${item.total}`, fraction: item.fraction, note: KEEP_OPEN },
+    };
+  });
+}
 
 // The back link at a screen's top, for a host with no top bar of its own.
 function backLink(back) {
@@ -58,6 +94,12 @@ export function mountScanner(root, host) {
   let shown = null;
   let shownMaker = null;
 
+  const cleaner = createCleaner(host);
+  function showWork() {
+    if (host.showWork) host.showWork(workEntries(cleaner.status(), shown && shown.pieceId));
+  }
+  cleaner.subscribe(showWork);
+
   root.classList.add('score-scanner');
   root.dataset.scannerHost = host.name || 'unnamed';
 
@@ -71,7 +113,7 @@ export function mountScanner(root, host) {
     if (screenListeners) screenListeners.abort();
     screenListeners = new AbortController();
     shownMaker = maker;
-    shown = maker({ host, address, signal: screenListeners.signal });
+    shown = maker({ host, address, signal: screenListeners.signal, cleaner });
     if (host.showBack) {
       host.showBack(shown.back || null);
       root.replaceChildren(shown.root);
@@ -82,15 +124,20 @@ export function mountScanner(root, host) {
     }
     document.title = `${shown.title} · Tutti Score Scanner`;
     window.scrollTo(0, 0);
+    showWork();
   }
 
   watchAddress(show, moduleListeners.signal);
   show(readAddress());
+  // Carries on with any page left waiting when the app was last closed.
+  cleaner.start().catch((error) => console.error('Cleaning couldn’t start:', error));
 
   return {
     unmount() {
       if (shown && shown.destroy) shown.destroy();
       if (host.showBack) host.showBack(null);
+      cleaner.stop();
+      if (host.showWork) host.showWork([]);
       if (screenListeners) screenListeners.abort();
       moduleListeners.abort();
       root.replaceChildren();
