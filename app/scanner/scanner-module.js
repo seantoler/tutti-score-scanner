@@ -14,9 +14,11 @@
 //
 // Which screen shows comes from the address (router.js). Each screen is a
 // function that gets { host, address, signal } and returns
-// { root, title, update?(address), destroy?() }:
+// { root, title, back?, update?(address), destroy?() }:
 //   root     the screen's element
 //   title    for the browser tab ("Library · Tutti Score Scanner")
+//   back     optional { label, address }: the "← Library" link, shown in the
+//            host's top bar (host.showBack) or, without one, at the screen's top
 //   update   optional: takes a new address for the same screen without
 //            redrawing it (the Library keeps an open menu open); returns true if it did
 //   destroy  optional: lets go of what the screen holds (picture addresses)
@@ -24,12 +26,22 @@
 
 import { checkHost } from './host-contract.js';
 import { readAddress, watchAddress } from './router.js';
+import { element } from './dom.js';
 import { libraryScreen } from './screens/library.js';
+import { newPieceScreen } from './screens/new-piece.js';
 import { comingSoonScreen } from './screens/coming-soon.js';
 
 const SCREENS = {
   library: libraryScreen,
+  new: newPieceScreen,
 };
+
+// The back link at a screen's top, for a host with no top bar of its own.
+function backLink(back) {
+  const link = element('a', 'button-link scanner-back', `← ${back.label}`);
+  link.href = back.address;
+  return link;
+}
 
 function screenFor(address) {
   return SCREENS[address.screen] || comingSoonScreen;
@@ -60,7 +72,14 @@ export function mountScanner(root, host) {
     screenListeners = new AbortController();
     shownMaker = maker;
     shown = maker({ host, address, signal: screenListeners.signal });
-    root.replaceChildren(shown.root);
+    if (host.showBack) {
+      host.showBack(shown.back || null);
+      root.replaceChildren(shown.root);
+    } else if (shown.back) {
+      root.replaceChildren(backLink(shown.back), shown.root);
+    } else {
+      root.replaceChildren(shown.root);
+    }
     document.title = `${shown.title} · Tutti Score Scanner`;
     window.scrollTo(0, 0);
   }
@@ -71,6 +90,7 @@ export function mountScanner(root, host) {
   return {
     unmount() {
       if (shown && shown.destroy) shown.destroy();
+      if (host.showBack) host.showBack(null);
       if (screenListeners) screenListeners.abort();
       moduleListeners.abort();
       root.replaceChildren();

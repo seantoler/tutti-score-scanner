@@ -14,12 +14,9 @@ const NAMES = {
 export function comingSoonScreen({ address }) {
   const root = element('div', 'scanner-coming-soon');
   const name = NAMES[address.screen] || 'This screen';
-  const back = element('a', 'button-link', '← Library');
-  back.href = '#/library';
   root.append(
-    back,
     element('h1', '', name),
     element('p', 'muted', 'This screen is designed and is built in the next step.'),
   );
-  return { root, title: name };
+  return { root, title: name, back: { label: 'Library', address: '#/library' } };
 }

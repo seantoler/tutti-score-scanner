@@ -29,6 +29,11 @@
 //   ask({ title, text, action, danger }) → Promise of true (the action) or false (Cancel):
 //                        Tutti's "Are you sure?" question, the action button first, Cancel last
 //
+// Optional (a host may leave it out; the module then draws its own):
+//   showBack({ label, address } | null)  the top bar's "← Library" link for the screen shown;
+//                        null shows the app's own name. Without it, each screen
+//                        puts its back link at its own top.
+//
 // Photos and pages never leave the device in the stand-alone and native
 // hosts. A Tutti Studio host sends them only to the teacher's own Tutti server.
 

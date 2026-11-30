@@ -283,9 +283,26 @@ function ask({ title, text, action, danger = false }) {
   });
 }
 
+// --- The top bar's title: the app's name, or "← Library" on other screens --
+
+function showBack(back) {
+  const title = document.querySelector('[data-top-bar-title]');
+  if (!title) return;
+  if (!back) {
+    title.textContent = 'Tutti Score Scanner';
+    return;
+  }
+  const link = document.createElement('a');
+  link.className = 'standalone-back';
+  link.href = back.address;
+  link.textContent = `← ${back.label}`;
+  title.replaceChildren(link);
+}
+
 export function makeStandaloneHost() {
   return {
     name: 'standalone',
+    showBack,
     library,
     files,
     pickPhotos,
