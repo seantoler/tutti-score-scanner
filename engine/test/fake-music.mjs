@@ -18,7 +18,11 @@ const INK_GREY = 25;     // staff lines, notes and stems
 //   staves:        how many staves to draw (0 makes a blank page)
 //   tilt:          how much the staves slope; 0.005 means 5 px down for every 1000 px across
 //   shading:       how much darker the right side of the page is, like light from a window
-export function fakePhoto({ width = 3200, height = 4272, staves = 10, tilt = 0, shading = 0.15 } = {}) {
+//   crowdedEnd:    fill the end of each staff with stacked whole notes (chords), so the
+//                  end holds more ink inside the staff than the start does
+// The music is drawn at the size it has in a real photo: a smaller photo gets
+// thinner lines closer together, as a phone photo shrunk to that size would.
+export function fakePhoto({ width = 3200, height = 4272, staves = 10, tilt = 0, shading = 0.15, crowdedEnd = false } = {}) {
   const rgba = new Uint8Array(width * height * 4);
 
   // The page covers the middle of the photo; the table shows around it.
@@ -39,7 +43,7 @@ export function fakePhoto({ width = 3200, height = 4272, staves = 10, tilt = 0, 
 
   for (let staff = 0; staff < staves; staff++) {
     const staffTop = firstStaffTop + staff * distanceBetweenStaves;
-    drawStaff(ink, staffLeft, staffRight, staffTop, tilt);
+    drawStaff(ink, staffLeft, staffRight, staffTop, tilt, height / 4272, crowdedEnd);
   }
   return { rgba, width, height };
 }
@@ -102,50 +106,78 @@ function paintPaperAndTable(rgba, width, height, page, shading) {
   }
 }
 
-// One staff: five lines, five bar lines, and 24 note heads with stems going up.
-// Stems going up from the right side of the note head is how the engine tells
-// which way up the page is, so the shapes follow that real-music habit.
-function drawStaff(ink, left, right, top, tilt) {
-  const lineGap = 22;      // pixels between staff lines
-  const lineThickness = 4;
+// One staff: a clef, five lines, five bar lines, and 24 note heads with stems
+// going up. The engine tells which way up the page is from the clef, which
+// sticks out above and below the staff at its start, as a treble clef does.
+function drawStaff(ink, left, right, top, tilt, scale, crowdedEnd) {
+  const lineGap = 22 * scale;                              // pixels between staff lines (22 in a 4272 px photo)
+  const lineThickness = Math.max(1, Math.round(4 * scale));
   const slope = x => Math.round(tilt * (x - left));
 
   for (let line = 0; line < 5; line++) {
     for (let x = left; x <= right; x++) {
-      for (let t = 0; t < lineThickness; t++) ink(x, top + line * lineGap + slope(x) + t);
+      for (let t = 0; t < lineThickness; t++) ink(x, Math.round(top + line * lineGap) + slope(x) + t);
     }
   }
 
   const barSpacing = Math.round((right - left) / 4);
   for (let x = left; x <= right; x += barSpacing) {
-    for (let y = top; y <= top + 4 * lineGap + lineThickness; y++) {
+    for (let y = top; y <= Math.round(top + 4 * lineGap) + lineThickness; y++) {
       for (let t = 0; t < lineThickness; t++) ink(x + t, y + slope(x));
     }
   }
 
+  drawClef(ink, left + Math.round(22 * scale), top, lineGap, slope(left), scale);
+
   const noteCount = 24;
-  const noteSpacing = Math.round((right - left - 160) / noteCount);
+  const noteSpacing = Math.round((right - left - 160 * scale) / noteCount);
   for (let note = 0; note < noteCount; note++) {
-    const centerX = left + 80 + note * noteSpacing;
+    const centerX = left + Math.round(80 * scale) + note * noteSpacing;
     const stepOnStaff = (note * 7) % 9; // spreads the notes over lines and spaces
     const centerY = top + (stepOnStaff * lineGap) / 2 + slope(centerX);
-    drawNoteHead(ink, centerX, centerY);
-    drawStemUp(ink, centerX + 11, centerY, 3.5 * lineGap);
+    drawNoteHead(ink, centerX, centerY, scale);
+    drawStemUp(ink, centerX + Math.round(11 * scale), centerY, 3.5 * lineGap, scale);
   }
-}
 
-// A filled oval, a little wider than tall.
-function drawNoteHead(ink, centerX, centerY) {
-  for (let dy = -10; dy <= 10; dy++) {
-    for (let dx = -13; dx <= 13; dx++) {
-      if ((dx * dx) / 169 + (dy * dy) / 100 <= 1) ink(centerX + dx, Math.round(centerY + dy));
+  // Chords of whole notes, all inside the staff, packed into its last stretch.
+  if (crowdedEnd) {
+    for (let x = right - Math.round(150 * scale); x < right - Math.round(15 * scale); x += Math.round(28 * scale)) {
+      for (let step = 0; step <= 8; step += 2) drawNoteHead(ink, x, top + (step * lineGap) / 2 + slope(x), scale);
     }
   }
 }
 
-function drawStemUp(ink, x, fromY, length) {
+// A simple clef: a thick upright stroke from 2 line gaps above the staff to
+// 1.5 below it, with a ring around the second line from the bottom, like the
+// outline of a treble clef.
+function drawClef(ink, x, top, lineGap, shift, scale) {
+  const thick = Math.max(2, Math.round(5 * scale));
+  for (let y = top - 2 * lineGap; y <= top + 5.5 * lineGap; y++) {
+    for (let t = 0; t < thick; t++) ink(x + t, Math.round(y + shift));
+  }
+  const centerY = top + 3 * lineGap + shift;
+  for (let dy = -lineGap * 1.3; dy <= lineGap * 1.3; dy++) {
+    for (let dx = -lineGap; dx <= lineGap; dx++) {
+      const r = (dx * dx) / (lineGap * lineGap) + (dy * dy) / (1.69 * lineGap * lineGap);
+      if (r <= 1 && r >= 0.55) ink(Math.round(x + 2 + dx), Math.round(centerY + dy));
+    }
+  }
+}
+
+// A filled oval, a little wider than tall.
+function drawNoteHead(ink, centerX, centerY, scale) {
+  const rx = 13 * scale, ry = 10 * scale;
+  for (let dy = -Math.ceil(ry); dy <= Math.ceil(ry); dy++) {
+    for (let dx = -Math.ceil(rx); dx <= Math.ceil(rx); dx++) {
+      if ((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1) ink(centerX + dx, Math.round(centerY + dy));
+    }
+  }
+}
+
+function drawStemUp(ink, x, fromY, length, scale) {
+  const thick = Math.max(1, Math.round(3 * scale));
   for (let y = fromY - length; y < fromY; y++) {
-    for (let t = 0; t < 3; t++) ink(x + t, Math.round(y));
+    for (let t = 0; t < thick; t++) ink(x + t, Math.round(y));
   }
 }
 
