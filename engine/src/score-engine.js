@@ -323,13 +323,14 @@ function findStaves(hl, w, h) {
   const d = median(gaps), staves = [];
   // Five lines make a staff when their four gaps all match the usual line gap.
   // Beams lying along a line can shift where it seems to be, so a staff also
-  // counts when three gaps match and the odd one is within 0.6 to 1.4 gaps,
+  // counts when three gaps match and the odd one is within 0.5 to 1.5 gaps (a
+  // line shifted by up to half a gap, before it would pass for another line),
   // but only when the strict rule fails here and one line further on too, so a
   // stray line just above a real staff can't be taken into it.
   const strict = i => { for (let k = 0; k < 4; k++) if (Math.abs(ys[i + k + 1] - ys[i + k] - d) >= 4) return false; return true; };
   const loose = i => {
     let good = 0;
-    for (let k = 0; k < 4; k++) { const gap = ys[i + k + 1] - ys[i + k]; if (Math.abs(gap - d) < 4) good++; else if (gap < 0.6 * d || gap > 1.4 * d) return false; }
+    for (let k = 0; k < 4; k++) { const gap = ys[i + k + 1] - ys[i + k]; if (Math.abs(gap - d) < 4) good++; else if (gap < 0.5 * d || gap > 1.5 * d) return false; }
     return good >= 3;
   };
   for (let i = 0; i + 4 < merged.length;) {
@@ -567,7 +568,7 @@ function layoutScan(rgba, w, h) {
   const rp = new Float64Array(h); for (let y = 0; y < h; y++) { let c = 0; const o = y * w; for (let x = 0; x < w; x++) c += hl[o + x]; rp[y] = c; }
   let d = 0, best = -1;
   for (let lag = 3; lag <= Math.min(40, h >> 3); lag++) { let s = 0; for (let y = 0; y + lag < h; y++) s += rp[y] * rp[y + lag]; if (s > best) { best = s; d = lag; } }
-  const on = (y, x) => y >= 0 && y < h && (hl[y * w + x] || (y > 0 && hl[(y - 1) * w + x]) || (y < h - 1 && hl[(y + 1) * w + x]));
+  const on = (y, x) => y >= 0 && y < h && (ink[y * w + x] || (y > 0 && ink[(y - 1) * w + x]) || (y < h - 1 && ink[(y + 1) * w + x]));
   const staff = new Uint8Array(n), colCount = new Float64Array(w), rowStaff = new Uint8Array(h);
   for (let y = 0; y < h; y++) { const o = y * w;
     for (let x = 0; x < w; x++) {
@@ -601,13 +602,15 @@ function findRuns(col, w) {
 // can't overturn the rest. Returns { score, staves, start, end }: score is
 // the median of log(start ink / end ink), above 0 for upright; start and end
 // are the median x where the staves begin and stop.
-function whichWayUp(S, a, b) {
+function readStaves(S, a, b, useInk) {
   const { ink, hl, w: W, h: H, d } = S;
   if (d < 3) return { score: 0, staves: 0 };
   const mid = Math.round((a + b) / 2), half = Math.max(8, Math.round((b - a) / 10));
   // 1. line rows in the middle strip: rows where most of the strip is line
+  // (with useInk, a row also counts where most of the strip is ink: a faint
+  // line breaks into dashes that are never long-line pixels)
   const count = new Float64Array(H);
-  for (let y = 0; y < H; y++) { let c = 0; const o = y * W; for (let x = mid - half; x <= mid + half; x++) c += hl[o + x]; count[y] = c; }
+  for (let y = 0; y < H; y++) { let c = 0, k = 0; const o = y * W; for (let x = mid - half; x <= mid + half; x++) { c += hl[o + x]; k += ink[o + x]; } count[y] = useInk ? Math.max(c, k * 1.2) : c; }
   const lines = [];
   for (let y = 0; y < H; y++) {
     if (count[y] < half * 0.6) continue;
@@ -618,7 +621,7 @@ function whichWayUp(S, a, b) {
   const staves = [];
   for (let i = 0; i + 4 < lines.length; i++) {
     const gaps = [1, 2, 3, 4].map(k => lines[i + k] - lines[i + k - 1]);
-    if (gaps.every(g => Math.abs(g - d) <= 2)) { staves.push(lines.slice(i, i + 5)); i += 4; }
+    if (gaps.every(g => Math.abs(g - d) <= Math.max(2, 0.3 * d))) { staves.push(lines.slice(i, i + 5)); i += 4; }
   }
   // 3. follow the staff from the middle, its five lines together: it goes on
   // while at least 3 of them have ink near where they were, and stops once it
@@ -626,7 +629,7 @@ function whichWayUp(S, a, b) {
   // the page edge is always wider than that).
   const follow = (ys, step) => {
     const y = ys.slice(); let x = mid, last = mid, lastY = ys.slice(), miss = 0;
-    while (x >= 0 && x < W && miss <= 2 * d) {
+    while (x >= 0 && x < W && miss <= 3 * d) {
       let on = 0;
       for (let k = 0; k < 5; k++) {
         const r = Math.round(y[k]);
@@ -658,8 +661,18 @@ function whichWayUp(S, a, b) {
 
   }
   if (!votes.length) return { score: 0, staves: 0 };
-
-  return { score: median(votes), staves: votes.length, start: median(starts), end: median(ends) };
+  // A staff votes only when its evidence is clear; the score is the share of
+  // clear votes for upright minus those for upside down (-1 to 1).
+  const up = votes.filter(v => v > 0.3).length, down = votes.filter(v => v < -0.3).length;
+  return { score: up + down ? (up - down) / (up + down) : 0, staves: up + down, start: median(starts), end: median(ends) };
+}
+// Reads the staves with long-line pixels; on a page of faint lines, where
+// that finds few staves, it reads them again counting broken lines too. Dense
+// pages read best the first way (beams look like broken lines), faint pages
+// the second; the reading that finds more staves wins.
+function whichWayUp(S, a, b) {
+  const strict = readStaves(S, a, b, false), loose = readStaves(S, a, b, true);
+  return loose.staves > strict.staves ? loose : strict;
 }
 function detectLayout(rgba, w, h) {
   INK_T = 215;
