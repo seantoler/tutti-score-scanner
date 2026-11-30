@@ -1,0 +1,27 @@
+# Runs the engine's automated tests on GitHub after every push and on every
+# pull request. A green check (or red X) then shows on the pull request page.
+# The tests use made-up pages only (engine/test/), never the real test photos.
+name: Engine tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # No "npm install": the engine has no dependencies, and the tests use
+      # only what comes with Node. (sharp is needed only by the photo tools.)
+      - name: Run the tests
+        run: npm test
