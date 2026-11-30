@@ -36,9 +36,9 @@ Options: `--bw` (black and white, 600 dpi), `--page 8.5x11`, `--skip 0` (leave o
 
 ## How the engine works
 
-1. **Phone tuning:** works out which way up the photo is (staff lines must run across; clefs and key signatures sit at the left end of each staff) and finds the page by the band of staves, ignoring a facing page.
+1. **Phone tuning:** works out which way up the photo is and where the page is, on a small copy. Staff lines must run across. Only ink mostly surrounded by paper counts, so a binder, table or shadow beside the page can't pass for music. Each staff is followed from the middle to its true start and end, and votes on which end has the clef (it sticks out above and below the staff, a closing barline doesn't); the majority of clear votes decides. The page is the band of staves, from those true ends, ignoring a facing page.
 2. Erases the dark background and anything coloured (fingers, clips, finger cots).
-3. Finds every staff: five evenly spaced lines.
+3. Finds every staff: five evenly spaced lines (one may be shifted by up to half a gap, as beams or a curling page do), looking a second time with a looser threshold for faint staves.
 4. Flattens the page so each staff is straight and level, anchored on the top and bottom paper edges.
 5. Sets the scale from the staff width so every page in a piece lines up.
 6. Evens out the lighting and sets black and white from how dark this page's staff lines really are (phone), or with a fixed curve (scanner).
