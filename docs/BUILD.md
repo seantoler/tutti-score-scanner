@@ -1,0 +1,16 @@
+# Build steps
+
+The screens approved on the Doop canvas "Tutti Score Scanner" (page "Phone screens"), built one small step at a time. Each step ends with something Sean can try at `npm run serve` (http://localhost:8080/app/), then a commit and a push. The phases they belong to are in docs/PLAN.md.
+
+| Step | What | Doop frames | Status |
+| --- | --- | --- | --- |
+| 4.1 | App shell: screens with their own addresses, offline, the Library (search; Sort, Work, Book and Instrument filters with chips and Clear all; rows; empty states); `?samples` for trying it | 1, 1b | Done (Nov 30, 2026) |
+| 4.2 | New piece: only the title required (red *), every box suggesting as you type with "Add … as new", Instruments as chips, the photo bar pinned at the bottom with ⓘ | 2, 2b, 2c | Next |
+| 5.1 | Photos in (camera and gallery), cleaning in a Web Worker, the piece's page while cleaning, the status line in the top bar (tap: go to the piece, or its panel on the piece's own page; "+1" for two pieces) | 3, 1c, 3g | |
+| 5.2 | The piece's page: rename by tapping the title (dotted underline), details rows, Edit details link, pages box that scrolls on its own, ⋯ with Delete piece (Undo, then the Trash for 30 days) | 3b, 3e, 3f | |
+| 6.1 | Viewer: Cleaned and Photo tabs, swipe, pinch to zoom; Done and Edit pages on the left | 4 | |
+| 6.2 | Edit details; Edit pages (reorder, turn, touch up, ⋯ Retake and Delete page with Undo, + Add pages menu, settings, long lists scrolling above them) | 6, 5, 5b, 5c | |
+| 7 | Export ▾: Send to an app…, Save to Downloads (a toast says where), Print, Grayscale or Black and white (the menu stays open) | 3c | |
+| 8 | Settings (storage and removing originals, backup and restore, defaults, two-page order), device tests, GitHub Pages | not drawn yet | |
+
+The engine's own phase (3: one engine, both tunings, the automated check, speed on the Pixel 6) needs the test photos, which live only on Sean's computer; it is run there.

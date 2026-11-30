@@ -1,0 +1,41 @@
+// service-worker.js — lets the installed app open without a network.
+//
+// A service worker is a small script the browser keeps beside the app. It
+// sees every file the app asks for. This one uses "network first":
+//   - online, each file comes fresh from the site, and a copy is kept;
+//   - offline, the kept copy is used.
+// So an update reaches the app the next time it is opened online, and
+// there is no list of files to keep up to date by hand. Only the app's own
+// files are kept; photos and pages never pass through here (they live in
+// the browser's database on this device).
+
+const CACHE_NAME = 'tutti-score-scanner';
+
+self.addEventListener('install', (event) => {
+  // Keep the front page at once, so the app opens offline after one visit.
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.add('./')));
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  const sameSite = new URL(request.url).origin === self.location.origin;
+  if (request.method !== 'GET' || !sameSite) return;
+
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    try {
+      const response = await fetch(request);
+      if (response.ok) cache.put(request, response.clone());
+      return response;
+    } catch (error) {
+      const kept = await cache.match(request, { ignoreSearch: request.mode === 'navigate' });
+      if (kept) return kept;
+      throw error;
+    }
+  })());
+});

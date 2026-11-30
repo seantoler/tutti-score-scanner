@@ -1,0 +1,43 @@
+// router.js — which screen to show, read from the page's address.
+//
+// Every screen has its own address, as every view in Tutti Studio has, so
+// the phone's Back button, refreshing and bookmarks all work. The
+// addresses live after the "#", so the app stays one page: changing screens
+// never reloads it, and the work cleaning pages in the background (a Web
+// Worker, built later) is never stopped by moving around.
+//
+//   #/library?q=mermaid&work=The+Little+Mermaid&sort=title   the Library, with its search and filters
+//   #/new                                                    New piece
+//   #/piece/<id>                                             a piece's page
+//   #/piece/<id>/details, /pages, /view/<page number>         its other screens
+
+export function readAddress() {
+  const hash = window.location.hash.replace(/^#/, '') || '/library';
+  const [path, query = ''] = hash.split('?');
+  const parts = path.split('/').filter(Boolean);
+  return {
+    screen: parts[0] || 'library',
+    id: parts[1] || null,
+    sub: parts[2] || null,
+    subId: parts[3] || null,
+    query: new URLSearchParams(query),
+  };
+}
+
+// Writes a new address. replace: true changes it without adding a Back
+// step, for things that change as you type (the search box).
+export function goTo(path, query, { replace = false } = {}) {
+  const text = query && query.toString() ? `${path}?${query.toString()}` : path;
+  const address = `#${text}`;
+  if (window.location.hash === address) return;
+  if (replace) {
+    window.history.replaceState(null, '', address);
+  } else {
+    window.location.hash = text;
+  }
+}
+
+// Calls onChange whenever the address changes (a link, Back or Forward).
+export function watchAddress(onChange, signal) {
+  window.addEventListener('hashchange', () => onChange(readAddress()), { signal });
+}

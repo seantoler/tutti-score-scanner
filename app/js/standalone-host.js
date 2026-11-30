@@ -65,10 +65,10 @@ const library = {
   },
   async save(piece) {
     const saved = { ...piece };
-    if (!saved.id) {
-      saved.id = newId();
-      saved.addedAt = new Date().toISOString();
-    }
+    const now = new Date().toISOString();
+    if (!saved.id) saved.id = newId();
+    if (!saved.addedAt) saved.addedAt = now;
+    saved.updatedAt = piece.updatedAt || now;
     await inStore('pieces', 'readwrite', (store) => store.put(saved));
     return saved;
   },

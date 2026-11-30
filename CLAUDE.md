@@ -23,7 +23,8 @@ Read `docs/PLAN.md` first. Sean (the owner) is a private music teacher, not a de
 - Camera: version 1 uses `<input type="file" accept="image/*" capture="environment">` (the phone's own camera, full resolution) plus gallery import. An in-app camera comes later.
 - Export: Web Share with files (`navigator.share({ files })`) on phones and tablets, so forScore and MobileSheets appear in the Share menu; `showSaveFilePicker` on Chrome and Edge desktop; plain download otherwise.
 - Later the scanner becomes a module in Tutti Studio (Django, repo `seantoler/tutti-studio`), and the web app is wrapped for Android and iOS with Capacitor (docs/MODULE.md). Keep the engine free of app code so it can be imported there unchanged.
-- Try the app: `npm run serve`, then http://localhost:8080/app/.
+- Try the app: `npm run serve`, then http://localhost:8080/app/ (add `?samples` for made-up pieces, `?samples=clear` to remove them).
+- Build order and status: `docs/BUILD.md`, one step at a time.
 
 ## Engine API
 

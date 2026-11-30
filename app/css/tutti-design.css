@@ -1183,6 +1183,233 @@ button,
   font-size: 1.125rem;
 }
 
+/* --- From site.css: Menu lists and items --- */
+
+.menu-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+/* One menu entry, a link or the Sign out button, with its icon and label. */
+.menu-item {
+  /* Menu items hold longer words (a version's line), so they may wrap. */
+  white-space: normal;
+  display: flex;
+  align-items: center;
+  gap: var(--space-small);
+  width: 100%;
+  padding: var(--space-small);
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text);
+  /* The navigation's entries keep the page's 16px, whether a link or a
+     button; a menu's items are smaller (below). */
+  font-size: 1rem;
+  font-weight: normal;
+  text-align: left;
+  text-decoration: none;
+}
+
+/* A menu's items: 14px, 400 (step 1.70), on the controls' fixed line, so
+   a row is as tall as it was. */
+:is(.chip-menu, .account-menu) .menu-item,
+.choice-row {
+  font-size: var(--text-control);
+  line-height: var(--control-line);
+}
+
+.menu-item:hover {
+  background: var(--color-hover);
+}
+
+/* An explicit ring (Open item 62, step 1.54): Safari drew none on the
+   menus' links (Edit note templates, Delete lesson) while it did on their
+   buttons. Inset, so a menu that scrolls never cuts it. */
+.menu-item:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+/* A line between a menu's groups, such as the Versions menu's versions and
+   its Regenerate notes… (step 1.51). */
+.menu-divider {
+  margin: var(--space-tiny) 0;
+  border-top: 1px solid var(--color-border);
+}
+
+/* --- From site.css: A menu's heading --- */
+
+.menu-heading {
+  margin: var(--space-small) var(--space-small) var(--space-tiny);
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+/* --- From site.css: A menu's ✓ --- */
+
+.menu-check {
+  display: inline-block;
+  width: 1em;
+}
+
+/* --- From site.css: Menus opened by chips and ⋯ --- */
+
+/* The menus (popovers) opened by the chips and ⋯. The browser's own
+   popover style (centered, black border) is replaced here. */
+.chip-menu {
+  width: max-content;
+  max-width: min(var(--chip-menu-width), calc(100vw - 2 * var(--space-small)));
+  max-height: var(--chip-menu-max-height);
+  margin: 0 auto;
+  padding: var(--space-tiny);
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+  /* A browser without anchor positioning: centered under the top bar. */
+  inset: calc(var(--top-bar-height) + var(--space-small)) var(--space-small) auto var(--space-small);
+}
+
+/* --- From site.css: A menu kept inside the window --- */
+
+/* A menu under its button, kept to the window's right edge (step 1.54). */
+@position-try --menu-at-window-right {
+  left: auto;
+  right: var(--space-small);
+}
+
+/* --- From site.css: The Lessons list's filter buttons --- */
+
+/* The filter buttons (step 1.55, Arco's pattern): one row that may wrap
+   where narrow; a button's own words never wrap. Then the chips. */
+.list-filter-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-small);
+}
+
+/* A filter button has the chips' look (.chip), on one line; it keeps its
+   name, and with a choice set it is lightly shaded, as "Suggested by AI"
+   is (step 1.55, Sean 2026-11-13). A chip's label too long for the row (a
+   long name on a phone) is cut with "…", never wrapped. */
+.chip.filter-button,
+.chip.filter-chip {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.chip.filter-button-set {
+  background: var(--color-suggested);
+}
+
+/* The chips: smaller than the buttons, like Arco's (step 1.55). */
+.chip.filter-chip {
+  padding: 0 var(--space-tiny) 0 var(--space-small);
+  font-size: var(--text-filter-chip);
+  line-height: var(--filter-chip-line);
+}
+
+.filter-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* On a phone the four buttons fit one row (step 1.55), the Status dot
+   too: tighter room inside and between them. */
+@media (max-width: 30rem) {
+  .list-filter-buttons {
+    flex-wrap: nowrap;
+    gap: var(--space-tiny);
+  }
+
+  .chip.filter-button {
+    gap: 0;
+    padding-inline: 0.3125rem;
+  }
+
+  /* Status ▾'s dot keeps the desktop's 4px from the word (1.71's fix round). */
+  .status-filter-button .status-dot:not([hidden]) {
+    margin-left: var(--space-tiny);
+  }
+}
+
+/* --- From site.css: The filter chips and Clear all --- */
+
+/* The chips: one per choice set, then Clear all; they wrap. */
+.filter-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-small);
+  margin: var(--space-small) 0 0;
+}
+
+/* The chip's ×: a link, with room around it to be pressed; on touch an
+   invisible 44px tap area around it (never a visible gap). */
+.filter-chip-remove {
+  position: relative;
+  padding: 0 var(--space-tiny);
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+@media (pointer: coarse) {
+  .filter-chip-remove::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--tap-target);
+    height: var(--tap-target);
+    transform: translate(-50%, -50%);
+  }
+}
+
+.filter-chip-remove:focus-visible,
+.filter-clear-all:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.filter-clear-all {
+  font-size: var(--text-filter-chip);
+  white-space: nowrap;
+}
+
+/* --- From site.css: A filter menu's items --- */
+
+.filter-menu .menu-item {
+  white-space: nowrap;
+}
+
+/* --- From site.css: Menu checkboxes --- */
+
+.menu-tick {
+  cursor: pointer;
+}
+
+.menu-checkbox {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.menu-tick:has(.menu-checkbox:focus-visible) {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.menu-checkbox:focus-visible {
+  outline: none;
+}
+
 /* --- From site.css: A message's × --- */
 
 /* × on a line that stays and on a message that stays (one look, 1.71's

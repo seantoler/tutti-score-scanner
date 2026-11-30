@@ -12,79 +12,27 @@
 // class names and CSS variables, so it looks the same on its own and inside
 // Tutti Studio.
 //
-// For now it shows a short preview of the Tutti look and checks that the
-// host works. The real screens (library, new piece and capture, processing,
-// viewer, editor, export) are built once their designs are approved in Doop
-// (docs/PLAN.md, phase 2).
+// Which screen shows comes from the address (router.js). Each screen is a
+// function that gets { host, address, signal } and returns
+// { root, title, update?(address), destroy?() }:
+//   root     the screen's element
+//   title    for the browser tab ("Library · Tutti Score Scanner")
+//   update   optional: takes a new address for the same screen without
+//            redrawing it (the Library keeps an open menu open); returns true if it did
+//   destroy  optional: lets go of what the screen holds (picture addresses)
+// signal is aborted when the screen goes, which removes its listeners.
 
 import { checkHost } from './host-contract.js';
+import { readAddress, watchAddress } from './router.js';
+import { libraryScreen } from './screens/library.js';
+import { comingSoonScreen } from './screens/coming-soon.js';
 
-// Makes an element with a class and text, the small helper every screen uses.
-// Text is always set as text, never as HTML, so a piece's title can't break the page.
-function element(tag, className, text) {
-  const made = document.createElement(tag);
-  if (className) made.className = className;
-  if (text !== undefined) made.textContent = text;
-  return made;
-}
+const SCREENS = {
+  library: libraryScreen,
+};
 
-function button(kind, text) {
-  // Tutti's three kinds of button (Tutti Studio DECISIONS.md "Three kinds of button"):
-  // filled is a plain <button> with no class, outlined is .button-quiet,
-  // bare is .button-link. A red main button is .danger-button.
-  const classes = { filled: '', outlined: 'button-quiet', bare: 'button-link', danger: 'danger-button' };
-  const made = element('button', classes[kind], text);
-  made.type = 'button';
-  return made;
-}
-
-function piecesLine(count) {
-  if (count === 0) return 'No pieces yet.';
-  if (count === 1) return '1 piece on this device.';
-  return `${count.toLocaleString('en-US')} pieces on this device.`;
-}
-
-function drawPreview(root, host, signal) {
-  const heading = element('h1', '', 'Score Scanner');
-  const intro = element('p', 'muted', 'Photos of printed music in, flat clean PDFs out. Your photos never leave this device.');
-
-  const card = element('section', 'card score-scanner-preview');
-  const cardHeading = element('h2', '', 'A preview of the look');
-  const cardText = element('p', '', 'The screens are being designed. These controls show Tutti\'s buttons, toasts and questions on this device.');
-  const libraryLine = element('p', 'muted', 'Checking the library…');
-
-  const actions = element('div', 'form-actions');
-  const newPiece = button('filled', 'New piece');
-  const askButton = button('outlined', 'Delete a piece…');
-  const errorButton = button('bare', 'Show an error');
-  actions.append(newPiece, askButton, errorButton);
-
-  card.append(cardHeading, cardText, actions, libraryLine);
-  root.replaceChildren(heading, intro, card);
-
-  newPiece.addEventListener('click', () => {
-    host.toast({ kind: 'info', text: 'New piece is still being designed.' });
-  }, { signal });
-
-  askButton.addEventListener('click', async () => {
-    const yes = await host.ask({
-      title: 'Delete "Sonatina in C"?',
-      text: 'Its photos, pages and PDF are removed from this device.',
-      action: 'Delete',
-      danger: true,
-    });
-    host.toast({ kind: 'success', text: yes ? 'Deleted (only a preview: nothing was there).' : 'Nothing was deleted.' });
-  }, { signal });
-
-  errorButton.addEventListener('click', () => {
-    host.toast({ kind: 'error', text: 'Couldn\'t save the PDF. There may not be enough room on this device.' });
-  }, { signal });
-
-  host.library.list().then((pieces) => {
-    if (!signal.aborted) libraryLine.textContent = piecesLine(pieces.length);
-  }, () => {
-    if (!signal.aborted) libraryLine.textContent = 'The library couldn\'t be opened on this device.';
-  });
+function screenFor(address) {
+  return SCREENS[address.screen] || comingSoonScreen;
 }
 
 export function mountScanner(root, host) {
@@ -92,15 +40,39 @@ export function mountScanner(root, host) {
   if (!(root instanceof HTMLElement)) {
     throw new Error('mountScanner needs the element to draw the scanner in.');
   }
-  // One AbortController removes every listener the screens add, all at once.
-  const listeners = new AbortController();
+  // One AbortController for the module, one for the screen shown.
+  const moduleListeners = new AbortController();
+  let screenListeners = null;
+  let shown = null;
+  let shownMaker = null;
+
   root.classList.add('score-scanner');
   root.dataset.scannerHost = host.name || 'unnamed';
-  drawPreview(root, host, listeners.signal);
+
+  function show(address) {
+    const maker = screenFor(address);
+    // The same screen with a new address (a filter, Back to an earlier search):
+    // let it update itself, so nothing it has open is closed.
+    if (shown && maker === shownMaker && shown.update && shown.update(address)) return;
+
+    if (shown && shown.destroy) shown.destroy();
+    if (screenListeners) screenListeners.abort();
+    screenListeners = new AbortController();
+    shownMaker = maker;
+    shown = maker({ host, address, signal: screenListeners.signal });
+    root.replaceChildren(shown.root);
+    document.title = `${shown.title} · Tutti Score Scanner`;
+    window.scrollTo(0, 0);
+  }
+
+  watchAddress(show, moduleListeners.signal);
+  show(readAddress());
 
   return {
     unmount() {
-      listeners.abort();
+      if (shown && shown.destroy) shown.destroy();
+      if (screenListeners) screenListeners.abort();
+      moduleListeners.abort();
       root.replaceChildren();
       root.classList.remove('score-scanner');
       delete root.dataset.scannerHost;

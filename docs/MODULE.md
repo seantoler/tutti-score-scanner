@@ -9,6 +9,9 @@ engine/src/score-engine.js     the scanning engine: photos in, pages out. No app
 app/scanner/                   the scanner module: its screens and their logic. Knows nothing about where it runs.
   scanner-module.js            mountScanner(element, host) draws the scanner; .unmount() takes it away
   host-contract.js             what every host must supply (storage, photos, PDF export, toasts, questions)
+  router.js                    which screen shows, from the address after "#" (#/library, #/piece/<id>): Back and bookmarks work, and changing screens never reloads the page
+  pieces.js                    what a piece is; searching, filtering and sorting
+  screens/                     one file per screen (library.js, …)
 app/css/scanner.css            the module's own styles: Tutti's variables only, all inside .score-scanner
 app/css/tutti-design.css       Tutti Studio's design system, copied by a script (stand-alone app only)
 app/fonts/, app/icons/         Tutti's fonts and icons, copied unchanged (stand-alone app only)

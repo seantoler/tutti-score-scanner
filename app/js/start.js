@@ -5,16 +5,32 @@
 
 import { mountScanner } from '../scanner/scanner-module.js';
 import { makeStandaloneHost, askToKeepStorage } from './standalone-host.js';
+import { loadSamplesIfAsked } from './samples.js';
 
 const place = document.querySelector('[data-score-scanner]');
 
-try {
-  mountScanner(place, makeStandaloneHost());
-  // Ask the browser to keep the library even when the device is low on room.
-  askToKeepStorage();
-} catch (error) {
+function showProblem(error) {
   const problem = document.createElement('p');
   problem.className = 'standalone-start-problem';
   problem.textContent = `The scanner couldn't start: ${error.message}`;
   place.replaceChildren(problem);
 }
+
+async function start() {
+  const host = makeStandaloneHost();
+  // While the app is being built: ?samples adds made-up pieces to try the Library with.
+  await loadSamplesIfAsked(host);
+  mountScanner(place, host);
+  // Ask the browser to keep the library even when the device is low on room.
+  askToKeepStorage();
+}
+
+// The app works offline once opened: service-worker.js keeps its files.
+// Browsers allow this only on https or on this computer (localhost).
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('service-worker.js').catch(() => {
+    // Without it the app still works; it just needs the network to open.
+  });
+}
+
+start().catch(showProblem);
