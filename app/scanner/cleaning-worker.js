@@ -4,12 +4,14 @@
 // It runs as a Web Worker (cleaner.js starts it) and does only image work:
 // it never touches storage or the screen. Two kinds of message come in:
 //
-//   { type: 'clean', job, photo, otherWidths }
-//       photo: the photo's Blob; otherWidths: the staff widths (Wr) of the
-//       piece's pages already cleaned, so the preview is sized like them.
+//   { type: 'clean', job, photo, otherWidths, onePass }
+//       onePass (for timing trials): show the model the page once, not also mirrored.
+//       photo: the photo's Blob; otherWidths: the sizes ({ Wr, pre, ct, cb })
+//       of the piece's pages already cleaned, so the preview is sized like them.
 //       → { type: 'progress', job, fraction }   now and then, 0 to 1
 //       → { type: 'cleaned', job, rotation, pages: [{ side, error } or
 //            { side, data, preview }] }
+//         plus timing: { total, model, engine, usedModel } in milliseconds.
 //         data: the cleaned page and its measurements (see pageData below),
 //         its pixels as an ArrayBuffer handed over without copying;
 //         preview: a PNG of the page as it will look in the PDF, small.
@@ -24,8 +26,15 @@
 // CLAUDE.md's Engine API): find which way up the music is on a small copy,
 // turn the full photo upright at about 4272 px tall, clean it, then draw
 // each page at the size it will have in the PDF.
+//
+// When the page-flattening model's file is in app/models/ (see its README
+// and docs/MODEL-FLATTENING.md), each page is first unrolled by the model
+// and the engine then does the fine work. The model runs here, on the
+// device, with the saved copy of ONNX Runtime Web in app/vendor/. Without
+// the file, or if the model can't start, the engine works alone as before.
 
 import { processImage, compose, detectLayout, downscale, DPI } from '../../engine/src/score-engine.js';
+import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
 import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
 
 const PAGE_WIDTH = Math.round(PAGE_WIDTH_INCHES * DPI);
@@ -34,6 +43,33 @@ const PREVIEW_SHRINK = 4;            // 2700 × 3600 drawn as 675 × 900
 const LAYOUT_COPY_SIDE = 1600;       // the small copy used to find the page(s)
 const UPRIGHT_HEIGHT = 4272;         // the height the engine is tuned for
 const IOS_MOST_PIXELS = 16e6;        // iOS Safari draws nothing on a canvas over about 16.7 million pixels
+
+const MODEL_FILE = new URL('../models/flattener-dewarp.onnx', import.meta.url);
+const RUNTIME_FOLDER = new URL('../vendor/onnxruntime/', import.meta.url);
+
+// The function that runs the model, or null when there is no model file or
+// it can't start here. Worked out once, the first time a photo is cleaned.
+let modelReady = null;
+function loadModel() {
+  if (!modelReady) {
+    modelReady = (async () => {
+      const found = await fetch(MODEL_FILE);
+      if (!found.ok) return null;
+      const bytes = new Uint8Array(await found.arrayBuffer());
+      const ort = await import(new URL('ort.wasm.min.mjs', RUNTIME_FOLDER).href);
+      ort.env.wasm.wasmPaths = RUNTIME_FOLDER.href;
+      ort.env.wasm.numThreads = 1; // more threads need special server headers that GitHub Pages can't send
+      const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
+      const inputName = session.inputNames[0];
+      const outputName = session.outputNames[0];
+      return async (input) => {
+        const tensor = new ort.Tensor('float32', input, [1, 3, MODEL_INPUT.height, MODEL_INPUT.width]);
+        return (await session.run({ [inputName]: tensor }))[outputName].data;
+      };
+    })().catch(() => null);
+  }
+  return modelReady;
+}
 
 // True when a canvas came back empty (every pixel see-through): what iOS
 // Safari gives for a canvas past its limit instead of an error.
@@ -103,7 +139,7 @@ function pageData(page) {
     pixels: page.buf.buffer,
     W: page.W, H: page.H, X0: page.X0, Wr: page.Wr,
     top: page.top, bot: page.bot, ct: page.ct, cb: page.cb,
-    how: page.how, staves: page.staves,
+    how: page.how, staves: page.staves, pre: page.pre,
   };
 }
 
@@ -124,17 +160,38 @@ async function clean(message) {
   const { rgba, width, height, layout } = await readPhoto(message.photo);
   progress(0.2);
 
-  // The engine reports each stage; each report moves the bar a little toward 90%.
-  let reports = 0;
-  const pages = processImage(rgba, width, height, {
-    profile: 'phone', layout: 'auto', parts: layout.parts, eraseColor: true,
-    pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES,
-  }, () => {
-    reports += 1;
-    progress(Math.min(0.9, 0.2 + reports * 0.06));
-  });
+  const options = { profile: 'phone', eraseColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
+  const started = performance.now();
+  let modelTime = 0;
+  let pages;
+  const infer = await loadModel();
+  if (infer) {
+    // Each page: cut out of the photo, unrolled by the model, finished by the engine.
+    pages = [];
+    const parts = layout.parts;
+    for (let index = 0; index < parts.length; index += 1) {
+      const share = (step) => progress(0.2 + (0.7 * (index + step)) / parts.length);
+      const crop = cropPage(rgba, width, height, parts[index]);
+      const modelStarted = performance.now();
+      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: UPRIGHT_HEIGHT, mirrorToo: !message.onePass });
+      modelTime += performance.now() - modelStarted;
+      share(0.4);
+      const [page] = processImage(flat.data, flat.w, flat.h, { ...options, parts: [[0, 1]], preflattened: true });
+      pages.push({ ...page, side: parts.length === 1 ? 'single' : index === 0 ? 'left' : 'right' });
+      share(1);
+    }
+  } else {
+    // The engine reports each stage; each report moves the bar a little toward 90%.
+    let reports = 0;
+    pages = processImage(rgba, width, height, { ...options, layout: 'auto', parts: layout.parts }, () => {
+      reports += 1;
+      progress(Math.min(0.9, 0.2 + reports * 0.06));
+    });
+  }
+  const totalTime = performance.now() - started;
+  const timing = { total: totalTime, model: modelTime, engine: totalTime - modelTime, usedModel: Boolean(infer) };
 
-  const cleanedWidths = pages.filter((page) => !page.error).map((page) => page.Wr);
+  const cleanedWidths = pages.filter((page) => !page.error);
   const staffWidth = sharedStaffWidth([...message.otherWidths, ...cleanedWidths]);
   const answer = [];
   const handOver = [];
@@ -148,7 +205,7 @@ async function clean(message) {
     answer.push({ side: page.side, data, preview, staffWidth });
     handOver.push(data.pixels);
   }
-  postMessage({ type: 'cleaned', job, rotation: layout.rot, pages: answer }, handOver);
+  postMessage({ type: 'cleaned', job, rotation: layout.rot, pages: answer, timing }, handOver);
 }
 
 async function redraw(message) {

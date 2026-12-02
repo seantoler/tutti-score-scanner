@@ -71,7 +71,7 @@ for (const f of files) {
     out = [];
     for (let i = 0; i < parts.length; i++) {
       const crop = cropPage(full.data, full.w, full.h, parts[i]);
-      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272 });
+      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272, mirrorToo: !process.env.ONE_PASS });
       const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true });
       out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });
     }

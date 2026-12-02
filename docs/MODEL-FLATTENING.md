@@ -1,6 +1,6 @@
 # Model flattening: an optional first step for phone photos
 
-Added Nov 30, 2026 on branch `engine-model-flatten`. Not yet in the app.
+Added Nov 30, 2026. In the app's cleaning worker since Dec 2, 2026 (used when the model file is present).
 
 ## What it is
 
@@ -82,3 +82,17 @@ page edges, and is one 31 MB file where ArbDR needs three.
 - Speed is measured only on a computer: about 5 s a page in Node with two processor threads, of which
   the model is under 1 s. Not yet measured in a phone browser.
 - The model sees each page twice (once mirrored), as its makers recommend.
+
+## In the app (Dec 2, 2026)
+
+- `app/scanner/cleaning-worker.js` looks for `app/models/flattener-dewarp.onnx`. With it, each page goes
+  through the model and then the engine; without it, the engine works alone as before.
+- The model runs with a saved copy of ONNX Runtime Web in `app/vendor/onnxruntime/` (MIT, 15 MB,
+  one thread, served by the app itself).
+- To time it on a phone or tablet, open the app with `?timing` on the end of its address
+  (`http://…:8080/app/?timing`): a message after each photo gives the seconds, split into model and
+  engine. `?timing&onepass` tries the quicker way, where the model sees each page once instead of twice
+  (staff wobble 3.9% instead of 3.4% on 11 test pages; no difference seen by eye).
+- First trial, in a desktop test browser on a small server: about 9.5 s a page with the model
+  (two passes), against 3.5 s with the engine alone. Phone and tablet times to come from Sean.
+- Still to decide: whether the 31 MB model file goes into the repository (needed for GitHub Pages).

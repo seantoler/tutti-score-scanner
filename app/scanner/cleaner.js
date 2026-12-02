@@ -14,7 +14,8 @@
 //
 // What a page holds once cleaned (pieces.js describes the piece):
 //   cleanKey      the cleaned page's pixels (greyscale, one byte each), kept by the host
-//   clean         its measurements: { W, H, X0, Wr, top, bot, ct, cb, how, staves }
+//   clean         its measurements: { W, H, X0, Wr, top, bot, ct, cb, how, staves, pre }
+//                 (pre: the flattening model unrolled the page first)
 //   previewKey    a small PNG of the page as it will look in the PDF
 //   previewWidth  the staff width that preview was drawn with
 //   failed        instead, when it couldn't be cleaned: the engine's reason
@@ -28,6 +29,17 @@ function newId() {
 }
 
 // A page still to clean: it has its photo, no clean copy and no failure.
+// What sharedStaffWidth needs of a cleaned page (kept small: it travels to the worker).
+function sizeOf(clean) {
+  return { Wr: clean.Wr, pre: clean.pre, ct: clean.ct, cb: clean.cb };
+}
+
+// Add ?timing to the app's address to see how long each photo took (for trying phones and tablets).
+const ADDRESS_OPTIONS = new URLSearchParams(globalThis.location ? globalThis.location.search : '');
+const SHOW_TIMING = ADDRESS_OPTIONS.has('timing');
+// Add ?timing&onepass to try the quicker way: the model sees each page once instead of twice.
+const ONE_PASS = ADDRESS_OPTIONS.has('onepass');
+
 export function isWaiting(page) {
   return Boolean(page.photoKey) && !page.cleanKey && !page.failed;
 }
@@ -173,14 +185,14 @@ export function createCleaner(host) {
     tell({ pieceId });
 
     const photo = await host.files.get(page.photoKey);
-    const otherWidths = (piece.pages || []).filter((other) => other.clean && other.id !== pageId).map((other) => other.clean.Wr);
+    const otherWidths = (piece.pages || []).filter((other) => other.clean && other.id !== pageId).map((other) => sizeOf(other.clean));
     let answer = null;
     let failure = null;
     if (!photo) {
       failure = 'Its photo is missing.';
     } else {
       try {
-        answer = await ask({ type: 'clean', photo, otherWidths }, (fraction) => {
+        answer = await ask({ type: 'clean', photo, otherWidths, onePass: ONE_PASS }, (fraction) => {
           current.fraction = fraction;
           tell({ pieceId, progress: true });
         });
@@ -238,6 +250,11 @@ export function createCleaner(host) {
     if (replacements.length === 2) {
       host.toast({ kind: 'info', text: `Photo ${position} showed two pages. It was split into pages ${position} and ${position + 1}.` });
     }
+    if (SHOW_TIMING && answer && answer.timing) {
+      const seconds = (milliseconds) => (milliseconds / 1000).toFixed(1);
+      const how = answer.timing.usedModel ? `model ${seconds(answer.timing.model)} s, engine ${seconds(answer.timing.engine)} s` : 'engine alone, no model file';
+      host.toast({ kind: 'info', text: `Photo ${position}: ${seconds(answer.timing.total)} s (${how}).` });
+    }
     const failedHere = replacements.filter((made) => made.failed);
     if (failedHere.length > 0) {
       host.toast({ kind: 'error', text: `Page ${position} of “${piece.title}” couldn’t be cleaned. ${failedHere[0].failed}` });
@@ -251,7 +268,7 @@ export function createCleaner(host) {
     let piece = await host.library.get(pieceId);
     if (!piece) return;
     const cleaned = (piece.pages || []).filter((page) => page.clean);
-    const widths = cleaned.map((page) => page.clean.Wr);
+    const widths = cleaned.map((page) => sizeOf(page.clean));
     const shared = sharedStaffWidth(widths);
     let changed = false;
     for (const page of cleaned) {

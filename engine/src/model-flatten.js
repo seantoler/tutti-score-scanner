@@ -30,9 +30,11 @@ function modelInput(rgba, w, h, mirror) {
 
 // The model is run on the page and on its mirror image, and the two answers are averaged
 // (its makers' recipe: it evens out a slight left/right bias).
-async function pageGrid(rgba, w, h, infer) {
-  const a = await infer(modelInput(rgba, w, h, false)), b = await infer(modelInput(rgba, w, h, true));
-  const n = G_W * G_H, gx = new Float32Array(n), gy = new Float32Array(n);
+async function pageGrid(rgba, w, h, infer, mirrorToo) {
+  const a = await infer(modelInput(rgba, w, h, false)), n = G_W * G_H;
+  if (!mirrorToo) return { gx: Float32Array.from(a.subarray(0, n)), gy: Float32Array.from(a.subarray(n, 2 * n)) };
+  const b = await infer(modelInput(rgba, w, h, true));
+  const gx = new Float32Array(n), gy = new Float32Array(n);
   for (let r = 0; r < G_H; r++) for (let c = 0; c < G_W; c++) {
     const i = r * G_W + c, m = r * G_W + (G_W - 1 - c);
     gx[i] = (a[i] - b[m]) / 2; gy[i] = (a[n + i] + b[n + m]) / 2;
@@ -56,7 +58,7 @@ function cubic(t, out) { // Catmull-Rom weights
 }
 
 export async function modelFlatten(rgba, w, h, infer, opt = {}) {
-  const { gx, gy } = await pageGrid(rgba, w, h, infer);
+  const { gx, gy } = await pageGrid(rgba, w, h, infer, opt.mirrorToo !== false);
   const oh = opt.outH || 4272, ow = Math.round(oh * pageShape(gx, gy, w, h));
   const out = new Uint8Array(ow * oh * 4), wx = new Float32Array(4), wy = new Float32Array(4);
   // grid column for every output column (grid points sit at the centres of 31 x 45 equal cells)
