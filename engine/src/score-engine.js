@@ -206,7 +206,7 @@ function components(m, w, h) {
   return { lab, areas, boxes, n };
 }
 
-function prepare(rgba, W, H, x0, x1, eraseColor) {
+function prepare(rgba, W, H, x0, x1, eraseColor, pre) {
   const w = x1 - x0, h = H, n = w * h;
   const g = new Uint8Array(n), col = new Uint8Array(n);
   for (let y = 0; y < h; y++) {
@@ -218,7 +218,12 @@ function prepare(rgba, W, H, x0, x1, eraseColor) {
       col[di] = eraseColor && mx > 90 && (mx - mn) * 255 > 90 * mx ? 1 : 0;
     }
   }
-  const dark = new Uint8Array(n); for (let i = 0; i < n; i++) dark[i] = g[i] < 80 ? 1 : 0;
+  // What lies beyond the paper's edge is found by spreading in from the picture's border through dark
+  // pixels. A preflattened picture is nearly all paper, so "dark" can be judged against the paper itself
+  // (0.3 of its usual brightness).
+  let darkT = 80;
+  if (pre) { const hist = new Uint32Array(256); for (let i = 0; i < n; i += 7) hist[g[i]]++; let c = 0, half = n / 14, m = 0; while (m < 255 && (c += hist[m]) < half) m++; darkT = Math.max(80, Math.round(0.3 * m)); }
+  const dark = new Uint8Array(n); for (let i = 0; i < n; i++) dark[i] = g[i] < darkT ? 1 : 0;
   const bgRaw = floodFromBorder(dark, w, h);
   const clips = new Uint8Array(n);
   if (eraseColor) {
@@ -394,6 +399,9 @@ function flattenPage(src, opt, log) {
   const XL = ym.map(fL), XR = ym.map(fR);
   const staffSrc = median(XR.map((v, i) => v - XL[i]));
   const edges = {};
+  // opt.preflattened: a flattening model has already unrolled the page, so its top and bottom
+  // edges are the picture's own edges. Staff lines then do only the fine straightening.
+  const pre = !!opt.preflattened;
   for (const which of ['top', 'bot']) {
     const c0 = which === 'top' ? curves[0] : curves[curves.length - 1], ex = [], ey = [];
     for (let x = 10; x < w - 10; x += 15) {
@@ -408,6 +416,31 @@ function flattenPage(src, opt, log) {
       edges[which] = { f: fe, dist: median(ex.map(x => Math.abs(fe(x) - c0(x)))), y: median(ex.map(fe)) };
     }
   }
+  // On a preflattened page the model has already shaped the paper, so its top and bottom edges are not
+  // used as guides. They only mark where the paper stops: a row counts as paper when nearly all of it
+  // is paper-bright, and the rows before the first such run (table, binding, the photo's own border)
+  // are left out.
+  let cutTop = 0, cutBot = h - 1;
+  if (pre) {
+    delete edges.top; delete edges.bot;
+    const hist = new Uint32Array(256); for (let i = 0; i < w * h; i += 7) hist[g[i]]++;
+    let c = 0, m = 0; const half = w * h / 14; while (m < 255 && (c += hist[m]) < half) m++;
+    const xa = Math.round(median(sXL)), xb = Math.round(median(sXR)), isPaper = y => { // nearly all of the row is as bright as the row's own paper (shade near an edge is allowed for)
+      const o = y * w, hh = new Uint16Array(256); let n = 0, c = 0; for (let x = xa; x < xb; x += 3) { hh[g[o + x]]++; n++; }
+      let p = 255; for (c = 0; p > 0 && (c += hh[p]) < 0.1 * n; p--);
+      if (p < 0.55 * m) return false; let b = 0; for (let v = Math.ceil(0.8 * p); v < 256; v++) b += hh[v]; return b >= 0.97 * n; };
+    const run = 20, y0 = Math.max(0, Math.round(ym[0])), y1 = Math.min(h - 1, Math.round(ym[ym.length - 1]));
+    let good = 0; for (let y = 0; y < y0; y++) { good = isPaper(y) ? good + 1 : 0; if (good >= run) { cutTop = y - run + 1 + 6; break; } }
+    good = 0; for (let y = h - 1; y > y1; y--) { good = isPaper(y) ? good + 1 : 0; if (good >= run) { cutBot = y + run - 1 - 6; break; } }
+    const sp0 = median(staves.map((_, i) => (ym[i * 5 + 4] - ym[i * 5]) / 4));
+    // The model can smear the last sliver of table or binding into upright streaks along the top and bottom.
+    // Streaks look the same from one row to the next for many rows; print never does. They only
+    // happen in the outer twentieth of the picture, so only that part is searched, going outward.
+    const streak = y => { if (y < 0 || y + 4 >= h) return false; let d = 0, ch = 0; const o = y * w, o2 = o + 4 * w, t = 0.6 * m;
+      for (let x = xa; x < xb; x++) { const a = g[o + x] < t, b = g[o2 + x] < t; if (a) d++; if (a !== b) ch++; } return d >= 8 && ch <= 0.08 * d; };
+    for (let y = Math.max(y1 + Math.round(2 * sp0), Math.round(0.95 * h)), n = 0; y <= cutBot; y++) { n = streak(y) ? n + 1 : 0; if (n >= 10) { cutBot = y - n - 4; break; } }
+    for (let y = Math.min(y0 - Math.round(2 * sp0), Math.round(0.05 * h)), n = 0; y >= cutTop; y--) { n = streak(y) ? n + 1 : 0; if (n >= 10) { cutTop = y + n + 8; break; } }
+  }
   const spacing = median(staves.map((_, i) => (ym[i * 5 + 4] - ym[i * 5]) / 4));
   const pageH = opt.pageH * DPI;
   let sy, how;
@@ -420,7 +453,8 @@ function flattenPage(src, opt, log) {
   const K = guides.length;
   log('Flattening');
   const Wr = staffSrc * sy, M = Math.round(0.8 * DPI), OW = Math.round(Wr + 2 * M), X0 = M;
-  const PADT = edges.top ? 0 : Math.round(1.3 * DPI), PADB = edges.bot ? 0 : Math.round(1.3 * DPI);
+  const PADT = pre ? Math.round(ym[0] * sy) : edges.top ? 0 : Math.round(1.3 * DPI);
+  const PADB = pre ? Math.round((h - ym[ym.length - 1]) * sy) : edges.bot ? 0 : Math.round(1.3 * DPI);
   const HT = Math.round(Yk[K - 1] + PADT + PADB) + 1;
   const out = new Uint8Array(OW * HT), bad = new Uint8Array(OW * HT);
   const xk = new Float64Array(K), yk = new Float64Array(K), bandPad = Math.round(0.35 * DPI);
@@ -436,7 +470,10 @@ function flattenPage(src, opt, log) {
         if (Y <= Yk[0]) { a = 0; b = 1; } else if (Y >= Yk[K - 1]) { a = K - 2; b = K - 1; }
         else { while (p < K - 2 && Yk[p + 1] < Y) p++; a = p; b = p + 1; }
         const t = (Y - Yk[a]) / ((Yk[b] - Yk[a]) || 1);
-        mx[r * BW + c] = xk[a] + t * (xk[b] - xk[a]); my[r * BW + c] = yk[a] + t * (yk[b] - yk[a]);
+        mx[r * BW + c] = xk[a] + t * (xk[b] - xk[a]);
+        // above the first staff and below the last, a preflattened page keeps the nearest staff line's
+        // shape (a parallel copy) instead of stretching the tiny difference between two lines a space apart
+        my[r * BW + c] = pre && Y < Yk[0] ? yk[0] + (Y - Yk[0]) / sy : pre && Y > Yk[K - 1] ? yk[K - 1] + (Y - Yk[K - 1]) / sy : yk[a] + t * (yk[b] - yk[a]);
       }
     }
     for (let r = 0; r < HT; r++) {
@@ -445,6 +482,7 @@ function flattenPage(src, opt, log) {
         const j = jb + c, o = r * OW + j, sx = mx[r * BW + c], syy = my[r * BW + c];
         if (rowBad || j < X0 - bandPad || j > X0 + Wr + bandPad || sx < 0 || syy < 0 || sx >= w - 1 || syy >= h - 1) { bad[o] = 1; continue; }
         const ix = sx | 0, iy = syy | 0, fx = sx - ix, fy = syy - iy, i0 = iy * w + ix;
+        if (syy < cutTop || syy > cutBot) { bad[o] = 1; continue; }
         if (junk[((syy + 0.5) | 0) * w + ((sx + 0.5) | 0)]) { bad[o] = 1; continue; }
         out[o] = (g[i0] * (1 - fx) + g[i0 + 1] * fx) * (1 - fy) + (g[i0 + w] * (1 - fx) + g[i0 + w + 1] * fx) * fy;
       }
@@ -500,6 +538,18 @@ function flattenPage(src, opt, log) {
       for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) if (CC.lab[y * OW + x] === k) v[y * OW + x] = 255;
     }
   }
+  if (pre) // a thumb's shadow, the next page, the binding: broad dark shapes in the side margins. Print out there
+  // (braces, bar numbers, instrument names) is made of thin strokes, so anything thicker than a notehead goes.
+  {
+    const sp = spacing * sy, r = Math.max(4, Math.round(0.75 * sp)), keepIn = Math.round(0.1 * DPI);
+    const dk = new Uint8Array(OW * HT); for (let i = 0; i < dk.length; i++) dk[i] = v[i] < 200 ? 1 : 0;
+    const core = erodeMask(dk, OW, HT, r), q = new Int32Array(OW * HT), seen = new Uint8Array(OW * HT); let qh = 0, qt = 0;
+    const lo = X0 - keepIn, hi = X0 + Wr + keepIn;
+    for (let i = 0; i < core.length; i++) if (core[i]) { const x = i % OW; if (x < lo || x > hi) { seen[i] = 1; q[qt++] = i; } }
+    const push = i => { if (!seen[i] && dk[i]) { const x = i % OW; if (x < lo + keepIn || x > hi - keepIn) { seen[i] = 1; q[qt++] = i; } } };
+    while (qh < qt) { const i = q[qh++], x = i % OW; if (x > 0) push(i - 1); if (x < OW - 1) push(i + 1); if (i >= OW) push(i - OW); if (i < OW * HT - OW) push(i + OW); }
+    const gone = dilateMask(seen, OW, HT, 5); for (let i = 0; i < gone.length; i++) if (gone[i]) v[i] = 255;
+  }
   const darkM = new Uint8Array(OW * HT); for (let i = 0; i < darkM.length; i++) darkM[i] = v[i] < 170 ? 1 : 0;
   const C = components(darkM, OW, HT), big = new Uint8Array(OW * HT);
   for (let i = 0; i < big.length; i++) if (C.lab[i] && C.areas[C.lab[i]] >= 12) big[i] = 1;
@@ -512,7 +562,7 @@ function flattenPage(src, opt, log) {
   }
   let ct = HT, cb = 0;
   for (let i = 0; i < v.length; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) { const r = (i / OW) | 0; if (r < ct) ct = r; if (r > cb) cb = r; } }
-  return { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length };
+  return { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre };
 }
 
 
@@ -732,7 +782,7 @@ function processImage(rgba, W, H, opt, log = () => {}) {
     const L = s => log((side === 'single' ? '' : side[0].toUpperCase() + side.slice(1) + ' page: ') + s);
     try {
       L('Removing background and clips');
-      const src = prepare(rgba, W, H, a, b, opt.eraseColor);
+      const src = prepare(rgba, W, H, a, b, opt.eraseColor, opt.preflattened);
       pages.push({ side, ...flattenPage(src, opt, L) });
     } catch (e) { pages.push({ side, error: String(e.message || e) }); }
   }
@@ -748,6 +798,7 @@ function placement(pg, PW, PH, staffPx) {
   return { k, outL, offY };
 }
 function compose(pg, PW, PH, staffPx) {
+  if (pg.pre) return composeWhole(pg, PW, PH, staffPx);
   const { k, outL, offY } = placement(pg, PW, PH, staffPx);
   const out = new Uint8Array(PW * PH).fill(255), ix = new Int32Array(PW), fx = new Float32Array(PW);
   for (let x = 0; x < PW; x++) { const s = pg.X0 + (x - outL) / k; ix[x] = Math.floor(s); fx[x] = s - ix[x]; }
@@ -761,6 +812,22 @@ function compose(pg, PW, PH, staffPx) {
 
 
 /* ---------- previews, touch-up, PDF output ---------- */
+// A preflattened page is the whole sheet, so it is scaled the same amount both ways
+// (staff width sets the size) and its print is centred top to bottom.
+function composeWhole(pg, PW, PH, staffPx) {
+  const k = staffPx / pg.Wr, outL = (PW - staffPx) / 2, offY = (PH - (pg.cb - pg.ct) * k) / 2 - pg.ct * k;
+  const out = new Uint8Array(PW * PH).fill(255), ix = new Int32Array(PW), fx = new Float32Array(PW);
+  for (let x = 0; x < PW; x++) { const s = pg.X0 + (x - outL) / k; ix[x] = Math.floor(s); fx[x] = s - ix[x]; }
+  for (let y = 0; y < PH; y++) {
+    const s = (y - offY) / k, iy = Math.floor(s), fy = s - iy; if (iy < 0 || iy >= pg.H - 1) continue;
+    const o = y * PW, r0 = iy * pg.W, r1 = r0 + pg.W;
+    for (let x = 0; x < PW; x++) {
+      const i = ix[x]; if (i < 0 || i >= pg.W - 1) continue; const f = fx[x];
+      out[o + x] = (pg.buf[r0 + i] * (1 - f) + pg.buf[r0 + i + 1] * f) * (1 - fy) + (pg.buf[r1 + i] * (1 - f) + pg.buf[r1 + i + 1] * f) * fy;
+    }
+  }
+  return out;
+}
 function downscale(a, W, H, f) {
   const w = Math.floor(W / f), h = Math.floor(H / f), o = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {

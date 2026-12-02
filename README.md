@@ -55,3 +55,7 @@ Options: `--bw` (black and white, 600 dpi), `--page 8.5x11`, `--skip 0` (leave o
 7. Removes specks, page edges and gutter shadows.
 
 It never invents notes: every step either measures something on the page or leaves it alone.
+
+## Optional: a flattening model first
+
+For phone photos, a general page-flattening model can unroll the page before the engine's staff lines do the fine work. Titles come out straight and binder smudges disappear. It is optional, runs on the device, and is described in [docs/MODEL-FLATTENING.md](docs/MODEL-FLATTENING.md), with measurements against vFlat.
