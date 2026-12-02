@@ -3,6 +3,11 @@
 // put them in ../test-photos/<set>/ as listed in ../test-photos/README.md, then run:  npm run check
 // It processes each set, compares the staves found per page with the counts below (all staves on the
 // page, checked by eye in Nov 2026), and prints the time per photo. Look at the PDFs in ../out/ too.
+//
+//   npm run check:model   the same photos through the model step first (needs models/flattener-dewarp.onnx,
+//                         see ../docs/MODEL-FLATTENING.md). The staves counted are those the fine pass traced;
+//                         a page passes when none is refused and each count is within one of the list,
+//                         because a staff it does not trace is still drawn, flattened by the model alone.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,18 +29,22 @@ const sets = [
   { set: 'rubank-17-phone', profile: 'phone', staves: [11] },
   { set: 'rubank-8-phone', profile: 'phone', staves: [12, 12] },
 ];
+const model = process.argv.includes('--model') ? path.join(root, 'engine/models/flattener-dewarp.onnx') : null;
+if (model && !fs.existsSync(model)) { console.log('No model file at engine/models/flattener-dewarp.onnx. See docs/MODEL-FLATTENING.md.'); process.exit(1); }
 fs.mkdirSync(path.join(root, 'out'), { recursive: true });
 let bad = 0, ran = 0;
 for (const t of sets) {
   const dir = path.join(root, 'test-photos', t.set);
+  if (model && t.profile !== 'phone') continue;
   if (!fs.existsSync(dir)) { console.log(`- ${t.set}: no photos, skipped`); continue; }
   const photos = fs.readdirSync(dir).filter(f => /\.(jpe?g|png)$/i.test(f)).sort().map(f => path.join(dir, f));
-  const a = ['--max-old-space-size=8000', path.join(root, 'engine/tools/scan.mjs'), '--profile', t.profile, '--report', '--time', '--out', path.join(root, 'out', t.set + '.pdf')];
+  const a = ['--max-old-space-size=8000', path.join(root, 'engine/tools/scan.mjs'), '--profile', t.profile, '--report', '--time', '--out', path.join(root, 'out', t.set + (model ? '-model' : '') + '.pdf')];
+  if (model) a.push('--model', model);
   if (t.skip) a.push('--skip', t.skip);
   const out = execFileSync(process.execPath, [...a, ...photos], { encoding: 'utf8' });
   const got = [...out.matchAll(/staves=(\d+)/g)].map(m => +m[1]);
   const times = [...out.matchAll(/: ([\d.]+) s/g)].map(m => +m[1]);
-  const ok = JSON.stringify(got) === JSON.stringify(t.staves); ran++;
+  const ok = model ? got.length === t.staves.length && got.every((n, i) => Math.abs(n - t.staves[i]) <= 1) : JSON.stringify(got) === JSON.stringify(t.staves); ran++;
   if (!ok) bad++;
   console.log(`${ok ? '✓' : '✗'} ${t.set}: staves ${got.join(',')}${ok ? '' : ` (expected ${t.staves.join(',')})`}, ${times.map(s => s.toFixed(1) + ' s').join(' ')}`);
 }
