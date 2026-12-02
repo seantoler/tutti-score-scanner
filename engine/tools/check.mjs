@@ -8,12 +8,21 @@ import fs from 'node:fs';
 import path from 'node:path';
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 const sets = [
-  { set: 'happy-holiday-phone', profile: 'phone', staves: [11, 11, 12] },
+  { set: 'happy-holiday-phone', profile: 'phone', staves: [11, 12, 12] }, // page 2 was listed as 11 until Nov 30, 2026: it has 4 systems of 3 staves
   { set: 'happy-holiday-scanner', profile: 'scanner', skip: '0', staves: [11, 12, 12] },
-  { set: 'christmas-phone', profile: 'phone', staves: [11, 12, 9] },
+  { set: 'christmas-phone', profile: 'phone', staves: [11, 12, 9] }, // page 3's last system is split in two short halves, too short to count; they still show in the PDF
   { set: 'christmas-scanner', profile: 'scanner', skip: '0', staves: [11, 10, 9] },
-  { set: 'small-13-phone', profile: 'phone', staves: [11, 10] },
+  { set: 'small-13-phone', profile: 'phone', staves: [11, 11] }, // page 2 was listed as 10 until Nov 30, 2026: it has 7 + 4 staves
   { set: 'small-13-scanner', profile: 'scanner', staves: [11, 10] },
+  // Added Nov 30, 2026: harder phone photos (the next page showing, fingers, a spread shot upside down,
+  // a page shot sideways). Counts checked by Sean.
+  { set: 'deck-the-hall-phone', profile: 'phone', staves: [8] },
+  { set: 'do-you-hear-phone', profile: 'phone', staves: [11, 12, 12] },
+  { set: 'let-it-snow-phone', profile: 'phone', staves: [8] },
+  { set: 'little-christmas-phone', profile: 'phone', staves: [8] },
+  { set: 'rubank-16-phone', profile: 'phone', staves: [12] },
+  { set: 'rubank-17-phone', profile: 'phone', staves: [11] },
+  { set: 'rubank-8-phone', profile: 'phone', staves: [12, 12] },
 ];
 fs.mkdirSync(path.join(root, 'out'), { recursive: true });
 let bad = 0, ran = 0;

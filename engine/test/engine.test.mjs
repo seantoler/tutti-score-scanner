@@ -3,7 +3,8 @@
 // They use made-up pages from fake-music.mjs, never real scans, so they can
 // run anywhere: on Sean's computer and on GitHub after every push (see
 // .github/workflows/engine-tests.yml). They check the engine's main promises:
-// it finds every staff, turns sideways or upside-down photos the right way up,
+// it finds every staff, turns sideways or upside-down photos the right way up
+// (from the clef at the start of each staff),
 // splits an open book into two pages, refuses a page with no music, removes
 // colored markings, and writes a PDF with the right pages in it.
 //
@@ -68,6 +69,16 @@ test('a photo taken sideways is turned the right way up', () => {
 
 test('an upside-down photo is turned the right way up', () => {
   const upsideDown = turnClockwise(turnClockwise(smallFakePhoto()));
+  assert.equal(detectLayout(upsideDown.rgba, upsideDown.width, upsideDown.height).rot, 180);
+});
+
+test('the clef, not how busy each end is, tells which way up', () => {
+  // Real photos (Nov 30, 2026) showed that comparing how much ink sits at each
+  // end of the staves is easily fooled. The clef sticks out above and below
+  // the staff at its start; chords at the end stay inside it.
+  const upright = smallFakePhoto({ crowdedEnd: true });
+  assert.equal(detectLayout(upright.rgba, upright.width, upright.height).rot, 0);
+  const upsideDown = turnClockwise(turnClockwise(smallFakePhoto({ crowdedEnd: true })));
   assert.equal(detectLayout(upsideDown.rgba, upsideDown.width, upsideDown.height).rot, 180);
 });
 
