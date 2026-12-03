@@ -45,6 +45,7 @@ Only when `preflattened: true` is passed; the old path is untouched and `npm run
   stops, so the table, the binding and the model's own edge streaks are left out.
 - Above the first staff and below the last, the page keeps the nearest staff line's shape. (The old way
   stretched the difference between two lines one space apart, which is what made titles wavy.)
+- Bits of outline and shadow left beside an erased thumb or clip go with it.
 - Broad dark shapes in the side margins (a thumb's shadow, the next page) are removed. Print out there
   is made of thin strokes and is kept.
 - The whole sheet is scaled evenly and centred, and made smaller if the print would not fit the page.
@@ -76,7 +77,8 @@ page edges, and is one 31 MB file where ArbDR needs three.
   A missed staff is still drawn, flattened by the model alone (about vFlat's level), so the page looks
   right; `npm run check:model` allows a difference of one. A staff-finding model
   (gregology/sheet-music-scanner, MIT, 6 MB) is the next thing to try for this.
-- Small marks can remain where a thumb touched the paper's edge.
+- Marks left beside an erased thumb are removed (Dec 3, 2026): anything that touches the erased patch and lies
+  wholly within a quarter inch of it. Print near a thumb that does not touch the patch is kept.
 - The vFlat comparison is on different photos of the same pages (vFlat takes its own), and only three
   pages overlap.
 - Speed is measured only on a computer: about 5 s a page in Node with two processor threads, of which
