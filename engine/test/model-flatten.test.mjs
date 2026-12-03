@@ -62,3 +62,35 @@ test('a preflattened page keeps every staff and fits the whole sheet on the page
   const darkInRow = row => { let dark = 0; for (let x = 0; x < pageWidth; x++) if (grey[row * pageWidth + x] < 128) dark++; return dark; };
   for (const row of [0, 10, 40, pageHeight - 41, pageHeight - 11, pageHeight - 1]) assert.equal(darkInRow(row), 0, `row ${row} should be blank margin`);
 });
+
+// Paints a filled box of one color straight onto a fake photo.
+function paintBox(photo, left, top, right, bottom, [red, green, blue]) {
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) {
+    const index = (y * photo.width + x) * 4;
+    photo.rgba[index] = red; photo.rgba[index + 1] = green; photo.rgba[index + 2] = blue;
+  }
+}
+
+// How much dark there is in the page's left margin (left of the staves) after cleaning.
+function darkInLeftMargin(photo) {
+  const [page] = processImage(photo.rgba, photo.width, photo.height, { profile: 'phone', parts: [[0, 1]], eraseColor: true, pageW: 9, pageH: 12, preflattened: true });
+  assert.equal(page.error, undefined, `the engine gave up: ${page.error}`);
+  let dark = 0;
+  for (let y = 0; y < page.H; y++) for (let x = 0; x < page.X0 - 20; x++) if (page.buf[y * page.W + x] < 128) dark++;
+  return dark;
+}
+
+test('the dark rim left beside an erased thumb goes too, but a dot printed near it stays', () => {
+  const SKIN = [200, 150, 120], INK = [25, 25, 25];
+  // a thumb reaching in from the table over the left margin; the engine erases it and a little around it
+  const withThumb = () => { const photo = fakePhoto({ staves: 8 }); paintBox(photo, 300, 2000, 400, 2300, SKIN); return photo; };
+  const clean = darkInLeftMargin(fakePhoto({ staves: 8 }));
+
+  const rim = withThumb();
+  paintBox(rim, 420, 2100, 450, 2160, INK);           // its shadow's rim, touching the erased patch
+  assert.ok(darkInLeftMargin(rim) <= clean + 10, 'the rim beside the thumb should be gone');
+
+  const dot = withThumb();
+  paintBox(dot, 455, 2345, 469, 2359, INK);           // a printed dot close by, not touching the patch
+  assert.ok(darkInLeftMargin(dot) >= clean + 60, 'a dot printed near the thumb should stay');
+});
