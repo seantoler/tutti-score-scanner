@@ -247,13 +247,16 @@ export function createCleaner(host) {
     current.fraction = 1;
 
     const position = index + 1;
+    // Messages name the photo by its own number: a photo of an open book makes two pages,
+    // so the photo's number and its first page's number drift apart after one.
+    const photoNumber = pages.slice(0, index + 1).filter((made) => !made.part).length;
     if (replacements.length === 2) {
-      host.toast({ kind: 'info', text: `Photo ${position} showed two pages. It was split into pages ${position} and ${position + 1}.` });
+      host.toast({ kind: 'info', text: `Photo ${photoNumber} showed two pages. It was split into pages ${position} and ${position + 1}.` });
     }
     if (SHOW_TIMING && answer && answer.timing) {
       const seconds = (milliseconds) => (milliseconds / 1000).toFixed(1);
       const how = answer.timing.usedModel ? `model ${seconds(answer.timing.model)} s, engine ${seconds(answer.timing.engine)} s` : 'engine alone, no model file';
-      host.toast({ kind: 'info', text: `Photo ${position}: ${seconds(answer.timing.total)} s (${how}).` });
+      host.toast({ kind: 'info', text: `Photo ${photoNumber}: ${seconds(answer.timing.total)} s (${how}).` });
     }
     const failedHere = replacements.filter((made) => made.failed);
     if (failedHere.length > 0) {
