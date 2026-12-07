@@ -46,3 +46,7 @@ The engine's own phase (3: one engine, both tunings, the automated check, speed 
 - The last page at the lower left goes to the piece's page until the viewer (6.1) is built.
 - Tested in a phone-sized Chrome with a made-up camera, light and dark: two photos taken one after another, both joined the piece and were queued for cleaning; Done returns to the piece.
 - Wanted later (Sean): a live outline of the page, messages about what to fix, and automatic capture once the page is in view. vFlat Scan's messages seen so far: "Looking for something to scan…", "Too close to the document". Choose from gallery stays on the piece's page.
+
+## Small fixes (Dec 7, 2026, later)
+
+- Picking a suggestion (Voice type → Alto) no longer presses what lies under the list. The row was picked on the finger's press, the list closed, and the tap then landed on Take photos, pinned at the window's foot. Rows are now picked on the tap itself. Not reproduced in the test browser; to confirm on the Pixel 6.

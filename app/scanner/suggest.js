@@ -125,9 +125,15 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
       box.append(row);
     });
     for (const row of rows) {
-      // pointerdown, not click: the box would lose the keyboard first and close the list.
-      row.element.addEventListener('pointerdown', (event) => {
+      // Pressing a row must not take the keyboard from the box (that would close the list
+      // before the tap is finished), so the press is held back and the row is picked on
+      // the tap itself. Picking on the press closed the list under the finger, and the
+      // tap then landed on whatever lay beneath it (Take photos, pinned at the window's foot).
+      row.element.addEventListener('pointerdown', (event) => event.preventDefault());
+      row.element.addEventListener('mousedown', (event) => event.preventDefault());
+      row.element.addEventListener('click', (event) => {
         event.preventDefault();
+        event.stopPropagation();
         pick(row.value);
       });
     }
