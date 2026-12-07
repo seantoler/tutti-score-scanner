@@ -1,7 +1,13 @@
-# The page-flattening model goes here
+# The page-flattening model
 
-Save `dewarp.onnx` from https://huggingface.co/DevWorld/flattener (Apache-2.0, 31 MB) in this folder as
-`flattener-dewarp.onnx`. With it, phone photos are flattened by the model first and finished by the
-engine (docs/MODEL-FLATTENING.md). Without it, the app uses the engine alone, as before.
+`flattener-dewarp.onnx` is the model that unrolls a phone photo of a curved page before the engine
+does the fine work (docs/MODEL-FLATTENING.md). The app serves it itself: it is never fetched from
+another site, and photos never leave the device.
 
-The model file is not kept in git for now (this folder is ignored except for this note).
+- **What:** Flattener "dewarp", version 1.1.0, by DevWorld: https://huggingface.co/DevWorld/flattener
+  (the file `dewarp.onnx`, unchanged, 31 MB).
+- **License:** Apache License 2.0, in `LICENSE-Apache-2.0.txt` beside this note.
+- **In git since Dec 7, 2026**, so the app hosted on GitHub Pages has it. Without the file the app
+  still works, with the engine alone.
+
+`engine/models/` (git-ignored) holds a copy for the command-line tools: `cp app/models/flattener-dewarp.onnx engine/models/`.

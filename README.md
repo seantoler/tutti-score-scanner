@@ -2,7 +2,7 @@
 
 Turns phone photos of printed sheet music into flat, clean, printable PDFs, entirely on the device. Part of the Tutti family of apps (see Tutti Studio).
 
-**Status:** design. The scanning engine is finished and tested; the app's frame uses Tutti Studio's design system, and its screens are being designed in Doop.
+**Status:** being built, step by step (docs/BUILD.md). The engine, the library, the camera and PDF export work; hosting on GitHub Pages is set up in docs/HOSTING.md.
 
 ## What's here
 
@@ -18,6 +18,7 @@ Turns phone photos of printed sheet music into flat, clean, printable PDFs, enti
 | `docs/PLAN.md` | The plan: decisions, features, phases |
 | `docs/TEST-RESULTS.md` | Blind test results against CZUR and vFlat |
 | `docs/DESIGN.md` | The Tutti look and its rules, copied from Tutti Studio |
+| `docs/HOSTING.md` | How the app gets onto GitHub Pages |
 | `docs/MODULE.md` | How one scanner runs on its own, inside Tutti Studio, and in Android and iOS apps |
 | `tools/` | `sync-design.mjs` (copies Tutti Studio's design system), `serve.mjs` (shows the app on this computer) |
 | `test-photos/` | Where your local test photos go (ignored by git) |
