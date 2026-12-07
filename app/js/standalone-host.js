@@ -163,6 +163,64 @@ async function openCamera() {
     }
   }
 
+  // --- Focus -------------------------------------------------------------------
+  // What the camera can do is asked of the camera itself; a browser or camera
+  // that offers none of it (Safari) simply focuses as it always does.
+  const can = typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
+  const focusModes = can.focusMode || [];
+  const canFocusAt = Boolean(can.pointsOfInterest) || focusModes.includes('single-shot');
+  async function setFocus(settings) {
+    try {
+      await track.applyConstraints({ advanced: [settings] });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  // Keeps refocusing by itself while the phone or the page moves.
+  if (focusModes.includes('continuous')) await setFocus({ focusMode: 'continuous' });
+
+  // Focuses on one spot (x and y as fractions of the picture), then goes back to
+  // refocusing by itself. focusing is the promise of the focus in progress, so a photo can wait for it.
+  let focusing = null;
+  function focusAt(x, y) {
+    if (!canFocusAt) return Promise.resolve(false);
+    const spot = { pointsOfInterest: [{ x, y }] };
+    if (focusModes.includes('single-shot')) spot.focusMode = 'single-shot';
+    const done = setFocus(spot).then(async (worked) => {
+      // The lens needs a moment to travel; then let it follow the scene again.
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      if (focusModes.includes('continuous')) await setFocus({ focusMode: 'continuous' });
+      if (focusing === done) focusing = null;
+      return worked;
+    });
+    focusing = done;
+    return done;
+  }
+
+  // --- Looking at what the camera sees --------------------------------------------
+  // A small copy of the video's frame, for finding the page in it (longSide: its longer
+  // side in pixels), or its middle at full size (centerSize), for judging the focus.
+  const looker = document.createElement('canvas');
+  const lookerPen = looker.getContext('2d', { willReadFrequently: true });
+  function frame({ longSide, centerSize } = {}) {
+    const fullWidth = view.videoWidth, fullHeight = view.videoHeight;
+    if (!fullWidth || !fullHeight) return null;
+    if (centerSize) {
+      const size = Math.min(centerSize, fullWidth, fullHeight);
+      looker.width = size;
+      looker.height = size;
+      lookerPen.drawImage(view, (fullWidth - size) / 2, (fullHeight - size) / 2, size, size, 0, 0, size, size);
+    } else {
+      const scale = (longSide || 200) / Math.max(fullWidth, fullHeight);
+      looker.width = Math.max(1, Math.round(fullWidth * scale));
+      looker.height = Math.max(1, Math.round(fullHeight * scale));
+      lookerPen.drawImage(view, 0, 0, looker.width, looker.height);
+    }
+    const picture = lookerPen.getImageData(0, 0, looker.width, looker.height);
+    return { rgba: picture.data, width: picture.width, height: picture.height };
+  }
+
   // The frame the video shows, as a JPEG.
   function frameFromVideo() {
     const canvas = document.createElement('canvas');
@@ -175,10 +233,12 @@ async function openCamera() {
   }
 
   async function takePhoto() {
+    // A focus asked for by a tap is let finish first, so the photo isn't taken mid-travel.
+    if (focusing) await Promise.race([focusing, new Promise((resolve) => setTimeout(resolve, 1500))]);
     if (stillCamera) {
       try {
-        const can = await stillCamera.getPhotoCapabilities();
-        const largest = can.imageWidth && can.imageHeight ? { imageWidth: can.imageWidth.max, imageHeight: can.imageHeight.max } : {};
+        const sizes = await stillCamera.getPhotoCapabilities();
+        const largest = sizes.imageWidth && sizes.imageHeight ? { imageWidth: sizes.imageWidth.max, imageHeight: sizes.imageHeight.max } : {};
         return await stillCamera.takePhoto(largest);
       } catch {
         // fall through to the video's frame
@@ -190,6 +250,9 @@ async function openCamera() {
   return {
     view,
     takePhoto,
+    frame,
+    focusAt,
+    canFocusAt,
     close() {
       for (const each of stream.getTracks()) each.stop();
       view.srcObject = null;

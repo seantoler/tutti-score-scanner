@@ -1,0 +1,83 @@
+// page-finder.test.mjs — the quick look that finds the page in a small camera picture.
+// Made-up pages only (fake-music.mjs), shrunk to the size the camera screen looks at.
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { findPage, cornersMoved, sharpnessOf, pictureChange } from '../src/page-finder.js';
+import { fakePhoto } from './fake-music.mjs';
+
+// A picture shrunk by a whole number, each small pixel the mean of the block it stands for.
+function shrink(photo, by) {
+  const width = Math.floor(photo.width / by), height = Math.floor(photo.height / by);
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    for (let channel = 0; channel < 4; channel++) {
+      let sum = 0;
+      for (let dy = 0; dy < by; dy++) for (let dx = 0; dx < by; dx++) sum += photo.rgba[((y * by + dy) * photo.width + x * by + dx) * 4 + channel];
+      rgba[(y * width + x) * 4 + channel] = sum / (by * by);
+    }
+  }
+  return { rgba, width, height };
+}
+
+// Cuts a part out of a picture: fractions of its width and height.
+function cut(photo, x0, y0, x1, y1) {
+  const left = Math.round(x0 * photo.width), top = Math.round(y0 * photo.height);
+  const width = Math.round((x1 - x0) * photo.width), height = Math.round((y1 - y0) * photo.height);
+  const rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) rgba.set(photo.rgba.subarray(((y + top) * photo.width + left) * 4, ((y + top) * photo.width + left + width) * 4), y * width * 4);
+  return { rgba, width, height };
+}
+
+const small = shrink(fakePhoto({ width: 1600, height: 2136, staves: 8 }), 10);   // 160 × 213
+
+test('a page lying on a table is found, with its corners where the paper is', () => {
+  const page = findPage(small.rgba, small.width, small.height);
+  assert.equal(page.found, true);
+  assert.equal(page.problem, null);
+  // fake-music.mjs puts the paper from 10% to 90% across and 6% to 94% down
+  const [topLeft, topRight, bottomRight, bottomLeft] = page.corners;
+  const near = (corner, x, y) => Math.abs(corner[0] - x) < 0.04 && Math.abs(corner[1] - y) < 0.04;
+  assert.ok(near(topLeft, 0.1, 0.06) && near(topRight, 0.9, 0.06) && near(bottomRight, 0.9, 0.94) && near(bottomLeft, 0.1, 0.94), JSON.stringify(page.corners));
+  assert.ok(page.area > 0.6 && page.area < 0.8);
+});
+
+test('a picture with no paper in it finds nothing', () => {
+  const table = cut(small, 0, 0, 0.09, 1);          // only the table beside the page
+  const wide = { rgba: new Uint8Array(160 * 200 * 4).fill(60), width: 160, height: 200 };
+  assert.equal(findPage(table.rgba, table.width, table.height).found, false);
+  assert.equal(findPage(wide.rgba, wide.width, wide.height).problem, 'none');
+});
+
+test('a page far away is "far", and a page that runs off two sides is "cut"', () => {
+  // The same page in the middle of a much larger dark picture.
+  const big = { width: small.width * 2, height: small.height * 2 };
+  big.rgba = new Uint8Array(big.width * big.height * 4).fill(40);
+  for (let y = 0; y < small.height; y++) big.rgba.set(small.rgba.subarray(y * small.width * 4, (y + 1) * small.width * 4), ((y + small.height / 2 | 0) * big.width + small.width / 2) * 4);
+  const far = shrink(big, 2);
+  assert.equal(findPage(far.rgba, far.width, far.height).problem, 'far');
+  const close = cut(small, 0.2, 0.2, 0.8, 1);        // off the top and the bottom
+  assert.equal(findPage(close.rgba, close.width, close.height).problem, 'cut');
+});
+
+test('a dim page is "dark"', () => {
+  const dim = { ...small, rgba: small.rgba.map((value, index) => (index % 4 === 3 ? value : value * 0.35)) };
+  assert.equal(findPage(dim.rgba, dim.width, dim.height).problem, 'dark');
+});
+
+test('corners that moved, a sharper picture and a changed picture are told apart', () => {
+  const page = findPage(small.rgba, small.width, small.height);
+  assert.equal(cornersMoved(page.corners, page.corners), 0);
+  assert.equal(cornersMoved(null, page.corners), 1);
+  const shifted = page.corners.map(([x, y]) => [x + 0.05, y]);
+  assert.ok(Math.abs(cornersMoved(page.corners, shifted) - 0.05) < 1e-9);
+
+  const blurred = shrink(shrink(fakePhoto({ width: 1600, height: 2136, staves: 8 }), 20), 1);
+  const sharp = cut(shrink(fakePhoto({ width: 1600, height: 2136, staves: 8 }), 2), 0.3, 0.3, 0.6, 0.5);
+  const soft = cut(blurred, 0.3, 0.3, 0.6, 0.5);
+  assert.ok(sharpnessOf(sharp.rgba, sharp.width, sharp.height) > 3 * sharpnessOf(soft.rgba, soft.width, soft.height));
+
+  assert.equal(pictureChange(small.rgba, small.rgba), 0);
+  const other = shrink(fakePhoto({ width: 1600, height: 2136, staves: 3 }), 10);
+  assert.ok(pictureChange(small.rgba, other.rgba) > 1);
+});

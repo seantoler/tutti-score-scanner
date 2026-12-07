@@ -12,6 +12,7 @@ The screens approved on the Doop canvas "Tutti Score Scanner" (page "Phone scree
 | 6.2 | Edit details; Edit pages (reorder, turn, touch up, ⋯ Retake and Delete page with Undo, + Add pages menu, settings, long lists scrolling above them) | 6, 5, 5b, 5c | |
 | 7 | Export ▾: Send to an app…, Save to Downloads (a toast says where), Print, Grayscale or Black and white (the menu stays open) | 3c | Done early (Dec 7, 2026), so pages can be judged as PDFs |
 | 7b | Camera that stays open: Take photos opens it, the round button takes photos one after another, the last page and "3 pages · 1 cleaning" at the lower left, Done | 7 | Built (Dec 7, 2026); needs Sean's phone |
+| 7c | Camera: focus (kept in focus by itself, tap to focus with a ring, a photo waits for focus), the page outlined live with messages, Auto capture | 7b (draft: built at Sean's word, to be approved) | Built (Dec 7, 2026); needs Sean's phone |
 | 8 | Settings (storage and removing originals, backup and restore, defaults, two-page order), device tests, GitHub Pages | not drawn yet | |
 
 The engine's own phase (3: one engine, both tunings, the automated check, speed on the Pixel 6) needs the test photos, which live only on Sean's computer; it is run there.
@@ -50,3 +51,13 @@ The engine's own phase (3: one engine, both tunings, the automated check, speed 
 ## Small fixes (Dec 7, 2026, later)
 
 - Picking a suggestion (Voice type → Alto) no longer presses what lies under the list. The row was picked on the finger's press, the list closed, and the tap then landed on Take photos, pinned at the window's foot. Rows are now picked on the tap itself. Not reproduced in the test browser; to confirm on the Pixel 6.
+
+## Notes on 7c: focus, the live outline and Auto (Dec 7, 2026)
+
+- **Focus** is the host's job (`openCamera` in standalone-host.js): it asks the camera to keep itself in focus (`focusMode: continuous`), focuses on a tapped spot (`pointsOfInterest`, then back to continuous), and a photo waits for a tapped focus to finish. All of it only where the camera says it can; Safari offers none of it.
+- **The page finder** is `engine/src/page-finder.js` (plain JavaScript, tested in `engine/test/page-finder.test.mjs`): the largest bright area of a 200 px copy of the camera's picture, its four corners, and a facing page cut away at the fold. A few milliseconds a look; the screen looks about seven times a second. Tried on 26 of Sean's photos: the page is outlined on all, the facing page left out on most.
+- **Messages:** "Looking for the page…", "Move closer", "Move back: the whole page must fit" (the page runs off two or more sides), "More light is needed", "Hold still", "Focusing…" (the picture's middle is much less sharp than it has been for this scene), "Hold still…" while the outline fills, "Page 3 taken. Turn the page."
+- **Auto** (a button at the picture's top right, on to begin with, kept while the app is open): once the page is in view, still and in focus for 1.3 s, the outline fills from the bottom up and the photo takes itself. The next one waits until the picture has changed, so a page is never taken twice. The round button always works.
+- **So they don't fight:** a tap to focus starts the wait again; Auto never fires while the camera is focusing or the page is moving; looking at the picture stops while a photo is being taken; cleaning runs in its own worker, apart from the camera.
+- Tested in a phone-sized Chrome with a made-up camera playing two of Sean's photos with a dark gap between (a page turn): each page was outlined, filled and taken once, five photos in a row with no double takes. Focus control can't be tried there: it needs the Pixel 6.
+- Not done: a blur check on the photo after it is taken; the outline's four numbers (0.3 of the picture for "closer", 1.3 s, and so on) are first guesses to tune on the phone.

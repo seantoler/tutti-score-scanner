@@ -41,4 +41,6 @@ const gray = compose(page, 9 * DPI, 12 * DPI, staffPx);  // final 300 dpi greysc
 
 Optional model step for phone photos (docs/MODEL-FLATTENING.md): `modelFlatten` from `engine/src/model-flatten.js` unrolls a page with the Flattener model (the caller supplies `infer`), then `processImage(..., { preflattened: true, parts: [[0, 1]] })` does the fine work. The engine file itself stays free of models and dependencies. The model file is served by the app itself, never fetched from another site at run time, and photos still never leave the device.
 
+The camera screen's quick look at each camera frame is `engine/src/page-finder.js` (`findPage`, `cornersMoved`, `sharpnessOf`, `pictureChange`): where the sheet is and what is wrong with the shot. It never touches the photo that is kept.
+
 `prototypes/score-flattener-phone.html` shows the full browser flow (worker, preview, rotation with a canvas, touch-up eraser, PDF saving).
