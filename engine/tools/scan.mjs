@@ -70,7 +70,9 @@ for (const f of files) {
   if (infer) { // each page: cut out, flattened by the model, then finished by the engine
     out = [];
     for (let i = 0; i < parts.length; i++) {
-      const crop = cropPage(full.data, full.w, full.h, parts[i]);
+      // one page in the photo: the model is shown the whole photo and finds the sheet itself (the layout's
+      // own guess can cut a page short beside a hand); two pages: each is cut out for it
+      const crop = parts.length === 1 && !process.env.CROP1 ? cropPage(full.data, full.w, full.h, [0, 1], 0) : cropPage(full.data, full.w, full.h, parts[i]);
       const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272, mirrorToo: !process.env.ONE_PASS });
       const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true });
       out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });

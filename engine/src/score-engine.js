@@ -435,18 +435,21 @@ function flattenPage(src, opt, log) {
       let p = 255; for (c = 0; p > 0 && (c += hh[p]) < 0.1 * n; p--);
       if (p < 0.55 * m) return false; let b = 0; for (let v = Math.ceil(0.8 * p); v < 256; v++) b += hh[v]; return b >= 0.97 * n; };
     const run = 20, y0 = Math.max(0, Math.round(ym[0])), y1 = Math.min(h - 1, Math.round(ym[ym.length - 1]));
-    let good = 0; for (let y = 0; y < y0; y++) { good = isPaper(y) ? good + 1 : 0; if (good >= run) { cutTop = y - run + 1 + 6; break; } }
-    good = 0; for (let y = h - 1; y > y1; y--) { good = isPaper(y) ? good + 1 : 0; if (good >= run) { cutBot = y + run - 1 - 6; break; } }
-    // a cut is only believed in the outer twelfth of the picture: further in, it would be a gap in the print
-    if (cutTop > h / 12) cutTop = 0; if (cutBot < h - h / 12) cutBot = h - 1;
+    // Looked for only in the outer twentieth of the picture, and only when print-free paper follows within
+    // that strip: a title near the top must never be cut through.
+    const zone = Math.round(h / 20);
+    let good = 0; for (let y = 0; y < Math.min(y0, zone); y++) { good = isPaper(y) ? good + 1 : 0; if (good >= run) { cutTop = y - run + 1 + 6; break; } }
+    good = 0; for (let y = h - 1; y > Math.max(y1, h - 1 - zone); y--) { good = isPaper(y) ? good + 1 : 0; if (good >= run) { cutBot = y + run - 1 - 6; break; } }
     const sp0 = noStaves ? 0.005 * h : median(staves.map((_, i) => (ym[i * 5 + 4] - ym[i * 5]) / 4));
     // The model can smear the last sliver of table or binding into upright streaks along the top and bottom.
-    // Streaks look the same from one row to the next for many rows; print never does. They only
-    // happen in the outer twentieth of the picture, so only that part is searched, going outward.
+    // Streaks look the same from one row to the next for many rows.
     const streak = y => { if (y < 0 || y + 4 >= h) return false; let d = 0, ch = 0; const o = y * w, o2 = o + 4 * w, t = 0.6 * m;
       for (let x = xa; x < xb; x++) { const a = g[o + x] < t, b = g[o2 + x] < t; if (a) d++; if (a !== b) ch++; } return d >= 8 && ch <= 0.08 * d; };
-    for (let y = Math.max(y1 + Math.round(2 * sp0), Math.round(0.95 * h)), n = 0; y <= cutBot; y++) { n = streak(y) ? n + 1 : 0; if (n >= 10) { cutBot = y - n - 4; break; } }
-    for (let y = Math.min(y0 - Math.round(2 * sp0), Math.round(0.05 * h)), n = 0; y >= cutTop; y--) { n = streak(y) ? n + 1 : 0; if (n >= 10) { cutTop = y + n + 8; break; } }
+    // Streaks come from the picture's own border, so a run of them counts only if it starts within a few
+    // rows of that border. (A big title's upright strokes look like streaks too, but paper lies above it.)
+    const from = 14, limit = Math.round(0.05 * h);
+    { let y = cutTop; while (y < cutTop + from && !streak(y)) y++; let n = 0; while (y + n < limit && streak(y + n)) n++; if (n >= 10) cutTop = y + n + 8; }
+    { let y = cutBot - 4; while (y > cutBot - 4 - from && !streak(y)) y--; let n = 0; while (y - n > h - limit && streak(y - n)) n++; if (n >= 10) cutBot = y - n - 4; }
   }
   const spacing = noStaves ? 0.005 * h : median(staves.map((_, i) => (ym[i * 5 + 4] - ym[i * 5]) / 4));
   const pageH = opt.pageH * DPI;
@@ -551,11 +554,15 @@ function flattenPage(src, opt, log) {
   }
   if (pre) // a thumb's shadow, the next page, the binding: broad dark shapes along the sheet's left and right edges.
   // Print out there (braces, bar numbers, instrument names) is made of thin strokes, so anything thicker than a
-  // notehead goes. "The sides" are measured from the staff that reaches furthest left and the one that reaches
-  // furthest right, so a staff traced too short (dim light, a hand) cannot have its own notes taken for dirt.
+  // notehead goes. "The sides" start where most staves start and end (music is set flush on both sides, but
+  // for an indented first system): a staff traced too short in dim light, or too long into dirt at the edge,
+  // changes nothing. A quarter of the staves may be wrong either way.
   {
     const sp = spacing * sy, r = Math.max(4, Math.round(0.75 * sp)), keepIn = Math.round(0.1 * DPI);
-    const staffL = Math.min(...sXL) * sy, staffR = Math.max(...sXR) * sy;
+    // ...and never further in than the outer eighth of the sheet: where glare or shade breaks most staff lines,
+    // the staves are traced short, and the music beyond them must not be taken for margin.
+    const ranked = (list, share) => { const sorted = [...list].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))]; };
+    const guard = OW / 8, staffL = Math.min(ranked(sXL, 0.25) * sy, guard), staffR = Math.max(ranked(sXR, 0.7) * sy, OW - guard);
     const lo = staffL - keepIn, hi = staffR + keepIn;
     const dk = new Uint8Array(OW * HT); for (let i = 0; i < dk.length; i++) dk[i] = v[i] < 200 ? 1 : 0;
     const core = erodeMask(dk, OW, HT, r), q = new Int32Array(OW * HT), seen = new Uint8Array(OW * HT); let qh = 0, qt = 0;

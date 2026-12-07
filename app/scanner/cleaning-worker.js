@@ -175,7 +175,9 @@ async function clean(message) {
     const parts = layout.parts;
     for (let index = 0; index < parts.length; index += 1) {
       const share = (step) => progress(0.2 + (0.7 * (index + step)) / parts.length);
-      const crop = cropPage(rgba, width, height, parts[index]);
+      // A photo of one page goes to the model whole: the model finds the sheet itself, and a crop made
+      // first can cut the page where a hand or a lamp's glare sits beside it. Only a two-page photo is split.
+      const crop = parts.length === 1 ? cropPage(rgba, width, height, [0, 1], 0) : cropPage(rgba, width, height, parts[index]);
       const modelStarted = performance.now();
       const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: UPRIGHT_HEIGHT, mirrorToo: !message.onePass });
       modelTime += performance.now() - modelStarted;
