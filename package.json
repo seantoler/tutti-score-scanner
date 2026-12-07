@@ -1,0 +1,12 @@
+{
+  "name": "tutti-score-scanner",
+  "version": "0.1.0",
+  "description": "Turns phone photos of printed sheet music into flat, clean PDFs, on the device.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "serve": "node tools/serve.mjs",
+    "sync-design": "node tools/sync-design.mjs ../tutti-studio",
+    "check-design": "node tools/sync-design.mjs ../tutti-studio --check"
+  }
+}

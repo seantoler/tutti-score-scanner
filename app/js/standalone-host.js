@@ -1,0 +1,661 @@
+// standalone-host.js — the stand-alone web app's host for the scanner module.
+//
+// It supplies what host-contract.js lists, using only what the browser on
+// this device has:
+//   - the library and its files in IndexedDB, the browser's own database,
+//     kept on this device (never uploaded);
+//   - photos from the phone's camera or gallery through a file box;
+//   - PDFs out through the Share menu on phones and tablets (so forScore and
+//     MobileSheets show up), a Save dialog in Chrome and Edge on a computer,
+//     or a plain download;
+//   - toasts and the question dialog drawn with Tutti Studio's own markup and
+//     classes (templates/_toast.html and the shared question dialog), so they
+//     look and behave as Tutti's do.
+// The Android and iOS apps will get their own host later; Tutti Studio will
+// have its own too (docs/MODULE.md).
+
+const DATABASE_NAME = 'tutti-score-scanner';
+const DATABASE_VERSION = 1;
+const MOST_TOASTS = 3; // Tutti shows at most three at once
+
+// --- The browser's database ------------------------------------------------
+
+let databasePromise = null;
+
+function openDatabase() {
+  if (databasePromise) return databasePromise;
+  databasePromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE_NAME, DATABASE_VERSION);
+    request.onupgradeneeded = () => {
+      // Two "stores" (tables): the pieces, and the files (photos, pages, PDFs) by name.
+      const database = request.result;
+      if (!database.objectStoreNames.contains('pieces')) database.createObjectStore('pieces', { keyPath: 'id' });
+      if (!database.objectStoreNames.contains('files')) database.createObjectStore('files');
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  return databasePromise;
+}
+
+// Runs one request against a store and gives back its result.
+async function inStore(storeName, mode, makeRequest) {
+  const database = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(storeName, mode);
+    const request = makeRequest(transaction.objectStore(storeName));
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+function newId() {
+  return crypto.randomUUID ? crypto.randomUUID() : `piece-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+const library = {
+  async list() {
+    const pieces = await inStore('pieces', 'readonly', (store) => store.getAll());
+    return pieces || [];
+  },
+  async get(id) {
+    const piece = await inStore('pieces', 'readonly', (store) => store.get(id));
+    return piece || null;
+  },
+  async save(piece) {
+    const saved = { ...piece };
+    const now = new Date().toISOString();
+    if (!saved.id) saved.id = newId();
+    if (!saved.addedAt) saved.addedAt = now;
+    saved.updatedAt = piece.updatedAt || now;
+    await inStore('pieces', 'readwrite', (store) => store.put(saved));
+    return saved;
+  },
+  async remove(id) {
+    await inStore('pieces', 'readwrite', (store) => store.delete(id));
+  },
+};
+
+const files = {
+  async put(key, blob) {
+    await inStore('files', 'readwrite', (store) => store.put(blob, key));
+  },
+  async get(key) {
+    const blob = await inStore('files', 'readonly', (store) => store.get(key));
+    return blob || null;
+  },
+  async remove(key) {
+    await inStore('files', 'readwrite', (store) => store.delete(key));
+  },
+};
+
+// Asks the browser not to clear the library when the device runs low on
+// room. Browsers may say no; the library still works, it is just less safe.
+export async function askToKeepStorage() {
+  if (navigator.storage && navigator.storage.persist) {
+    try {
+      return await navigator.storage.persist();
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
+// --- Photos ------------------------------------------------------------------
+
+function pickPhotos({ camera } = {}) {
+  return new Promise((resolve) => {
+    const box = document.createElement('input');
+    box.type = 'file';
+    box.accept = 'image/*';
+    box.multiple = !camera;
+    // capture="environment" opens the back camera at full resolution; without it, the gallery.
+    if (camera) box.setAttribute('capture', 'environment');
+    box.hidden = true;
+    box.addEventListener('change', () => {
+      resolve(Array.from(box.files || []));
+      box.remove();
+    });
+    box.addEventListener('cancel', () => {
+      resolve([]);
+      box.remove();
+    });
+    document.body.append(box);
+    box.click();
+  });
+}
+
+// --- The camera that stays open -------------------------------------------------
+//
+// The browser's own camera stream (getUserMedia), shown in a <video>. A
+// browser only gives it to a page served over https (or at localhost);
+// elsewhere, and where permission is refused, the answer says so and the
+// scanner falls back on pickPhotos. A photo is taken at the camera's full
+// size where the browser can (ImageCapture, on Android); otherwise it is the
+// frame the video shows, at the largest size the camera streams.
+
+async function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return { problem: 'unavailable' };
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } },
+    });
+  } catch (error) {
+    return { problem: error && error.name === 'NotAllowedError' ? 'refused' : 'unavailable' };
+  }
+  const track = stream.getVideoTracks()[0];
+  const view = document.createElement('video');
+  view.autoplay = true;
+  view.muted = true;
+  view.playsInline = true;       // iOS: stay in the page instead of opening full screen
+  view.srcObject = stream;
+
+  let stillCamera = null;
+  if (typeof ImageCapture === 'function') {
+    try {
+      stillCamera = new ImageCapture(track);
+    } catch {
+      stillCamera = null;
+    }
+  }
+
+  // --- Focus -------------------------------------------------------------------
+  // What the camera can do is asked of the camera itself; a browser or camera
+  // that offers none of it (Safari) simply focuses as it always does.
+  const can = typeof track.getCapabilities === 'function' ? track.getCapabilities() : {};
+  const focusModes = can.focusMode || [];
+  const canFocusAt = Boolean(can.pointsOfInterest) || focusModes.includes('single-shot');
+  async function setFocus(settings) {
+    try {
+      await track.applyConstraints({ advanced: [settings] });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  // Keeps refocusing by itself while the phone or the page moves.
+  if (focusModes.includes('continuous')) await setFocus({ focusMode: 'continuous' });
+
+  // Focuses on one spot (x and y as fractions of the picture), then goes back to
+  // refocusing by itself. focusing is the promise of the focus in progress, so a photo can wait for it.
+  let focusing = null;
+  function focusAt(x, y) {
+    if (!canFocusAt) return Promise.resolve(false);
+    const spot = { pointsOfInterest: [{ x, y }] };
+    if (focusModes.includes('single-shot')) spot.focusMode = 'single-shot';
+    const done = setFocus(spot).then(async (worked) => {
+      // The lens needs a moment to travel; then let it follow the scene again.
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+      if (focusModes.includes('continuous')) await setFocus({ focusMode: 'continuous' });
+      if (focusing === done) focusing = null;
+      return worked;
+    });
+    focusing = done;
+    return done;
+  }
+
+  // --- Looking at what the camera sees --------------------------------------------
+  // A small copy of the video's frame, for finding the page in it (longSide: its longer
+  // side in pixels), or its middle at full size (centerSize), for judging the focus.
+  const looker = document.createElement('canvas');
+  const lookerPen = looker.getContext('2d', { willReadFrequently: true });
+  function frame({ longSide, centerSize } = {}) {
+    const fullWidth = view.videoWidth, fullHeight = view.videoHeight;
+    if (!fullWidth || !fullHeight) return null;
+    if (centerSize) {
+      const size = Math.min(centerSize, fullWidth, fullHeight);
+      looker.width = size;
+      looker.height = size;
+      lookerPen.drawImage(view, (fullWidth - size) / 2, (fullHeight - size) / 2, size, size, 0, 0, size, size);
+    } else {
+      const scale = (longSide || 200) / Math.max(fullWidth, fullHeight);
+      looker.width = Math.max(1, Math.round(fullWidth * scale));
+      looker.height = Math.max(1, Math.round(fullHeight * scale));
+      lookerPen.drawImage(view, 0, 0, looker.width, looker.height);
+    }
+    const picture = lookerPen.getImageData(0, 0, looker.width, looker.height);
+    return { rgba: picture.data, width: picture.width, height: picture.height };
+  }
+
+  // The frame the video shows, as a JPEG.
+  function frameFromVideo() {
+    const canvas = document.createElement('canvas');
+    canvas.width = view.videoWidth;
+    canvas.height = view.videoHeight;
+    canvas.getContext('2d').drawImage(view, 0, 0);
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The camera gave no picture.'))), 'image/jpeg', 0.95);
+    });
+  }
+
+  async function takePhoto() {
+    // A focus asked for by a tap is let finish first, so the photo isn't taken mid-travel.
+    if (focusing) await Promise.race([focusing, new Promise((resolve) => setTimeout(resolve, 1500))]);
+    if (stillCamera) {
+      try {
+        const sizes = await stillCamera.getPhotoCapabilities();
+        const largest = sizes.imageWidth && sizes.imageHeight ? { imageWidth: sizes.imageWidth.max, imageHeight: sizes.imageHeight.max } : {};
+        return await stillCamera.takePhoto(largest);
+      } catch {
+        // fall through to the video's frame
+      }
+    }
+    return frameFromVideo();
+  }
+
+  return {
+    view,
+    takePhoto,
+    frame,
+    focusAt,
+    canFocusAt,
+    close() {
+      for (const each of stream.getTracks()) each.stop();
+      view.srcObject = null;
+    },
+  };
+}
+
+// --- PDFs out ------------------------------------------------------------------
+
+function downloadPdf(blob, name) {
+  const address = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = address;
+  link.download = name;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(address), 60000);
+  return 'downloaded';
+}
+
+// The print dialog for a PDF: it is opened in a frame nobody sees and that frame is printed.
+// Where a browser won't print a PDF that way (most phones), the PDF opens in its own tab,
+// where the browser's own Print is.
+function printPdf(blob) {
+  const address = URL.createObjectURL(blob);
+  setTimeout(() => URL.revokeObjectURL(address), 600000);
+  const onPhone = navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches;
+  if (onPhone) {
+    window.open(address, '_blank');
+    return 'printing';
+  }
+  const frame = document.createElement('iframe');
+  frame.hidden = true;
+  frame.src = address;
+  frame.addEventListener('load', () => {
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (error) {
+      window.open(address, '_blank');
+    }
+  });
+  document.body.append(frame);
+  setTimeout(() => frame.remove(), 600000);
+  return 'printing';
+}
+
+// Saves any file to the Downloads folder (used for the original photos, when testing).
+function saveFile(blob, name) {
+  return downloadPdf(blob, name);
+}
+
+async function exportPdf(blob, fileName, way = 'share') {
+  const name = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+  if (way === 'print') return printPdf(blob);
+  if (way === 'save') return downloadPdf(blob, name);
+
+  // Phones and tablets: the Share menu.
+  const file = new File([blob], name, { type: 'application/pdf' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: name });
+      return 'shared';
+    } catch (error) {
+      if (error && error.name === 'AbortError') return 'cancelled';
+      // A browser may refuse a share it said it could do (for one, when making
+      // the PDF took longer than it allows after the tap): save the file instead.
+    }
+  }
+
+  // Chrome and Edge on a computer: the Save dialog.
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await window.showSaveFilePicker({
+        suggestedName: name,
+        types: [{ description: 'PDF', accept: { 'application/pdf': ['.pdf'] } }],
+      });
+      const writable = await handle.createWritable();
+      await writable.write(blob);
+      await writable.close();
+      return 'saved';
+    } catch (error) {
+      if (error && error.name === 'AbortError') return 'cancelled';
+    }
+  }
+
+  // Everywhere else: a plain download.
+  return downloadPdf(blob, name);
+}
+
+// --- Toasts (Tutti Studio's templates/_toast.html, made in the page) --------
+
+function toastList(kind) {
+  const ids = { error: 'page-alerts', info: 'page-notices', success: 'page-toasts' };
+  return document.getElementById(ids[kind]);
+}
+
+// Keeps at most three: the oldest success goes first, then information, then errors.
+function makeRoomForToast() {
+  const lists = ['page-toasts', 'page-notices', 'page-alerts'].map((id) => document.getElementById(id));
+  let shown = lists.reduce((count, list) => count + list.children.length, 0);
+  for (const list of lists) {
+    while (shown >= MOST_TOASTS && list.firstElementChild) {
+      removeRow(list.firstElementChild);
+      shown -= 1;
+    }
+  }
+}
+
+// Tutti shows the messages as one card, oldest row at the top, a faint line
+// between rows (Tutti Studio step 1.71). site.css draws that line above
+// every row but the one marked data-first-row; in Tutti, top_bar.js marks
+// it and orders the rows. Here each row gets its arrival number as its
+// order, and the first row is marked again whenever a row comes or goes.
+let arrivals = 0;
+
+function markFirstRow() {
+  const rows = Array.from(document.querySelectorAll('[data-toast-stack] .toast'));
+  let first = null;
+  for (const row of rows) {
+    row.removeAttribute('data-first-row');
+    if (!first || Number(row.dataset.arrived) < Number(first.dataset.arrived)) first = row;
+  }
+  if (first) first.setAttribute('data-first-row', '');
+}
+
+function addRow(list, message) {
+  arrivals += 1;
+  message.dataset.arrived = String(arrivals);
+  // The order the card shows rows in is a value that changes while the page runs.
+  message.style.setProperty('--message-order', String(arrivals));
+  list.append(message);
+  markFirstRow();
+}
+
+function removeRow(message) {
+  message.remove();
+  markFirstRow();
+}
+
+function toast({ kind = 'success', text }) {
+  const list = toastList(kind);
+  if (!list) return;
+  makeRoomForToast();
+  if (kind === 'success') {
+    const message = document.createElement('p');
+    message.className = 'toast toast-success';
+    message.textContent = text;
+    // site.css fades it after 5 seconds; then it is taken off the page.
+    message.addEventListener('animationend', () => removeRow(message));
+    addRow(list, message);
+    return;
+  }
+  const message = document.createElement('div');
+  message.className = `toast toast-${kind} toast-dismissible`;
+  if (kind === 'error') message.setAttribute('role', 'alert');
+  const words = document.createElement('span');
+  words.textContent = text;
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'button-quiet message-dismiss';
+  close.setAttribute('aria-label', 'Dismiss this message');
+  close.title = 'Dismiss';
+  close.textContent = '×';
+  close.addEventListener('click', () => removeRow(message));
+  message.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') removeRow(message);
+  });
+  message.append(words, close);
+  addRow(list, message);
+}
+
+// --- The question dialog (Tutti Studio's shared "Are you sure?") -----------
+
+function ask({ title, text, action, danger = false }) {
+  const dialog = document.getElementById('question-dialog');
+  const opener = document.activeElement;
+  dialog.querySelector('[data-question-title]').textContent = title;
+  const textLine = dialog.querySelector('[data-question-text]');
+  textLine.textContent = text || '';
+  textLine.hidden = !text;
+  const actionButton = dialog.querySelector('[data-question-action]');
+  actionButton.textContent = action;
+  // The action comes first and Cancel last; a delete's action is red.
+  actionButton.className = danger ? 'danger-button' : '';
+  const cancelButton = dialog.querySelector('[data-question-cancel]');
+
+  return new Promise((resolve) => {
+    // A click outside does nothing, as in Tutti; Escape and Cancel close it.
+    dialog.addEventListener('close', () => {
+      // The keyboard goes back to the button that opened the question.
+      if (opener && opener.isConnected) opener.focus();
+      resolve(dialog.returnValue === 'action');
+    }, { once: true });
+    dialog.returnValue = '';
+    dialog.showModal();
+    cancelButton.focus(); // the keyboard starts on Cancel
+  });
+}
+
+// --- The top bar's title: the app's name, or "← Library" on other screens --
+
+function showBack(back) {
+  const title = document.querySelector('[data-top-bar-title]');
+  if (!title) return;
+  if (!back) {
+    title.textContent = 'Tutti Score Scanner';
+    return;
+  }
+  const link = document.createElement('a');
+  link.className = 'standalone-back';
+  link.href = back.address;
+  link.textContent = `← ${back.label}`;
+  title.replaceChildren(link);
+}
+
+// --- The status line (Tutti Studio's templates/_top_bar_status.html) -------
+//
+// The scanner's work ("Cleaning 2 of 3") at the top bar's right end, drawn
+// with Tutti's own markup so site.css's rules (copied into
+// tutti-design.css) give it Tutti's look: the pulsing dot, the felt check
+// when it has ended, "+1" when two pieces are being cleaned, the piece's
+// title sliding shut on its own page. Tapping it goes to the piece; on the
+// piece's own page it opens a small panel instead: "Cleaning page 2 of 3",
+// a progress bar and the reminder to keep the app open (Doop frame 3g).
+
+const CHECK_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
+const PHONE_WIDTH = window.matchMedia('(max-width: 39.99rem)');
+
+let workPanel = null;
+let leavingTimer = null;
+
+function workSign(kind) {
+  const sign = document.createElement('span');
+  sign.className = 'bar-work-sign';
+  sign.setAttribute('aria-hidden', 'true');
+  if (kind === 'ended') {
+    const holder = document.createElement('span');
+    holder.className = 'icon';
+    holder.innerHTML = CHECK_ICON;
+    sign.append(holder);
+  } else {
+    sign.append(Object.assign(document.createElement('span'), { className: 'bar-work-dot' }));
+  }
+  return sign;
+}
+
+// One entry: its sign, its words, then " · " and the piece's title, all one link.
+function workEntry(entry, inLine) {
+  const holder = document.createElement('span');
+  holder.className = `bar-work bar-work-${entry.kind === 'ended' ? 'ended' : 'running'}`;
+  // On the piece's own page the title slides shut; on a phone it never shows (Doop frame 1c).
+  if (inLine && (entry.here || PHONE_WIDTH.matches)) holder.setAttribute('data-own-page', '');
+  const link = document.createElement('a');
+  link.className = inLine ? 'bar-work-link' : 'bar-work-link menu-item';
+  link.href = entry.address;
+  const words = document.createElement('span');
+  words.className = 'bar-work-words';
+  words.textContent = entry.words;
+  const who = document.createElement('span');
+  who.className = 'bar-work-who';
+  const whoBox = document.createElement('span');
+  whoBox.className = 'bar-work-who-box';
+  const divider = document.createElement('span');
+  divider.className = 'bar-work-divider';
+  divider.setAttribute('aria-hidden', 'true');
+  divider.textContent = ' · ';
+  const name = document.createElement('span');
+  name.className = 'bar-work-name';
+  name.textContent = entry.who;
+  whoBox.append(divider, name);
+  who.append(whoBox);
+  link.append(workSign(entry.kind), words, who);
+  holder.append(link);
+  if (inLine && entry.here && entry.panel) {
+    link.setAttribute('aria-expanded', 'false');
+    link.setAttribute('aria-controls', 'scanner-work-panel');
+    link.addEventListener('click', (event) => {
+      event.preventDefault();
+      workPanel.togglePopover();
+    });
+  }
+  return holder;
+}
+
+function makeWorkPanel() {
+  const panel = document.createElement('div');
+  panel.id = 'scanner-work-panel';
+  panel.className = 'chip-menu standalone-work-panel';
+  panel.setAttribute('popover', 'auto');
+  panel.setAttribute('role', 'status');
+  const heading = document.createElement('p');
+  heading.className = 'standalone-work-heading';
+  const bar = document.createElement('div');
+  bar.className = 'standalone-work-bar';
+  bar.setAttribute('role', 'progressbar');
+  bar.setAttribute('aria-valuemin', '0');
+  bar.setAttribute('aria-valuemax', '100');
+  const fill = document.createElement('div');
+  fill.className = 'standalone-work-fill';
+  bar.append(fill);
+  const note = document.createElement('p');
+  note.className = 'standalone-work-note';
+  panel.append(heading, bar, note);
+  panel.addEventListener('toggle', (event) => {
+    const link = document.querySelector('[data-top-bar-status] [aria-controls="scanner-work-panel"]');
+    if (link) link.setAttribute('aria-expanded', String(event.newState === 'open'));
+  });
+  document.body.append(panel);
+  return panel;
+}
+
+function fillWorkPanel(panel) {
+  if (!panel) return;
+  const heading = workPanel.querySelector('.standalone-work-heading');
+  const bar = workPanel.querySelector('.standalone-work-bar');
+  const percent = Math.round(panel.fraction * 100);
+  heading.textContent = panel.heading;
+  bar.setAttribute('aria-valuenow', String(percent));
+  bar.setAttribute('aria-label', panel.heading);
+  // The bar's length is a value that changes while the page runs.
+  bar.style.setProperty('--standalone-work-done', String(panel.fraction));
+  workPanel.querySelector('.standalone-work-note').textContent = panel.note;
+}
+
+// entries: [{ id, kind: 'running' | 'ended', words, who, address, here, panel? }]
+// panel: { heading, fraction (0 to 1), note }, shown only on the piece's own page.
+function showWork(entries) {
+  const line = document.querySelector('[data-top-bar-status]');
+  if (!line) return;
+  if (!workPanel) workPanel = makeWorkPanel();
+  clearTimeout(leavingTimer);
+
+  // Nothing left: the whole line fades out together, as in Tutti.
+  if (entries.length === 0) {
+    if (workPanel.matches(':popover-open')) workPanel.hidePopover();
+    if (!line.querySelector('.bar-work')) return;
+    line.setAttribute('data-leaving', '');
+    const fadeTime = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--message-leave-time')) || 300;
+    leavingTimer = setTimeout(() => {
+      line.replaceChildren();
+      line.removeAttribute('data-leaving');
+    }, fadeTime);
+    return;
+  }
+  line.removeAttribute('data-leaving');
+
+  const first = entries[0];
+  const hadFocus = line.contains(document.activeElement);
+  const menuWasOpen = Boolean(line.querySelector('.bar-work-menu:popover-open'));
+  const parts = [workEntry(first, true)];
+  if (entries.length > 1) {
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'bar-work-more';
+    more.id = 'bar-work-more';
+    more.setAttribute('popovertarget', 'bar-work-menu');
+    more.setAttribute('aria-label', `${entries.length - 1} more: show all ${entries.length}`);
+    more.textContent = `+${entries.length - 1}`;
+    const menu = document.createElement('div');
+    menu.id = 'bar-work-menu';
+    menu.className = 'chip-menu bar-work-menu';
+    menu.setAttribute('popover', 'auto');
+    menu.setAttribute('aria-label', 'Pieces being cleaned');
+    const list = document.createElement('ul');
+    list.className = 'menu-list';
+    for (const entry of entries) {
+      const row = document.createElement('li');
+      row.append(workEntry(entry, false));
+      list.append(row);
+    }
+    menu.append(list);
+    menu.addEventListener('click', (event) => {
+      if (event.target.closest('a')) menu.hidePopover();
+    });
+    parts.push(more, menu);
+  }
+  line.replaceChildren(...parts);
+  if (menuWasOpen) line.querySelector('.bar-work-menu')?.showPopover();
+  if (hadFocus) line.querySelector('.bar-work-link')?.focus();
+
+  // The panel follows the entry for the piece on screen, and closes once it is done.
+  if (first.here && first.panel) {
+    fillWorkPanel(first.panel);
+  } else if (workPanel.matches(':popover-open')) {
+    workPanel.hidePopover();
+  }
+}
+
+export function makeStandaloneHost() {
+  return {
+    name: 'standalone',
+    showBack,
+    showWork,
+    library,
+    files,
+    pickPhotos,
+    openCamera,
+    exportPdf,
+    saveFile,
+    toast,
+    ask,
+  };
+}

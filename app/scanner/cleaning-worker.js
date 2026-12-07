@@ -1,0 +1,260 @@
+// cleaning-worker.js — cleans photos in the background, off the page's own
+// thread, so the screens stay smooth while the engine works.
+//
+// It runs as a Web Worker (cleaner.js starts it) and does only image work:
+// it never touches storage or the screen. Two kinds of message come in:
+//
+//   { type: 'clean', job, photo, otherWidths, onePass }
+//       onePass (for timing trials): show the model the page once, not also mirrored.
+//       photo: the photo's Blob; otherWidths: the sizes ({ Wr, pre, ct, cb })
+//       of the piece's pages already cleaned, so the preview is sized like them.
+//       → { type: 'progress', job, fraction }   now and then, 0 to 1
+//       → { type: 'cleaned', job, rotation, pages: [{ side, error } or
+//            { side, data, preview }] }
+//         plus timing: { total, model, engine, usedModel } in milliseconds.
+//         data: the cleaned page and its measurements (see pageData below),
+//         its pixels as an ArrayBuffer handed over without copying;
+//         preview: a PNG of the page as it will look in the PDF, small.
+//
+//   { type: 'warm', job }   load the flattening model now. Answer: { type: 'warmed', job, usedModel }.
+//   { type: 'pdf', job, pages, mode }
+//       pages: every cleaned page's data, in order; mode 'gray' or 'bw'.
+//       Answer: { type: 'pdf', job, pdf (a Blob) }, with 'progress' messages on the way.
+//   { type: 'preview', job, page, staffWidths }
+//       → { type: 'previewed', job, preview }   the page drawn again when the
+//         piece's other pages change the shared staff width.
+//
+// Every failure answers { type: 'failed', job, message }.
+//
+// The steps are the ones prototypes/score-flattener-phone.html uses (and
+// CLAUDE.md's Engine API): find which way up the music is on a small copy,
+// turn the full photo upright at about 4272 px tall, clean it, then draw
+// each page at the size it will have in the PDF.
+//
+// When the page-flattening model's file is in app/models/ (see its README
+// and docs/MODEL-FLATTENING.md), each page is first unrolled by the model
+// and the engine then does the fine work. The model runs here, on the
+// device, with the saved copy of ONNX Runtime Web in app/vendor/. Without
+// the file, or if the model can't start, the engine works alone as before.
+
+import { processImage, compose, detectLayout, downscale, buildPdf, deflate, toBits600, DPI } from '../../engine/src/score-engine.js';
+import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
+import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
+
+const PAGE_WIDTH = Math.round(PAGE_WIDTH_INCHES * DPI);
+const PAGE_HEIGHT = Math.round(PAGE_HEIGHT_INCHES * DPI);
+const PREVIEW_SHRINK = 4;            // 2700 × 3600 drawn as 675 × 900
+const LAYOUT_COPY_SIDE = 1600;       // the small copy used to find the page(s)
+const UPRIGHT_HEIGHT = 4272;         // the height the engine is tuned for
+const IOS_MOST_PIXELS = 16e6;        // iOS Safari draws nothing on a canvas over about 16.7 million pixels
+
+const MODEL_FILE = new URL('../models/flattener-dewarp.onnx', import.meta.url);
+const RUNTIME_FOLDER = new URL('../vendor/onnxruntime/', import.meta.url);
+
+// The function that runs the model, or null when there is no model file or
+// it can't start here. Worked out once, the first time a photo is cleaned.
+let modelReady = null;
+function loadModel() {
+  if (!modelReady) {
+    modelReady = (async () => {
+      const found = await fetch(MODEL_FILE);
+      if (!found.ok) return null;
+      const bytes = new Uint8Array(await found.arrayBuffer());
+      const ort = await import(new URL('ort.wasm.min.mjs', RUNTIME_FOLDER).href);
+      ort.env.wasm.wasmPaths = RUNTIME_FOLDER.href;
+      ort.env.wasm.numThreads = 1; // more threads need special server headers that GitHub Pages can't send
+      const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
+      const inputName = session.inputNames[0];
+      const outputName = session.outputNames[0];
+      return async (input) => {
+        const tensor = new ort.Tensor('float32', input, [1, 3, MODEL_INPUT.height, MODEL_INPUT.width]);
+        return (await session.run({ [inputName]: tensor }))[outputName].data;
+      };
+    })().catch(() => null);
+  }
+  return modelReady;
+}
+
+// True when a canvas came back empty (every pixel see-through): what iOS
+// Safari gives for a canvas past its limit instead of an error.
+function isBlank(rgba, width, height) {
+  for (let row = 1; row < 8; row += 1) {
+    const y = Math.floor((height * row) / 8);
+    for (let column = 1; column < 8; column += 1) {
+      const x = Math.floor((width * column) / 8);
+      if (rgba[(y * width + x) * 4 + 3] !== 0) return false;
+    }
+  }
+  return true;
+}
+
+// The photo's pixels, turned upright and scaled for the engine.
+async function readPhoto(photo) {
+  const probe = await createImageBitmap(photo);
+  const fullWidth = probe.width;
+  const fullHeight = probe.height;
+  probe.close();
+
+  // 1. A small copy, to work out which way up the music is and where the page(s) are.
+  const shrink = LAYOUT_COPY_SIDE / Math.max(fullWidth, fullHeight);
+  const smallWidth = Math.round(fullWidth * shrink);
+  const smallHeight = Math.round(fullHeight * shrink);
+  const smallBitmap = await createImageBitmap(photo, { resizeWidth: smallWidth, resizeHeight: smallHeight, resizeQuality: 'high' });
+  const smallCanvas = new OffscreenCanvas(smallWidth, smallHeight);
+  const smallContext = smallCanvas.getContext('2d', { willReadFrequently: true });
+  smallContext.drawImage(smallBitmap, 0, 0);
+  smallBitmap.close();
+  const layout = detectLayout(smallContext.getImageData(0, 0, smallWidth, smallHeight).data, smallWidth, smallHeight);
+
+  // 2. The full photo, turned upright, scaled so the page is about 4272 px tall.
+  const turnedSideways = layout.rot === 90 || layout.rot === 270;
+  const uprightHeight = turnedSideways ? fullWidth : fullHeight;
+  let scale = Math.min(1.6, Math.max(0.6, UPRIGHT_HEIGHT / uprightHeight));
+  // The engine is tuned for this size, so it is kept wherever the browser
+  // allows it. Where it doesn't (iOS Safari's canvas limit), the canvas
+  // comes back blank or throws: try again at a size it allows.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const drawWidth = Math.round(fullWidth * scale);
+    const drawHeight = Math.round(fullHeight * scale);
+    const width = turnedSideways ? drawHeight : drawWidth;
+    const height = turnedSideways ? drawWidth : drawHeight;
+    try {
+      const bitmap = await createImageBitmap(photo, { resizeWidth: drawWidth, resizeHeight: drawHeight, resizeQuality: 'high' });
+      const canvas = new OffscreenCanvas(width, height);
+      const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.translate(width / 2, height / 2);
+      context.rotate((layout.rot * Math.PI) / 180);
+      context.drawImage(bitmap, -drawWidth / 2, -drawHeight / 2);
+      bitmap.close();
+      const rgba = context.getImageData(0, 0, width, height).data;
+      if (isBlank(rgba, width, height)) throw new Error('blank canvas');
+      return { rgba, width, height, layout };
+    } catch {
+      const pixels = fullWidth * fullHeight * scale * scale;
+      scale *= pixels > IOS_MOST_PIXELS ? Math.sqrt(IOS_MOST_PIXELS / pixels) * 0.98 : 0.85;
+    }
+  }
+  throw new Error('This photo is too large for this browser.');
+}
+
+// What is kept of a cleaned page: its pixels and the measurements compose() needs.
+function pageData(page) {
+  return {
+    pixels: page.buf.buffer,
+    W: page.W, H: page.H, X0: page.X0, Wr: page.Wr,
+    top: page.top, bot: page.bot, ct: page.ct, cb: page.cb,
+    how: page.how, staves: page.staves, pre: page.pre,
+  };
+}
+
+// The page as it will look in the PDF, small, as a PNG.
+async function previewOf(data, staffWidth) {
+  const page = { ...data, buf: new Uint8Array(data.pixels) };
+  const full = compose(page, PAGE_WIDTH, PAGE_HEIGHT, staffWidth);
+  const small = downscale(full, PAGE_WIDTH, PAGE_HEIGHT, PREVIEW_SHRINK);
+  const canvas = new OffscreenCanvas(small.w, small.h);
+  canvas.getContext('2d').putImageData(new ImageData(small.data, small.w, small.h), 0, 0);
+  return canvas.convertToBlob({ type: 'image/png' });
+}
+
+async function clean(message) {
+  const { job } = message;
+  const progress = (fraction) => postMessage({ type: 'progress', job, fraction });
+  progress(0.05);
+  const { rgba, width, height, layout } = await readPhoto(message.photo);
+  progress(0.2);
+
+  const options = { profile: 'phone', eraseColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
+  const started = performance.now();
+  let modelTime = 0;
+  let pages;
+  const infer = await loadModel();
+  if (infer) {
+    // Each page: cut out of the photo, unrolled by the model, finished by the engine.
+    pages = [];
+    const parts = layout.parts;
+    for (let index = 0; index < parts.length; index += 1) {
+      const share = (step) => progress(0.2 + (0.7 * (index + step)) / parts.length);
+      // A photo of one page goes to the model whole: the model finds the sheet itself, and a crop made
+      // first can cut the page where a hand or a lamp's glare sits beside it. Only a two-page photo is split.
+      const crop = parts.length === 1 ? cropPage(rgba, width, height, [0, 1], 0) : cropPage(rgba, width, height, parts[index]);
+      const modelStarted = performance.now();
+      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: UPRIGHT_HEIGHT, mirrorToo: !message.onePass });
+      modelTime += performance.now() - modelStarted;
+      share(0.4);
+      const [page] = processImage(flat.data, flat.w, flat.h, { ...options, parts: [[0, 1]], preflattened: true });
+      pages.push({ ...page, side: parts.length === 1 ? 'single' : index === 0 ? 'left' : 'right' });
+      share(1);
+    }
+  } else {
+    // The engine reports each stage; each report moves the bar a little toward 90%.
+    let reports = 0;
+    pages = processImage(rgba, width, height, { ...options, layout: 'auto', parts: layout.parts }, () => {
+      reports += 1;
+      progress(Math.min(0.9, 0.2 + reports * 0.06));
+    });
+  }
+  const totalTime = performance.now() - started;
+  const timing = { total: totalTime, model: modelTime, engine: totalTime - modelTime, usedModel: Boolean(infer) };
+
+  const cleanedWidths = pages.filter((page) => !page.error);
+  const staffWidth = sharedStaffWidth([...message.otherWidths, ...cleanedWidths]);
+  const answer = [];
+  const handOver = [];
+  for (const page of pages) {
+    if (page.error) {
+      answer.push({ side: page.side, error: page.error });
+      continue;
+    }
+    const data = pageData(page);
+    const preview = await previewOf(data, staffWidth);
+    answer.push({ side: page.side, data, preview, staffWidth });
+    handOver.push(data.pixels);
+  }
+  postMessage({ type: 'cleaned', job, rotation: layout.rot, pages: answer, timing }, handOver);
+}
+
+async function redraw(message) {
+  const preview = await previewOf(message.page, sharedStaffWidth(message.staffWidths));
+  postMessage({ type: 'previewed', job: message.job, preview });
+}
+
+// The piece's PDF: every page drawn at its full size, the staves the same width on each.
+//   mode 'gray': 300 dpi with soft shading kept. mode 'bw': 600 dpi, pure black and white.
+async function makePdf(message) {
+  const { job, pages, mode } = message;
+  const staffWidth = sharedStaffWidth(pages);
+  const images = [];
+  for (let index = 0; index < pages.length; index += 1) {
+    const page = { ...pages[index], buf: new Uint8Array(pages[index].pixels) };
+    const full = compose(page, PAGE_WIDTH, PAGE_HEIGHT, staffWidth);
+    if (mode === 'bw') {
+      const bits = toBits600(full, PAGE_WIDTH, PAGE_HEIGHT);
+      images.push({ data: await deflate(bits.data), w: bits.w, h: bits.h, bpc: 1 });
+    } else {
+      images.push({ data: await deflate(full), w: PAGE_WIDTH, h: PAGE_HEIGHT, bpc: 8 });
+    }
+    postMessage({ type: 'progress', job, fraction: (index + 1) / pages.length });
+  }
+  const bytes = await buildPdf(images, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES);
+  postMessage({ type: 'pdf', job, pdf: new Blob([bytes], { type: 'application/pdf' }) });
+}
+
+// Loads the model ahead of the first photo (the app asks as soon as it opens).
+async function warm(message) {
+  const ready = Boolean(await loadModel());
+  postMessage({ type: 'warmed', job: message.job, usedModel: ready });
+}
+
+const WORK = { clean, preview: redraw, pdf: makePdf, warm };
+
+// One message at a time, in the order they came.
+let queue = Promise.resolve();
+
+self.onmessage = (event) => {
+  const message = event.data;
+  queue = queue
+    .then(() => WORK[message.type](message))
+    .catch((error) => postMessage({ type: 'failed', job: message.job, message: String((error && error.message) || error) }));
+};
+

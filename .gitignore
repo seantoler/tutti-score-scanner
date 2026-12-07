@@ -5,4 +5,5 @@ test-photos/*
 !test-photos/README.md
 .DS_Store
 Thumbs.db
-models/
+# The flattening model is kept in git since Dec 7, 2026, so the hosted app can serve it itself.
+engine/models/

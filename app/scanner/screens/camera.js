@@ -1,0 +1,390 @@
+// screens/camera.js — the camera that stays open (#/piece/<id>/camera), Doop frame 7.
+//
+// Photos are taken one after another without leaving the screen: the round
+// button takes a photo, the photo joins the piece as its next page, and it
+// is cleaned in the background (cleaner.js) while the next page is turned.
+// At the lower left: the last page taken, as its clean page once that is
+// ready, with how many pages the piece has and how many are still being
+// cleaned. Done goes back to the piece's page.
+//
+// The camera itself comes from the host (host.openCamera, host-contract.js):
+// the module never talks to the device's camera directly. Where the host has
+// no camera to give (an old browser, permission refused, a page not served
+// over https), the screen says so and offers the phone's own camera instead,
+// one photo at a time, as before.
+//
+// While the camera is open the screen looks at what it sees several times a
+// second (engine/src/page-finder.js, a quick look at a small copy of the
+// picture; the photo kept is never touched by it):
+//   - an outline is drawn round the page it finds;
+//   - a short message says what to fix: "Looking for the page…", "Move
+//     closer", "Move back: the whole page must fit", "More light is needed",
+//     "Hold still", "Focusing…";
+//   - with Auto on, once the page is in view, still and in focus, the outline
+//     fills from the bottom up and the photo is taken by itself. The next one
+//     waits until the picture has changed (the page was turned).
+// The round button always takes a photo, whatever the messages say.
+// Tapping the picture focuses the camera there, where the camera can
+// (host.openCamera's focusAt); a ring shows the spot.
+//
+// Still to come: the last page opens the viewer (step 6.1; for now it goes
+// to the piece's page). Choose from gallery stays on the piece's page (Sean,
+// Dec 7, 2026).
+
+import { element, button, countOf } from '../dom.js';
+import { goTo } from '../router.js';
+import { isWaiting } from '../cleaner.js';
+import { findPage, pageMoved, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
+
+// Auto capture's choice, kept while the app is open (Settings, step 8, will keep it for good).
+let autoCapture = true;
+
+// Tuned for a phone held in the hand (Sean, Dec 7, 2026: the first numbers only worked on a stand).
+const LOOK_EVERY = 140;        // milliseconds between looks at the camera's picture
+const STILL = 0.035;           // the page may move this share of the picture between looks and still count as still
+const HOLD_FOR = 700;          // milliseconds the page must stay still before a photo takes itself
+const SHARP_ENOUGH = 0.4;      // of the sharpest this scene has looked lately: under it, the camera is still focusing
+const SHARP_FADES = 0.95;      // "the sharpest lately" fades this much each look, so one sharp moment can't block for long
+const PAGE_TURNED = 10;        // how much the picture must change between two looks (0–255) to count as a page being turned
+const OUTLINE_FOLLOWS = 0.5;   // how far the drawn outline moves toward the newly found one each look: calm, not jumpy
+
+const PROBLEM_WORDS = {
+  none: 'Looking for the page…',
+  far: 'Move closer',
+  cut: 'Move back: the whole page must fit',
+  dark: 'More light is needed',
+};
+
+const SVG = 'http://www.w3.org/2000/svg';
+function drawn(tag, className) {
+  const made = document.createElementNS(SVG, tag);
+  if (className) made.setAttribute('class', className);
+  return made;
+}
+
+function newId() {
+  return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export function cameraScreen({ host, address, signal, cleaner }) {
+  const pieceId = address.id;
+  const pieceAddress = `#/piece/${encodeURIComponent(pieceId)}`;
+  const root = element('div', 'scanner-camera');
+  let piece = null;
+  let camera = null;
+  let closed = false;
+  let lastPicture = null;        // { key, address } of the picture shown at the lower left
+
+  // --- The view ---------------------------------------------------------------------
+  // The frame is exactly as large as the camera's picture is shown, so the outline,
+  // the message and the focus ring drawn over it line up with the picture.
+  const view = element('div', 'scanner-camera-view');
+  const notice = element('p', 'scanner-camera-notice', 'Opening the camera…');
+  view.append(notice);
+  const frame = element('div', 'scanner-camera-frame');
+  const overlay = drawn('svg', 'scanner-camera-overlay');
+  overlay.setAttribute('viewBox', '0 0 1 1');
+  overlay.setAttribute('preserveAspectRatio', 'none');
+  overlay.setAttribute('aria-hidden', 'true');
+  const clip = drawn('clipPath');
+  clip.id = `scanner-camera-fill-${newId()}`;
+  clip.setAttribute('clipPathUnits', 'userSpaceOnUse');
+  const clipBox = drawn('rect');
+  clipBox.setAttribute('x', '0');
+  clipBox.setAttribute('width', '1');
+  clip.append(clipBox);
+  const outline = drawn('polygon', 'scanner-camera-outline');
+  const fill = drawn('polygon', 'scanner-camera-fill');
+  fill.setAttribute('clip-path', `url(#${clip.id})`);
+  overlay.append(clip, fill, outline);
+  overlay.hidden = true;
+  const message = element('p', 'scanner-camera-message', '');
+  message.setAttribute('role', 'status');
+  message.hidden = true;
+  const ring = element('span', 'scanner-focus-ring');
+  ring.hidden = true;
+  const auto = button('outlined', '');
+  auto.classList.add('scanner-camera-auto');
+  auto.hidden = true;
+  function showAuto() {
+    auto.textContent = autoCapture ? 'Auto: on' : 'Auto: off';
+    auto.setAttribute('aria-pressed', autoCapture ? 'true' : 'false');
+  }
+  showAuto();
+  const tip = element('p', 'muted scanner-camera-tip', 'Fit the whole page in the picture. Fingers on the edges are fine.');
+  // --- The bar: the last page, the round button, Done ---------------------------------
+  const bar = element('div', 'scanner-camera-bar');
+  const last = element('a', 'scanner-camera-last');
+  last.href = pieceAddress;
+  last.setAttribute('aria-label', 'The pages taken so far');
+  const lastPage = element('span', 'scanner-camera-last-page');
+  const lastWords = element('span', 'scanner-camera-last-words');
+  const pagesLine = element('span', 'scanner-camera-count', '');
+  const cleaningLine = element('span', 'muted', '');
+  lastWords.append(pagesLine, cleaningLine);
+  last.append(lastPage, lastWords);
+
+  const shutter = element('button', 'scanner-shutter');
+  shutter.type = 'button';
+  shutter.setAttribute('aria-label', 'Take a photo');
+  shutter.append(element('span', 'scanner-shutter-middle'));
+  shutter.setAttribute('aria-disabled', 'true');
+
+  const done = button('filled', 'Done');
+  done.classList.add('scanner-camera-done');
+  bar.append(last, shutter, done);
+  root.append(view, tip, bar);
+
+  // --- The last page taken ----------------------------------------------------------
+  async function drawLast() {
+    const pages = (piece && piece.pages) || [];
+    const cleaning = pages.filter(isWaiting).length;
+    pagesLine.textContent = pages.length ? countOf(pages.length, 'page', 'pages') : 'No pages yet';
+    cleaningLine.textContent = cleaning ? `${cleaning} cleaning` : '';
+    const newest = pages[pages.length - 1];
+    // Its clean page once there is one; its photo until then.
+    const key = newest ? newest.previewKey || newest.photoKey : null;
+    if (lastPicture && lastPicture.key === key) return;
+    const blob = key ? await host.files.get(key).catch(() => null) : null;
+    if (closed) return;
+    if (lastPicture) URL.revokeObjectURL(lastPicture.address);
+    lastPicture = null;
+    if (!blob) {
+      lastPage.replaceChildren();
+      return;
+    }
+    lastPicture = { key, address: URL.createObjectURL(blob) };
+    const picture = element('img', newest.previewKey ? '' : 'scanner-camera-last-photo');
+    picture.src = lastPicture.address;
+    picture.alt = `Page ${pages.length}`;
+    lastPage.replaceChildren(picture);
+  }
+
+  async function reload() {
+    piece = await host.library.get(pieceId);
+    if (closed) return;
+    if (!piece) {
+      goTo('/library', null, { replace: true });
+      return;
+    }
+    document.title = `${piece.title} · Tutti Score Scanner`;
+    if (host.showBack) host.showBack({ label: piece.title, address: pieceAddress });
+    await drawLast();
+  }
+
+  // --- Taking a photo -----------------------------------------------------------------
+  let taking = false;
+  async function keepPhoto(photo) {
+    const page = { id: newId(), photoKey: `photo-${newId()}` };
+    await host.files.put(page.photoKey, photo);
+    // The piece as it is now: cleaning may have changed it since the last photo.
+    const current = await host.library.get(pieceId);
+    if (!current) return;
+    await host.library.save({ ...current, pages: [...(current.pages || []), page] });
+    cleaner.add(pieceId);
+    await reload();
+  }
+
+  async function takePhoto() {
+    if (taking || shutter.getAttribute('aria-disabled') === 'true') return;
+    taking = true;
+    shutter.setAttribute('aria-disabled', 'true');
+    view.classList.add('scanner-camera-flash');
+    try {
+      const photo = camera ? await camera.takePhoto() : (await host.pickPhotos({ camera: true }))[0];
+      if (photo && !closed) {
+        takenLock = true;
+        await keepPhoto(photo);
+      }
+    } catch (error) {
+      console.error('The photo couldn’t be taken:', error);
+      host.toast({ kind: 'error', text: 'The photo couldn’t be kept. There may not be enough room on this device.' });
+    } finally {
+      taking = false;
+      stillSince = 0;
+      view.classList.remove('scanner-camera-flash');
+      if (!closed) shutter.removeAttribute('aria-disabled');
+    }
+  }
+
+  // --- Looking for the page: the outline, the message, Auto ---------------------------
+  let takenLock = false;         // true from a photo until its page is turned: no second photo of the same page
+  let lastLook = null;           // the last look's answer
+  let lastSmall = null;          // the last look's small picture
+  let shownEdge = null;          // the outline as drawn, eased from look to look
+  let stillSince = 0;
+  let sharpest = 0;              // the sharpest this scene has looked
+  let looking = null;
+
+  function say(words, kind) {
+    message.textContent = words;
+    message.hidden = !words;
+    frame.dataset.state = kind;
+  }
+
+  function drawOutline(edge, filled) {
+    if (!edge) {
+      shownEdge = null;
+      overlay.hidden = true;
+      return;
+    }
+    // Eased toward the new edge, so the outline follows the page without jumping about.
+    shownEdge = shownEdge && shownEdge.length === edge.length
+      ? edge.map(([x, y], k) => [shownEdge[k][0] + OUTLINE_FOLLOWS * (x - shownEdge[k][0]), shownEdge[k][1] + OUTLINE_FOLLOWS * (y - shownEdge[k][1])])
+      : edge;
+    const points = shownEdge.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(' ');
+    outline.setAttribute('points', points);
+    fill.setAttribute('points', points);
+    // The fill rises from the page's lowest point to its highest as the wait runs out.
+    const top = Math.min(...shownEdge.map((point) => point[1])), bottom = Math.max(...shownEdge.map((point) => point[1]));
+    const height = (bottom - top) * Math.max(0, Math.min(1, filled));
+    clipBox.setAttribute('y', (bottom - height).toFixed(4));
+    clipBox.setAttribute('height', height.toFixed(4));
+    overlay.hidden = false;
+  }
+
+  function look() {
+    if (closed || taking || !camera || !camera.frame || document.hidden) return;
+    const small = camera.frame({ longSide: 200 });
+    if (!small) return;
+    const page = findPage(small.rgba, small.width, small.height);
+    const moved = pageMoved(lastLook, page);
+    const changed = pictureChange(lastSmall, small.rgba);
+    lastLook = page;
+    lastSmall = small.rgba.slice();
+    // A page being turned: the page goes out of view, or the picture changes a lot between two looks.
+    if (takenLock && (!page.found || changed > PAGE_TURNED)) takenLock = false;
+    if (!page.found) {
+      stillSince = 0;
+      sharpest = 0;
+      drawOutline(null, 0);
+      say(PROBLEM_WORDS.none, 'looking');
+      return;
+    }
+    if (page.problem) {
+      stillSince = 0;
+      drawOutline(page.edge, 0);
+      say(PROBLEM_WORDS[page.problem], 'problem');
+      return;
+    }
+    // The page just photographed is still there: wait for it to be turned.
+    if (takenLock) {
+      const count = (piece && piece.pages ? piece.pages.length : 0);
+      stillSince = 0;
+      drawOutline(page.edge, 0);
+      say(count ? `Page ${count} taken. Turn the page.` : 'Taken. Turn the page.', 'taken');
+      return;
+    }
+    if (moved > STILL) {
+      stillSince = 0;
+      drawOutline(page.edge, 0);
+      say('Hold still', 'problem');
+      return;
+    }
+    // In focus? The middle of the picture at full size, against the sharpest it has looked lately.
+    const middle = camera.frame({ centerSize: 256 });
+    const sharp = middle ? sharpnessOf(middle.rgba, middle.width, middle.height) : 0;
+    sharpest = Math.max(sharp, sharpest * SHARP_FADES);
+    if (sharpest > 0 && sharp < SHARP_ENOUGH * sharpest) {
+      stillSince = 0;
+      drawOutline(page.edge, 0);
+      say('Focusing…', 'problem');
+      return;
+    }
+    const now = Date.now();
+    if (!stillSince) stillSince = now;
+    if (!autoCapture) {
+      drawOutline(page.edge, 0);
+      say('Ready', 'ready');
+      return;
+    }
+    const waited = (now - stillSince) / HOLD_FOR;
+    drawOutline(page.edge, waited);
+    say('Hold still…', 'ready');
+    if (waited >= 1) takePhoto();
+  }
+
+  auto.addEventListener('click', () => {
+    autoCapture = !autoCapture;
+    stillSince = 0;
+    showAuto();
+  }, { signal });
+
+  // Tapping the picture focuses there; the ring shows where for a moment.
+  frame.addEventListener('pointerdown', (event) => {
+    if (!camera || !camera.focusAt || !camera.canFocusAt || event.target === auto) return;
+    const box = frame.getBoundingClientRect();
+    const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
+    if (x < 0 || x > 1 || y < 0 || y > 1) return;
+    // Where the ring goes changes with every tap, so it is set here; its look is in the CSS.
+    ring.style.left = `${(x * 100).toFixed(2)}%`;
+    ring.style.top = `${(y * 100).toFixed(2)}%`;
+    ring.hidden = false;
+    ring.classList.remove('scanner-focus-ring-shown');
+    void ring.offsetWidth;       // lets the ring's animation start again
+    ring.classList.add('scanner-focus-ring-shown');
+    stillSince = 0;
+    sharpest = 0;
+    camera.focusAt(x, y).catch(() => false);
+  }, { signal });
+  ring.addEventListener('animationend', () => { ring.hidden = true; }, { signal });
+
+  shutter.addEventListener('click', takePhoto, { signal });
+  done.addEventListener('click', () => goTo(`/piece/${encodeURIComponent(pieceId)}`), { signal });
+
+  // --- Opening the camera -------------------------------------------------------------
+  async function open() {
+    const opened = host.openCamera ? await host.openCamera().catch(() => null) : null;
+    if (closed) {
+      if (opened && opened.close) opened.close();
+      return;
+    }
+    if (opened && opened.view) {
+      camera = opened;
+      camera.view.classList.add('scanner-camera-picture');
+      frame.append(camera.view, overlay, message, ring, auto);
+      view.replaceChildren(frame);
+      // The frame takes the picture's own shape once the camera says what it is.
+      const shape = () => {
+        if (camera.view.videoWidth) frame.style.aspectRatio = `${camera.view.videoWidth} / ${camera.view.videoHeight}`;
+      };
+      camera.view.addEventListener('loadedmetadata', shape, { signal });
+      camera.view.addEventListener('resize', shape, { signal });
+      shape();
+      if (camera.frame) {
+        auto.hidden = false;
+        looking = setInterval(look, LOOK_EVERY);
+      }
+    } else {
+      // No camera to show here: the round button opens the phone's own camera instead.
+      const why = opened && opened.problem === 'refused'
+        ? 'The camera isn’t allowed for this app. Allow it in the browser’s site settings to take photos one after another here.'
+        : 'This browser can’t show the camera inside the app here.';
+      notice.textContent = `${why} The round button opens the phone’s own camera, one photo at a time.`;
+    }
+    shutter.removeAttribute('aria-disabled');
+  }
+
+  // --- Following the cleaning -----------------------------------------------------------
+  const stopListening = cleaner.subscribe((status, change) => {
+    if (closed || change.pieceId !== pieceId || change.progress) return;
+    reload();
+  });
+
+  reload();
+  open();
+
+  return {
+    root,
+    title: 'Take photos',
+    back: { label: 'Back', address: pieceAddress },
+    pieceId,
+    destroy() {
+      closed = true;
+      if (looking) clearInterval(looking);
+      stopListening();
+      if (camera) camera.close();
+      if (lastPicture) URL.revokeObjectURL(lastPicture.address);
+    },
+  };
+}

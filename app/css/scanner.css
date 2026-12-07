@@ -1,0 +1,1162 @@
+/* scanner.css — the scanner's own styles, on top of Tutti's design system.
+
+   Loaded in both places the scanner runs:
+   - the stand-alone app, after tutti-design.css (Tutti Studio's rules, copied);
+   - Tutti Studio, after its own site.css.
+   So these rules follow Tutti Studio's styling rules (its CLAUDE.md, "Styling"):
+   - only Tutti's CSS variables for colors, spacing, fonts and radius; a
+     size or color the scanner needs that Tutti doesn't have becomes a
+     variable first, in the block just below;
+   - every rule is inside .score-scanner (the element the module draws in)
+     or names the stand-alone app's own frame (.standalone-...), so nothing
+     here can change a Tutti Studio page outside the scanner;
+   - templates and scripts add class names only: no style="" attributes,
+     and JavaScript never sets a color or a fixed size. */
+
+/* --- The scanner's own values -------------------------------------------------- */
+
+.score-scanner {
+  --scanner-column: var(--settings-column);   /* the scanner's one column, as wide as Settings' (48rem) */
+  --scanner-thumbnail: 3.375rem;              /* a page's picture in a library row: 54px wide */
+  --scanner-page-paper: #ffffff;              /* a cleaned page is white paper in both themes: it is the PDF */
+  --scanner-page-shadow: 0 1px 2px rgb(0 0 0 / 0.18), 0 3px 10px rgb(0 0 0 / 0.08);  /* a page lifted off the card */
+  --scanner-row-line: 1.35;                   /* the line height of a library row's smaller lines */
+  --scanner-fade: 2.5rem;                     /* how tall the fade is above a bar pinned to the bottom */
+  --scanner-about-width: 24rem;               /* an ⓘ panel at most, as Tutti's About these notes */
+  --scanner-suggestions-width: 16rem;         /* a suggestion list at least, under a narrow box */
+  --scanner-detail-row-space: 0.1875rem;      /* above and below a details row: 3px */
+  --scanner-detail-label: 6rem;               /* a details row's name column on the piece's page: 96px */
+  --scanner-page-remove-circle: 1.625rem;      /* the × on a page: the circle drawn (26px) inside its 44px tap area */
+  --scanner-page-remove-reach: 0.5rem;         /* how far that tap area hangs over the page's corner */
+  --scanner-bar-button: 2.5rem;                /* the buttons in a bar pinned at the window's foot: 40px (Sean, Nov 30, 2026), Tutti's .button size */
+  --scanner-export-menu-width: 17.5rem;        /* Export's menu */
+  --scanner-export-gap: 0.75rem;               /* between an entry's icon and its words */
+  --scanner-export-lead: 1.125rem;             /* an entry's icon, and the check mark's place */
+  --scanner-export-icon-drop: 0.1875rem;       /* lines the icon up with the first line of words */
+  --scanner-page-tile: 6.5rem;                /* a page in the piece's grid at least: three across on a phone */
+  --scanner-page-gap: 0.75rem;                /* between pages in the grid: 12px */
+  --scanner-cleaning-shade: rgb(0 0 0 / 0.45); /* over the photo being cleaned, under its spinner */
+  --scanner-spinner: 1.75rem;                 /* the spinner: 28px */
+  --scanner-spinner-line: 0.1875rem;          /* its ring: 3px */
+  --scanner-camera-ground: #5b4a3a;            /* behind the camera's picture where it doesn't fill the view (Doop --color-photo-ground) */
+  --scanner-shutter: 4.75rem;                 /* the round button that takes a photo: 76px (Doop frame 7) */
+  --scanner-shutter-ring: 0.1875rem;          /* its ring: 3px */
+  --scanner-shutter-gap: 0.3125rem;           /* between the ring and the filled middle: 5px */
+  --scanner-camera-last: 3rem;                /* the last page taken, at the bar's left: 48px wide */
+  --scanner-camera-flash: 0.35;               /* how far the view dims for a moment as a photo is taken */
+  --scanner-outline: #3fc5a6;                 /* the outline round the page the camera found: a clear green on any photo */
+  --scanner-outline-problem: #e2b04a;         /* the outline while something needs fixing: brass, lightened to show on a photo */
+  --scanner-outline-fill: rgb(63 197 166 / 0.35);  /* the wash that rises up the page before a photo takes itself */
+  --scanner-outline-line: 3px;                /* the outline's thickness */
+  --scanner-message-ground: rgb(0 0 0 / 0.72); /* behind a message on the camera's picture */
+  --scanner-message-text: #ffffff;            /* its words: on a photo in both themes */
+  --scanner-focus-ring: 4rem;                 /* the ring where the camera was told to focus: 64px */
+}
+
+/* --- The scanner's area -------------------------------------------------- */
+
+.score-scanner {
+  max-width: var(--scanner-column);
+}
+
+.score-scanner h1 {
+  margin: 0;
+}
+
+/* A page title with its main action at the right (Library and + New piece). */
+.scanner-heading-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-small);
+  margin-bottom: var(--space);
+}
+
+/* Round ends: only for what starts something (New piece, Take photos), the
+   same size as Tutti Studio's New lesson. A filled .button otherwise. */
+.score-scanner .scanner-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: var(--new-lesson-height);
+  padding: 0 var(--new-lesson-padding);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.score-scanner .scanner-pill .icon svg {
+  width: var(--new-lesson-icon);
+  height: var(--new-lesson-icon);
+}
+
+/* --- The Library: search ------------------------------------------------------ */
+
+/* The box looks like Tutti's text boxes (.stacked-form input) with the
+   magnifier inside it; 16px words, so a phone never zooms into it. */
+.scanner-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-small);
+  min-height: var(--tap-target);
+  padding: 0 var(--space-small) 0 0.75rem;
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
+.scanner-search[hidden] {
+  display: none;
+}
+
+.scanner-search:focus-within {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.scanner-search input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-small) 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 1rem;
+  outline: none;
+}
+
+.scanner-search input::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
+/* --- The Library: Tutti Studio's filter row ------------------------------------------- */
+
+.scanner-filters {
+  margin: 0.75rem 0;
+}
+
+.scanner-filters[hidden],
+.score-scanner .filter-chips[hidden] {
+  display: none;
+}
+
+/* Sort, Work, Book and Instrument fit one row on a phone; where they
+   don't (larger text), the row scrolls sideways rather than wrapping. */
+@media (max-width: 30rem) {
+  .score-scanner .list-filter-buttons {
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
+
+/* Each menu opens under its own button (anchor positioning), kept inside
+   the window, as Tutti Studio's filter menus do. */
+.scanner-sort-button { anchor-name: --scanner-sort-button; }
+.scanner-work-button { anchor-name: --scanner-work-button; }
+.scanner-book-button { anchor-name: --scanner-book-button; }
+.scanner-instrument-button { anchor-name: --scanner-instrument-button; }
+
+@supports (anchor-name: --a) {
+  .score-scanner .chip-menu {
+    inset: auto;
+    margin: var(--space-tiny) 0;
+    position-try-fallbacks: flip-block, flip-inline;
+  }
+
+  .score-scanner .chip-menu.filter-menu {
+    top: anchor(bottom);
+    left: anchor(left);
+    position-try-fallbacks: --menu-at-window-right, flip-block;
+  }
+
+  .scanner-sort-menu { position-anchor: --scanner-sort-button; }
+  .scanner-work-menu { position-anchor: --scanner-work-button; }
+  .scanner-book-menu { position-anchor: --scanner-book-button; }
+  .scanner-instrument-menu { position-anchor: --scanner-instrument-button; }
+}
+
+/* A long book's name wraps inside its menu instead of running past its
+   edge (Tutti's filter menus keep names on one line: student names are short). */
+.score-scanner .filter-menu .menu-tick {
+  white-space: normal;
+}
+
+/* A count after a choice in a menu ("The Little Mermaid · 3"). */
+.score-scanner .choice-note {
+  color: var(--color-text-muted);
+}
+
+/* --- The Library: the list ----------------------------------------------------- */
+
+.scanner-count {
+  margin: 0 0 var(--space-small);
+  font-size: var(--text-small);
+}
+
+.scanner-count[hidden],
+.scanner-piece-list[hidden],
+.scanner-empty[hidden] {
+  display: none;
+}
+
+.scanner-piece-list {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+/* One piece: its first page, then one line each for the title; work and
+   composer; book; key, voice type, instruments and pages. Every line is
+   cut with "…" when long; a line with nothing in it is left out. */
+.scanner-piece-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  padding: 0.75rem var(--space);
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.scanner-piece-row:last-child {
+  border-bottom: 0;
+}
+
+@media (hover: hover) {
+  .scanner-piece-row:hover {
+    background: var(--color-hover);
+  }
+}
+
+.scanner-piece-row:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+.scanner-thumbnail {
+  flex: none;
+  width: var(--scanner-thumbnail);
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--scanner-page-paper);
+  box-shadow: var(--scanner-page-shadow);
+}
+
+.scanner-thumbnail img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.scanner-piece-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.scanner-piece-title,
+.scanner-piece-line,
+.scanner-piece-facts {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.scanner-piece-title {
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.scanner-piece-line {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+  line-height: var(--scanner-row-line);
+}
+
+.scanner-piece-facts {
+  color: var(--color-text-muted);
+  font-size: var(--text-tiny);
+  line-height: var(--scanner-row-line);
+}
+
+/* No pieces yet, or none matching. */
+.scanner-empty {
+  padding: var(--space-large) 0;
+}
+
+.scanner-empty p {
+  margin: 0 0 var(--space-tiny);
+}
+
+.scanner-empty-title {
+  font-weight: 600;
+}
+
+/* --- Forms: New piece and Edit details ------------------------------------------- */
+
+.score-scanner h1.scanner-page-heading {
+  margin-bottom: 0.75rem;
+}
+
+/* The one required box: a red asterisk after its name. */
+.scanner-required {
+  margin-left: 0.125rem;
+  color: var(--color-error);
+}
+
+.scanner-field {
+  position: relative;
+}
+
+.scanner-field-pair {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.scanner-field-pair > .scanner-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.scanner-field-problem {
+  margin: var(--space-tiny) 0 0;
+  padding: 0;
+}
+
+.scanner-field-problem[hidden] {
+  display: none;
+}
+
+/* What the library has that matches: under the box, over what follows it. */
+.scanner-suggestions {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  min-width: min(var(--scanner-suggestions-width), calc(100vw - 2 * var(--space)));
+  max-height: 50vh;
+  margin-top: var(--space-tiny);
+  padding: var(--space-tiny);
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
+}
+
+/* Under a box in the right half (Key), the list lines up with its right edge. */
+.scanner-field-pair > .scanner-field:last-child .scanner-suggestions {
+  left: auto;
+}
+
+.scanner-suggestions[hidden] {
+  display: none;
+}
+
+.scanner-suggestion {
+  cursor: pointer;
+}
+
+.scanner-suggestion[aria-selected="true"] {
+  background: var(--color-hover);
+}
+
+.scanner-suggestion-words {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.scanner-suggestion-count {
+  color: var(--color-text-muted);
+  font-size: var(--text-tiny);
+}
+
+/* "+ Add "…" as a new book": the felt green, under a faint line. */
+.scanner-suggestion-add {
+  margin-top: var(--space-tiny);
+  border-top: 1px solid var(--color-divider);
+  border-radius: 0;
+  color: var(--color-accent);
+  font-weight: var(--weight-control);
+}
+
+.scanner-suggestion-add .icon svg {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* Instruments: the chips and a box to type another, inside one box. */
+.scanner-chip-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: var(--tap-target);
+  padding: 0.375rem var(--space-small);
+  border: 1px solid var(--color-control-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  cursor: text;
+}
+
+.scanner-chip-box:focus-within {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.scanner-chip-list {
+  display: contents;
+}
+
+.scanner-chip-input {
+  position: relative;
+  flex: 1;
+  min-width: 8rem;
+}
+
+.score-scanner .scanner-chip-input input {
+  width: 100%;
+  padding: var(--space-tiny) 0;
+  border: 0;
+  background: none;
+  outline: none;
+}
+
+.score-scanner .scanner-chip-remove {
+  min-height: 0;
+  padding: 0 var(--space-tiny);
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* --- A bar pinned to the bottom of the window ------------------------------------
+   New piece's photo buttons (and later the piece's Export ▾). What scrolls
+   under it fades out, as Tutti Studio's tab rows fade at their ends. Only
+   the buttons take taps: the fade lets them through to the page. */
+.scanner-bottom-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-small);
+  margin-top: var(--space-small);
+  padding: var(--scanner-fade) 0 var(--space);
+  background: linear-gradient(to bottom, transparent, var(--color-background) var(--scanner-fade));
+  pointer-events: none;
+}
+
+.scanner-bottom-bar > * {
+  pointer-events: auto;
+}
+
+.score-scanner .scanner-pill[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* On a phone the message card sits at the window's foot: while a bar is
+   pinned there it rises above the bar, as Tutti's rises above the recorder. */
+@media (max-width: 39.99rem) {
+  :root:has(.score-scanner .scanner-bottom-bar) .toast-stack:not([data-place="line"]) {
+    bottom: calc(var(--tap-target) + var(--space) + var(--space-small));
+  }
+}
+
+/* An icon button with no outline (ⓘ), 44px on touch, as Tutti's. */
+.score-scanner .scanner-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--tap-target);
+  height: var(--tap-target);
+  min-height: 0;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--color-text);
+}
+
+/* ⓘ's panel: what the screen doesn't need to say all the time. */
+.score-scanner .chip-menu.scanner-about-panel {
+  width: min(var(--scanner-about-width), calc(100vw - 2 * var(--space-small)));
+  padding: var(--space-small) var(--space);
+  font-size: var(--text-small);
+}
+
+.scanner-about-heading {
+  margin: 0 0 var(--space-small);
+  font-weight: 600;
+}
+
+.scanner-tips {
+  display: grid;
+  gap: 0.375rem;
+  margin: 0;
+  padding-left: 1.125rem;
+}
+
+.scanner-tips-button { anchor-name: --scanner-tips-button; }
+
+@supports (anchor-name: --a) {
+  .score-scanner .scanner-photo-tips {
+    position-anchor: --scanner-tips-button;
+    position-area: block-start span-inline-start;
+    position-try-fallbacks: flip-block;
+  }
+}
+
+/* --- A piece's page (screens/piece.js; Doop frames 3 and 3g) ---------------------- */
+
+/* The page fills the window, so the bar sits at its foot even when the
+   piece has only a page or two. */
+.score-scanner .scanner-piece {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100dvh - var(--top-bar-height) - var(--space));
+  /* Into the page's bottom padding, so the bar is at the window's foot, as when it is pinned. */
+  margin-bottom: calc(-1 * var(--space-large));
+}
+
+.score-scanner .scanner-piece .scanner-bottom-bar {
+  margin-top: auto;
+}
+
+.score-scanner h1.scanner-piece-heading {
+  margin-bottom: var(--space-small);
+  overflow-wrap: anywhere;
+}
+
+/* The title is a button: tapping it renames the piece. The dotted underline says so (Doop frame 3b). */
+.score-scanner .scanner-title-button {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  cursor: text;
+}
+
+.score-scanner .scanner-title-button:hover {
+  background: none;
+}
+
+.score-scanner .scanner-title-box {
+  width: 100%;
+  font: inherit;
+}
+
+/* Edit details: a bare link at the right, under the rows. */
+.score-scanner .scanner-edit-details {
+  display: block;
+  width: fit-content;
+  margin: 0 0 var(--space-small) auto;
+}
+
+.score-scanner .scanner-bar-button {
+  min-height: var(--scanner-bar-button);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Work, Composer, Book…: the name in a muted column, the words on one line. */
+.score-scanner .scanner-details {
+  margin: 0 0 var(--space);
+}
+
+.score-scanner .scanner-detail-row {
+  display: grid;
+  grid-template-columns: var(--scanner-detail-label) minmax(0, 1fr);
+  gap: var(--space-small);
+  align-items: baseline;
+  padding: var(--scanner-detail-row-space) 0;
+}
+
+.score-scanner .scanner-detail-row dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-small);
+}
+
+.score-scanner .scanner-detail-row dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.score-scanner .scanner-pages-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--tap-target);
+  margin-bottom: var(--space-small);
+  padding-top: var(--space-small);
+  border-top: 1px solid var(--color-border);
+}
+
+.score-scanner .scanner-pages-heading h2 {
+  margin: 0;
+}
+
+/* Three across on a phone, more on a wider screen. */
+.score-scanner .scanner-page-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--scanner-page-tile), 1fr));
+  gap: var(--scanner-page-gap);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.score-scanner .scanner-page-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-tiny);
+  min-width: 0;
+}
+
+/* × on a page's top right corner deletes it: a round button on the paper's surface,
+   its tap area the full 44px though the circle drawn is smaller. */
+.score-scanner .scanner-page-tile { position: relative; }
+
+.score-scanner .scanner-page-remove {
+  position: absolute;
+  top: calc(var(--scanner-page-remove-reach) * -1);
+  right: calc(var(--scanner-page-remove-reach) * -1);
+  width: var(--tap-target);
+  height: var(--tap-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font-size: var(--text-body);
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+.score-scanner .scanner-page-remove::before {
+  content: "";
+  position: absolute;
+  width: var(--scanner-page-remove-circle);
+  height: var(--scanner-page-remove-circle);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  border: 1px solid var(--color-control-border);
+  z-index: -1;
+}
+
+.score-scanner .scanner-page-remove { z-index: 1; isolation: isolate; }
+
+/* A page is paper: white in both themes, lifted off the background. */
+.score-scanner .scanner-page-picture {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--scanner-page-paper);
+  box-shadow: var(--scanner-page-shadow);
+}
+
+.score-scanner .scanner-page-picture img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* A photo not cleaned yet fills its box. */
+.score-scanner .scanner-page-picture[data-shows="photo"] img {
+  object-fit: cover;
+}
+
+/* The page being cleaned: its photo shaded, a spinner in the middle. */
+.score-scanner .scanner-page-spinner {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--scanner-cleaning-shade);
+}
+
+.score-scanner .scanner-page-spinner::after {
+  content: "";
+  width: var(--scanner-spinner);
+  height: var(--scanner-spinner);
+  border: var(--scanner-spinner-line) solid var(--scanner-page-paper);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: scanner-spin 1s linear infinite;
+}
+
+@keyframes scanner-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .score-scanner .scanner-page-spinner::after {
+    animation-duration: 3s;
+  }
+}
+
+.score-scanner .scanner-page-number {
+  font-size: var(--text-small);
+}
+
+/* Export ▾ is as tall as the pill beside it. */
+.score-scanner .scanner-export-button {
+  min-height: var(--new-lesson-height);
+}
+
+.score-scanner .scanner-export-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* The buttons in the bar at the window's foot are 40px tall, a little under the pills elsewhere. */
+.score-scanner .scanner-bottom-bar :is(.scanner-pill, .scanner-export-button) {
+  min-height: var(--scanner-bar-button);
+}
+
+/* Export's menu (Doop frame 3c): opens above the button. Each entry has an icon or a
+   check mark's place, its words, and a quieter note under them. */
+.scanner-export-button { anchor-name: --scanner-export; }
+
+@supports (position-area: block-start) {
+  .score-scanner .scanner-export-menu {
+    position-anchor: --scanner-export;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-block;
+  }
+}
+
+.score-scanner .scanner-export-menu {
+  width: var(--scanner-export-menu-width);
+  max-width: calc(100vw - 2 * var(--space));
+}
+
+.score-scanner .scanner-export-item {
+  align-items: flex-start;
+  gap: var(--scanner-export-gap);
+  min-height: var(--tap-target);
+}
+
+.score-scanner .scanner-export-item .icon,
+.score-scanner .scanner-export-check {
+  flex: none;
+  width: var(--scanner-export-lead);
+  color: var(--color-text);
+}
+
+.score-scanner .scanner-export-item .icon svg {
+  width: var(--scanner-export-lead);
+  height: var(--scanner-export-lead);
+  margin-top: var(--scanner-export-icon-drop);
+}
+
+.score-scanner .scanner-export-check {
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.score-scanner .scanner-export-note {
+  display: block;
+  font-size: var(--text-tiny);
+  color: var(--color-text-muted);
+}
+
+.score-scanner .scanner-export-heading {
+  margin: var(--space-small) var(--space-small) var(--space-tiny);
+  font-size: var(--text-small);
+  color: var(--color-text-muted);
+}
+
+.score-scanner .scanner-export-line {
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+  margin: var(--space-tiny) 0;
+}
+
+/* + Add pages opens its menu above itself, at the window's foot. */
+.scanner-add-pages { anchor-name: --scanner-add-pages; }
+
+@supports (anchor-name: --a) {
+  .score-scanner .scanner-add-pages-menu {
+    position-anchor: --scanner-add-pages;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-block;
+  }
+}
+
+/* --- A screen not built yet ----------------------------------------------------- */
+
+.scanner-coming-soon h1 {
+  margin: var(--space) 0 var(--space-small);
+}
+
+/* --- The stand-alone app's frame (app/index.html) ------------------------------
+   Inside Tutti Studio the page's own top bar and navigation take its place. */
+
+/* "← Library" in the top bar, on every screen but the Library. */
+.standalone-back {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The Theme button sits at the top bar's right end. */
+.standalone-top-bar .theme-toggle {
+  margin-left: auto;
+}
+
+/* The top bar's own colors for muted text, as Tutti's sidebar Theme button has. */
+.standalone-top-bar .theme-toggle:hover {
+  color: var(--color-text);
+}
+
+/* The status line ("Cleaning 2 of 3") sits just left of the Theme button,
+   as Tutti's sits just left of New lesson. */
+.standalone-top-bar .top-bar-status {
+  margin-left: auto;
+  anchor-name: --standalone-work-line;
+}
+
+.standalone-top-bar:has(.top-bar-status .bar-work) .theme-toggle {
+  margin-left: 0;
+}
+
+/* The panel the status opens on the piece's own page (Doop frame 3g):
+   "Cleaning page 2 of 3", a progress bar, the reminder to keep the app
+   open. A chip menu's card, under the line, its right edge at the line's. */
+.standalone-work-panel {
+  /* Its own values: the panel lives in the app's frame, outside .score-scanner. */
+  --standalone-work-panel-width: 16.5rem;     /* Doop frame 3g */
+  --standalone-work-bar: 0.375rem;            /* the progress bar's thickness: 6px */
+  width: var(--standalone-work-panel-width);
+  max-width: calc(100vw - 2 * var(--space-small));
+  padding: var(--space-small) var(--space);
+  font-size: var(--text-small);
+}
+
+.standalone-work-heading {
+  margin: 0 0 var(--space-small);
+  font-weight: 600;
+}
+
+.standalone-work-bar {
+  height: var(--standalone-work-bar);
+  overflow: hidden;
+  border-radius: var(--radius-pill);
+  background: var(--color-border);
+}
+
+/* Its length comes from --standalone-work-done (0 to 1), set as cleaning goes. */
+.standalone-work-fill {
+  width: calc(var(--standalone-work-done, 0) * 100%);
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: width var(--slide-time) ease;
+}
+
+.standalone-work-note {
+  margin: var(--space-small) 0 0;
+  color: var(--color-text-muted);
+}
+
+/* --- The camera that stays open (Doop frame 7) -----------------------------------
+   The view fills what is left of the window between the top bar and the bar
+   with the round button, so nothing scrolls while photos are taken. */
+.score-scanner .scanner-camera {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--top-bar-height) - var(--space) - var(--space-large));
+  min-height: 20rem;
+}
+
+.score-scanner .scanner-camera-view {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--scanner-camera-ground);
+  transition: opacity 0.12s ease;
+}
+
+.score-scanner .scanner-camera-flash {
+  opacity: var(--scanner-camera-flash);
+}
+
+/* The camera's picture at its own shape (camera.js sets the shape once the camera
+   tells it), as large as the view allows: the outline, message and focus ring drawn
+   over it line up with what the camera sees. */
+.score-scanner .scanner-camera-frame {
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+  aspect-ratio: 3 / 4;
+  touch-action: manipulation;
+}
+
+.score-scanner .scanner-camera-picture {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.score-scanner .scanner-camera-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.score-scanner .scanner-camera-overlay[hidden] {
+  display: none;
+}
+
+.score-scanner .scanner-camera-outline {
+  fill: none;
+  stroke: var(--scanner-outline);
+  stroke-width: var(--scanner-outline-line);
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.score-scanner .scanner-camera-frame[data-state="problem"] .scanner-camera-outline {
+  stroke: var(--scanner-outline-problem);
+}
+
+.score-scanner .scanner-camera-fill {
+  fill: var(--scanner-outline-fill);
+  stroke: none;
+}
+
+/* What to fix, in the middle of the picture, as a camera app says it. */
+.score-scanner .scanner-camera-message {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space));
+  margin: 0;
+  padding: var(--space-tiny) var(--space);
+  border-radius: var(--radius-pill);
+  background: var(--scanner-message-ground);
+  color: var(--scanner-message-text);
+  font-size: var(--text-small);
+  font-weight: 500;
+  text-align: center;
+  pointer-events: none;
+}
+
+.score-scanner .scanner-camera-message[hidden] {
+  display: none;
+}
+
+/* Auto capture's switch, at the picture's top right corner. */
+.score-scanner .scanner-camera-auto {
+  position: absolute;
+  top: var(--space-small);
+  right: var(--space-small);
+  min-height: var(--scanner-bar-button);
+  background: var(--color-surface);
+}
+
+/* Where the camera was told to focus: a ring that tightens and fades. */
+.score-scanner .scanner-focus-ring {
+  position: absolute;
+  width: var(--scanner-focus-ring);
+  height: var(--scanner-focus-ring);
+  margin: calc(var(--scanner-focus-ring) / -2) 0 0 calc(var(--scanner-focus-ring) / -2);
+  border: 2px solid var(--scanner-message-text);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 0 0 1px var(--scanner-message-ground);
+  pointer-events: none;
+}
+
+.score-scanner .scanner-focus-ring[hidden] {
+  display: none;
+}
+
+.score-scanner .scanner-focus-ring-shown {
+  animation: scanner-focus-ring 1.2s ease-out forwards;
+}
+
+@keyframes scanner-focus-ring {
+  0% { transform: scale(1.4); opacity: 0; }
+  20% { transform: scale(1); opacity: 1; }
+  80% { transform: scale(1); opacity: 1; }
+  100% { transform: scale(1); opacity: 0; }
+}
+
+.score-scanner .scanner-camera-notice {
+  margin: 0;
+  padding: var(--space);
+  color: var(--color-accent-text);
+  font-size: var(--text-small);
+  text-align: center;
+}
+
+.score-scanner .scanner-camera-tip {
+  margin: 0;
+  padding: var(--space-small) var(--space);
+  font-size: var(--text-small);
+  text-align: center;
+}
+
+.score-scanner .scanner-camera-bar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: var(--space);
+  padding: var(--space-small) 0 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.score-scanner .scanner-camera-last {
+  justify-self: start;
+  display: flex;
+  align-items: center;
+  gap: var(--space-small);
+  min-height: var(--tap-target);
+  color: inherit;
+  text-decoration: none;
+}
+
+.score-scanner .scanner-camera-last-page {
+  display: block;
+  width: var(--scanner-camera-last);
+  aspect-ratio: 3 / 4;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--scanner-page-paper);
+}
+
+.score-scanner .scanner-camera-last-page:empty {
+  background: none;
+  border-style: dashed;
+}
+
+.score-scanner .scanner-camera-last-page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.score-scanner .scanner-camera-last-words {
+  display: flex;
+  flex-direction: column;
+  font-size: var(--text-small);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.score-scanner .scanner-camera-count {
+  font-weight: 600;
+}
+
+.score-scanner .scanner-shutter {
+  width: var(--scanner-shutter);
+  height: var(--scanner-shutter);
+  min-height: 0;
+  padding: var(--scanner-shutter-gap);
+  border: var(--scanner-shutter-ring) solid var(--color-accent);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.score-scanner .scanner-shutter-middle {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--color-accent);
+}
+
+.score-scanner .scanner-shutter:active .scanner-shutter-middle {
+  background: var(--color-text);
+}
+
+.score-scanner .scanner-shutter[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.score-scanner .scanner-camera-done {
+  justify-self: end;
+  min-height: var(--scanner-bar-button);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .score-scanner .scanner-camera-view {
+    transition: none;
+  }
+
+  .score-scanner .scanner-focus-ring-shown {
+    animation-duration: 0.01s;
+  }
+}
+
+@supports (anchor-name: --a) {
+  .standalone-work-panel,
+  .standalone-top-bar .bar-work-menu {
+    inset: auto;
+    margin: var(--space-tiny) 0;
+    position-anchor: --standalone-work-line;
+    top: anchor(bottom);
+    right: anchor(right);
+    position-try-fallbacks: --menu-at-window-right;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .standalone-work-fill {
+    transition: none;
+  }
+}
+
+/* Room under the top bar and at the sides, on a phone and wider (Tutti's .page). */
+.standalone-page {
+  margin: 0 auto;
+  padding: var(--space) var(--space) var(--space-large);
+  max-width: var(--page-width);
+}
+
+/* Shown only when the scanner can't start, with the reason. */
+.standalone-start-problem {
+  color: var(--color-error);
+}

@@ -70,8 +70,10 @@ for (const f of files) {
   if (infer) { // each page: cut out, flattened by the model, then finished by the engine
     out = [];
     for (let i = 0; i < parts.length; i++) {
-      const crop = cropPage(full.data, full.w, full.h, parts[i]);
-      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272 });
+      // one page in the photo: the model is shown the whole photo and finds the sheet itself (the layout's
+      // own guess can cut a page short beside a hand); two pages: each is cut out for it
+      const crop = parts.length === 1 && !process.env.CROP1 ? cropPage(full.data, full.w, full.h, [0, 1], 0) : cropPage(full.data, full.w, full.h, parts[i]);
+      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272, mirrorToo: !process.env.ONE_PASS });
       const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true });
       out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });
     }
@@ -86,9 +88,7 @@ const keep = pages.filter((_, i) => !opt.skip.includes(i));
 if (!keep.length) { console.error('No pages came out.'); process.exit(1); }
 // all pages share one staff width so they line up when you turn pages (same rule as the app)
 const ws = keep.map(k => k.pg.Wr).sort((a, b) => a - b);
-let staffPx = Math.min(ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.75))], (pageW - 0.5) * DPI);
-// a preflattened page shows the whole sheet, title to copyright line: make sure the tallest one fits
-if (opt.flat || opt.model) for (const k of keep) staffPx = Math.min(staffPx, k.pg.Wr * (pageH - 0.5) * DPI / (k.pg.cb - k.pg.ct + 1));
+const staffPx = Math.min(ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.75))], (pageW - 0.5) * DPI);
 if (opt.report) keep.forEach(k => console.log(`PAGE ${k.name} staves=${k.pg.staves}`));
 const PW = Math.round(pageW * DPI), PH = Math.round(pageH * DPI), imgs = [];
 if (opt.pgm) fs.mkdirSync(opt.pgm, { recursive: true });

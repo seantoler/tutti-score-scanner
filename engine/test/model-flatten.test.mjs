@@ -55,10 +55,11 @@ test('a preflattened page keeps every staff and fits the whole sheet on the page
   assert.equal(page.error, undefined, `the engine gave up: ${page.error}`);
   assert.equal(page.staves, 8);
   assert.equal(page.pre, true);
-  // sized as tools/scan.mjs does: the staff width, made smaller if the print would not fit the height
+  // a preflattened page is fitted to the page by its own sheet; the staff width passed in is not used
   const pageWidth = 9 * DPI, pageHeight = 12 * DPI;
-  const staffWidth = Math.min(page.Wr, (9 - 0.5) * DPI, page.Wr * (12 - 0.5) * DPI / (page.cb - page.ct + 1));
-  const grey = compose(page, pageWidth, pageHeight, staffWidth);
+  assert.ok(page.W <= pageWidth + 2 && page.H <= pageHeight + 2, 'the sheet should already fit the page');
+  const grey = compose(page, pageWidth, pageHeight, 1234);
+  assert.deepEqual(grey, compose(page, pageWidth, pageHeight, 2000), 'the size must not depend on the staff width');
   const darkInRow = row => { let dark = 0; for (let x = 0; x < pageWidth; x++) if (grey[row * pageWidth + x] < 128) dark++; return dark; };
   for (const row of [0, 10, 40, pageHeight - 41, pageHeight - 11, pageHeight - 1]) assert.equal(darkInRow(row), 0, `row ${row} should be blank margin`);
 });
@@ -76,7 +77,9 @@ function darkInLeftMargin(photo) {
   const [page] = processImage(photo.rgba, photo.width, photo.height, { profile: 'phone', parts: [[0, 1]], eraseColor: true, pageW: 9, pageH: 12, preflattened: true });
   assert.equal(page.error, undefined, `the engine gave up: ${page.error}`);
   let dark = 0;
-  for (let y = 0; y < page.H; y++) for (let x = 0; x < page.X0 - 20; x++) if (page.buf[y * page.W + x] < 128) dark++;
+  // the fake page's staves start 16% of the way across the photo; everything left of 15% is margin
+  const marginWidth = Math.round(0.15 * page.W);
+  for (let y = 0; y < page.H; y++) for (let x = 0; x < marginWidth; x++) if (page.buf[y * page.W + x] < 128) dark++;
   return dark;
 }
 
@@ -93,4 +96,50 @@ test('the dark rim left beside an erased thumb goes too, but a dot printed near 
   const dot = withThumb();
   paintBox(dot, 455, 2345, 469, 2359, INK);           // a printed dot close by, not touching the patch
   assert.ok(darkInLeftMargin(dot) >= clean + 60, 'a dot printed near the thumb should stay');
+});
+
+test('a preflattened page with no staves at all is kept, not refused', () => {
+  // words and pictures only, like the first weeks of a beginner's piano book
+  const photo = fakePhoto({ staves: 0 });
+  paintBox(photo, 900, 1500, 1500, 1560, [25, 25, 25]);
+  paintBox(photo, 900, 1700, 1300, 1760, [25, 25, 25]);
+  const [page] = processImage(photo.rgba, photo.width, photo.height, { profile: 'phone', parts: [[0, 1]], eraseColor: true, pageW: 9, pageH: 12, preflattened: true });
+  assert.equal(page.error, undefined, `the engine gave up: ${page.error}`);
+  assert.equal(page.staves, 0);
+  assert.equal(page.how, 'model');
+  let dark = 0; for (let i = 0; i < page.buf.length; i++) if (page.buf[i] < 128) dark++;
+  assert.ok(dark > 20000, 'the two printed bars should still be on the page');
+});
+
+test('without the model step, a page with no staves is still refused', () => {
+  const photo = fakePhoto({ staves: 0 });
+  const [page] = processImage(photo.rgba, photo.width, photo.height, { profile: 'phone', parts: [[0, 1]], eraseColor: true, pageW: 9, pageH: 12 });
+  assert.ok(page.error, 'the old path cannot flatten a page without staves');
+});
+
+// A fake page that fills the whole picture, as the model step leaves it: the table around it is cut away.
+function sheetOnly(photo) {
+  const left = Math.round(photo.width * 0.1) + 4, top = Math.round(photo.height * 0.06) + 4;
+  const width = photo.width - 2 * left, height = photo.height - 2 * top, rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) rgba.set(photo.rgba.subarray(((y + top) * photo.width + left) * 4, ((y + top) * photo.width + left + width) * 4), y * width * 4);
+  return { rgba, width, height };
+}
+
+test('gray scraps and dark bits at the very edge of the sheet go, but black print near the edge stays', () => {
+  const INK = [25, 25, 25], SMUDGE = [160, 160, 160];
+  const darkIn = (sheet, x0, x1) => {
+    const [page] = processImage(sheet.rgba, sheet.width, sheet.height, { profile: 'phone', parts: [[0, 1]], eraseColor: true, pageW: 9, pageH: 12, preflattened: true });
+    assert.equal(page.error, undefined, `the engine gave up: ${page.error}`);
+    const scale = page.W / sheet.width; let dark = 0;
+    for (let y = 0; y < page.H; y++) for (let x = Math.round(x0 * scale); x < Math.round(x1 * scale); x++) if (page.buf[y * page.W + x] < 200) dark++;
+    return dark;
+  };
+  const sheet = sheetOnly(fakePhoto({ staves: 8 }));
+  paintBox(sheet, 30, 1500, 60, 1540, SMUDGE);                    // a fingertip's leftover shadow, gray
+  paintBox(sheet, sheet.width - 40, 2000, sheet.width, 2020, INK); // the table showing past the paper, at the very side
+  paintBox(sheet, 50, 900, 62, 930, INK);                         // a black printed mark near the edge (a page number's digit)
+  assert.equal(darkIn(sheet, 20, 70) > 100, true, 'the black printed mark should stay');
+  const smudgeOnly = sheetOnly(fakePhoto({ staves: 8 })); paintBox(smudgeOnly, 30, 1500, 60, 1540, SMUDGE);
+  assert.equal(darkIn(smudgeOnly, 20, 70), 0, 'the gray scrap should be gone');
+  assert.equal(darkIn(sheet, sheet.width - 45, sheet.width), 0, 'the dark bit at the side should be gone');
 });

@@ -6,11 +6,15 @@ Read `docs/PLAN.md` first. Sean (the owner) is a private music teacher, not a de
 
 - **The engine is tested; protect it.** `engine/src/score-engine.js` reproduces the tested outputs pixel for pixel. Any change to it must pass `npm run check` in `engine/` (all sets ✓) and you must look at the PDFs in `out/` before and after. Never "simplify" its thresholds by guesswork.
 - **Automated tests.** `npm test` in `engine/` runs `engine/test/` on made-up pages (never real scans), and GitHub Actions runs it on every push and pull request (`.github/workflows/engine-tests.yml`). Keep it passing, and add a test for each new behavior. It does not replace `npm run check` on the real photos.
-- **No uploads.** Photos and pages never leave the device. No analytics, no external calls except fonts.
+- **No uploads.** Photos and pages never leave the device. No analytics, no external calls (fonts are served from `app/fonts/`).
 - **Never commit scans.** Test photos are copyrighted music: they live in `test-photos/` (git-ignored), even after the repo goes public. The repo starts private and goes public once Sean says it's ready; before that, check that no scans, personal data or keys are in the history.
 - **Say what it is.** A scanner: photos in, PDFs out. It does not play music, read notes, or convert to MusicXML or MIDI. Keep that clear in the app's copy, icon and README (no play buttons or speaker icons).
-- **Design comes from Doop.** Screens are designed on the Doop canvas "Tutti 1.53 layouts" (id `qhAQeuUZS5`), page "Tutti Score Scanner". Build what is approved there (`approvalStatus: ready_for_dev`); use the tokens in `docs/design-tokens.css` (refresh them from Doop if they change), never new hex values.
-- **Fonts:** Besley for titles, Libre Franklin for everything else, as in Tutti Studio.
+- **Design comes from Doop.** Screens are designed on the Doop canvas "Tutti Score Scanner" (id `ENAz5rMD4L`, page "Phone screens"; its tokens use Tutti Studio's variable names). Build only what is approved there (`approvalStatus: ready_for_dev`).
+- **Look and rules come from Tutti Studio, exactly.** `app/css/tutti-design.css`, `app/fonts/` and the theme icons are copied from tutti-studio by `npm run sync-design`: never edit them by hand; `npm run check-design` must pass before a push. The rules (three kinds of button, one question dialog, toasts, themes, 44px touch targets) are in `docs/DESIGN.md`. Code uses Tutti Studio's variable names, never Doop's (the table in docs/DESIGN.md).
+- **Styling:** only Tutti's CSS variables; a new size becomes a variable first in `app/css/scanner.css`; every scanner rule inside `.score-scanner`; no `style=""`; JavaScript never sets a color or a fixed size.
+- **Fonts:** Besley for titles, Libre Franklin for everything else, as in Tutti Studio, served from `app/fonts/` (no font downloads from other sites).
+- **One module, three hosts** (`docs/MODULE.md`): the module in `app/scanner/` reaches storage, photos, sharing, toasts and questions only through its host (`host-contract.js`). The stand-alone app's host is `app/js/standalone-host.js`; Tutti Studio and the native apps get their own later. Never call IndexedDB, `navigator.share` or a dialog from the module itself.
+- **Code style, as in Tutti Studio:** plain JavaScript modules, no framework, no build step; every file starts with a comment saying what it does; American English in all words, code and docs; plain, explicit code with clear names.
 
 ## Target
 
@@ -19,7 +23,9 @@ Read `docs/PLAN.md` first. Sean (the owner) is a private music teacher, not a de
 - Storage: IndexedDB for the library, OPFS or IndexedDB blobs for images and PDFs. Ask for persistent storage (`navigator.storage.persist()`).
 - Camera: version 1 uses `<input type="file" accept="image/*" capture="environment">` (the phone's own camera, full resolution) plus gallery import. An in-app camera comes later.
 - Export: Web Share with files (`navigator.share({ files })`) on phones and tablets, so forScore and MobileSheets appear in the Share menu; `showSaveFilePicker` on Chrome and Edge desktop; plain download otherwise.
-- Later the engine becomes a module in Tutti Studio (Django, repo `seantoler/tutti-studio`): keep the engine free of app code so it can be imported there unchanged.
+- Later the scanner becomes a module in Tutti Studio (Django, repo `seantoler/tutti-studio`), and the web app is wrapped for Android and iOS with Capacitor (docs/MODULE.md). Keep the engine free of app code so it can be imported there unchanged.
+- Try the app: `npm run serve`, then http://localhost:8080/app/ (add `?samples` for made-up pieces, `?samples=clear` to remove them).
+- Build order and status: `docs/BUILD.md`, one step at a time.
 
 ## Engine API
 
@@ -34,5 +40,7 @@ const gray = compose(page, 9 * DPI, 12 * DPI, staffPx);  // final 300 dpi greysc
 ```
 
 Optional model step for phone photos (docs/MODEL-FLATTENING.md): `modelFlatten` from `engine/src/model-flatten.js` unrolls a page with the Flattener model (the caller supplies `infer`), then `processImage(..., { preflattened: true, parts: [[0, 1]] })` does the fine work. The engine file itself stays free of models and dependencies. The model file is served by the app itself, never fetched from another site at run time, and photos still never leave the device.
+
+The camera screen's quick look at each camera frame is `engine/src/page-finder.js` (`findPage`, `cornersMoved`, `sharpnessOf`, `pictureChange`): where the sheet is and what is wrong with the shot. It never touches the photo that is kept.
 
 `prototypes/score-flattener-phone.html` shows the full browser flow (worker, preview, rotation with a canvas, touch-up eraser, PDF saving).

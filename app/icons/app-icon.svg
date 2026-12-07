@@ -1,0 +1,12 @@
+<!-- app-icon.svg — Tutti Score Scanner's icon: a flat sheet of staff lines on Tutti's felt green.
+     A page, not a play button or a speaker: the app scans music, it doesn't play it.
+     Colors are Tutti's tokens: felt #22552f (accent, light theme) and sheet #f8f4e9 (surface, light theme); ink #26211a. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" fill="#22552f"/>
+  <path d="M136 96 H330 L376 142 V416 H136 Z" fill="#f8f4e9"/>
+  <path d="M330 96 V142 H376" fill="#dbe4cf"/>
+  <g stroke="#26211a" stroke-width="7" stroke-linecap="round">
+    <path d="M172 196 H340 M172 216 H340 M172 236 H340 M172 256 H340 M172 276 H340"/>
+    <path d="M172 324 H340 M172 344 H340 M172 364 H340"/>
+  </g>
+</svg>

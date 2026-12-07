@@ -1,6 +1,6 @@
 # Model flattening: an optional first step for phone photos
 
-Added Nov 30, 2026 on branch `engine-model-flatten`. Not yet in the app.
+Added Nov 30, 2026. In the app's cleaning worker since Dec 2, 2026 (used when the model file is present).
 
 ## What it is
 
@@ -84,3 +84,70 @@ page edges, and is one 31 MB file where ArbDR needs three.
 - Speed is measured only on a computer: about 5 s a page in Node with two processor threads, of which
   the model is under 1 s. Not yet measured in a phone browser.
 - The model sees each page twice (once mirrored), as its makers recommend.
+
+## In the app (Dec 2, 2026)
+
+- `app/scanner/cleaning-worker.js` looks for `app/models/flattener-dewarp.onnx`. With it, each page goes
+  through the model and then the engine; without it, the engine works alone as before.
+- The model runs with a saved copy of ONNX Runtime Web in `app/vendor/onnxruntime/` (MIT, 15 MB,
+  one thread, served by the app itself).
+- To time it on a phone or tablet, open the app with `?timing` on the end of its address
+  (`http://…:8080/app/?timing`): a message after each photo gives the seconds, split into model and
+  engine. `?timing&onepass` tries the quicker way, where the model sees each page once instead of twice
+  (staff wobble 3.9% instead of 3.4% on 11 test pages; no difference seen by eye).
+- First trial, in a desktop test browser on a small server: about 9.5 s a page with the model
+  (two passes), against 3.5 s with the engine alone. Phone and tablet times to come from Sean.
+- Still to decide: whether the 31 MB model file goes into the repository (needed for GitHub Pages).
+
+## Whole-sheet sizing (Dec 7, 2026)
+
+Sean's first real piece in the app (White Christmas, uneven light) came out badly: pages shrunk with wide
+white margins, the right side of pages cut off, and patches of staves and notes missing. One cause ran
+through all of it: the page's size, its side limits and its "dirt in the margins" clean-up all trusted how
+far the staves had been traced, and in dim light they were traced short. A preflattened page now works
+this way instead:
+
+- **Size and edges come from the sheet the model unrolled**, not from the staves: the sheet is fitted to
+  the page and centred, each page on its own. One bad page can no longer shrink or enlarge the others.
+- **Staff lines only straighten up and down.** Left to right the model's picture is kept as it is.
+  Beyond the end of a traced line the correction is carried on level.
+- **Margin clean-up is measured from where most staves start and end** (a quarter of them may be wrong
+  either way: traced short in glare, or long into dirt at the edge), and never from further in than the
+  outer eighth of the sheet. Tall dark lines out there (the sheet's edge, the binding) are removed.
+- **A cut at the top or bottom is believed only in the outer twentieth of the picture**, and edge streaks
+  only when they start at the picture's border (a big title's upright strokes were taken for streaks).
+- **A page with no staves at all is kept** as the model left it, cleaned (words, pictures, a beginner's
+  pre-staff pages). Without the model step such a page is still refused.
+
+On the 18 test pages the staff numbers are unchanged (wobble 3.5%, tilt 0.02°) and edge dirt is 0.17%.
+
+Not solved here, found with the Piano Adventures book: colored pictures are erased (the engine removes
+colored things as clips and fingers) and pages are always upright 9 × 12 in, so a wide book's page comes
+out small. Both need a setting (keep color; page shape).
+
+## The White Christmas photos (Dec 7, 2026)
+
+Sean's four photos from the app (desk lamp, glare, a hand beside the page) are now the check set
+`white-christmas-phone`. What went wrong, and what changed:
+
+- **The page was cut before the model saw it.** The layout step's guess at where the page lies cut one
+  page beside a hand and kept only half of another. A photo of one page now goes to the model whole
+  (`cropPage(..., [0, 1], 0)`), in `tools/scan.mjs` and in the app's worker; only two-page photos are split.
+- **Music was erased as margin dirt** where glare broke the staff lines (see the margin rule above).
+- **The title was cut** by the edge-streak rule (see above).
+
+All four pages now come out whole, at one size. On the 18 older pages the staff counts hold, except
+Rubank p. 27 (set `rubank-8-phone`), where the page is whole and flat but 10 of 12 staves are traced
+(wobble 4.0% against 3.5% with the old crop); `check.mjs` records this as `modelStaves`. Also left:
+White Christmas p. 141 has 10 of 12 staves traced; a few small marks stay at the page edges; Happy
+Holiday p. 63 shows a slanted line at the lower right (the next page's edge) and Rubank p. 27 a line
+under the music.
+
+### Scraps at the sheet's edge (Dec 7, 2026, later)
+
+Sean's second set (`white-christmas-v2-phone`, fingers holding the top edge) came out whole from the app
+on his phone (wobble 2.9%, edge dirt 0.14%), with small marks left at the edges: gray scraps of fingertips
+and their shadow, and dark bits of table or binding past the paper. A mark that lies wholly within 0.4 in
+of the sheet's edge now goes if it is gray (never as dark as print) or touches the side of the picture.
+Black print out there (a page number's digit) stays. On the 22 model-step pages every removal was checked:
+all were edge marks, none was print.

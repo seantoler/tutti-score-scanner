@@ -1,0 +1,83 @@
+// host-contract.js — what the scanner module needs from the app it runs in.
+//
+// The scanner (photos in, PDFs out) is one module that runs in three kinds
+// of "host":
+//   - the stand-alone web app (app/js/standalone-host.js): the library is
+//     kept in the browser on this device, PDFs leave through the Share menu
+//     or a Save dialog;
+//   - Tutti Studio, later: the library is kept on the Tutti server, and
+//     Tutti's own toasts and question dialog are used;
+//   - the Android and iOS apps, later: the same web app inside a native
+//     shell (Capacitor), with the phone's own share sheet and storage.
+// The module never asks which host it is in. It only calls the functions
+// below, and each host supplies them its own way. That is what lets the
+// same code slot into Tutti Studio unchanged.
+//
+// A host is a plain object:
+//
+//   name                 'standalone', 'tutti-studio', 'android' or 'ios' (shown in no screen; for logs and tests)
+//   library.list()       → Promise of every piece: [{ id, title, composer, book, pages, addedAt, ... }]
+//   library.get(id)      → Promise of one piece, or null
+//   library.save(piece)  → Promise of the saved piece (a new one gets its id here)
+//   library.remove(id)   → Promise, done when it's gone
+//   files.put(key, blob) → Promise: keeps a photo, a cleaned page or a PDF
+//   files.get(key)       → Promise of the Blob, or null
+//   files.remove(key)    → Promise
+//   pickPhotos({ camera }) → Promise of the chosen photos (File[]); camera true opens the camera
+//   exportPdf(blob, fileName, way) → Promise of 'shared', 'saved', 'downloaded', 'printing' or 'cancelled'
+//                        way 'share': the device's Share menu (forScore, OneDrive, email…);
+//                        way 'save': straight to the Downloads folder (or a Save dialog);
+//                        way 'print': the print dialog. A host that can't do the way asked
+//                        does the nearest thing, and its answer says which.
+//   toast({ kind, text })     kind 'success' (fades after 5 s), 'info' or 'error' (stay until ×)
+//   ask({ title, text, action, danger }) → Promise of true (the action) or false (Cancel):
+//                        Tutti's "Are you sure?" question, the action button first, Cancel last
+//
+// Optional (a host may leave it out; the module then draws its own):
+//   showBack({ label, address } | null)  the top bar's "← Library" link for the screen shown;
+//                        null shows the app's own name. Without it, each screen
+//                        puts its back link at its own top.
+//   openCamera()         → Promise of a camera that stays open, for photos one after another:
+//                        { view (an element showing what the camera sees, for the module to place),
+//                          takePhoto() → Promise of the photo (a Blob, as large as the device gives),
+//                          frame({ longSide } | { centerSize }) → { rgba, width, height } or null: a small
+//                            copy of what the camera sees now, or its middle at full size (optional),
+//                          focusAt(x, y) → Promise of true if the camera focused there; x, y are
+//                            fractions of the picture (optional), canFocusAt (true where it can),
+//                          close() }, or { problem: 'refused' | 'unavailable' } when there is none.
+//                        The host asks the camera to keep itself in focus where it can.
+//                        Without it, Take photos uses pickPhotos({ camera: true }), one photo at a time.
+//   saveFile(blob, fileName)  saves any file where the device keeps downloads. Used only for
+//                        handing over a piece's original photos when testing (?originals).
+//   showWork(entries)    the top bar's status line while pages are cleaned; [] takes it away.
+//                        Each entry: { id, kind: 'running' | 'ended', words ("Cleaning 2 of 3"),
+//                        who (the piece's title), address (its page), here (true on that page),
+//                        panel? { heading, fraction 0–1, note } shown when tapped on its own page }.
+//                        Without it, the screens still show each page's progress.
+//
+// Photos and pages never leave the device in the stand-alone and native
+// hosts. A Tutti Studio host sends them only to the teacher's own Tutti server.
+
+const REQUIRED_FUNCTIONS = [
+  'library.list', 'library.get', 'library.save', 'library.remove',
+  'files.put', 'files.get', 'files.remove',
+  'pickPhotos', 'exportPdf', 'toast', 'ask',
+];
+
+// Throws a plain-words error when a host is missing something, so a mistake
+// in a new host shows at once instead of when a button is pressed.
+export function checkHost(host) {
+  if (!host || typeof host !== 'object') {
+    throw new Error('The scanner needs a host object (see host-contract.js).');
+  }
+  const missing = [];
+  for (const path of REQUIRED_FUNCTIONS) {
+    const [first, second] = path.split('.');
+    const value = second ? host[first] && host[first][second] : host[first];
+    if (typeof value !== 'function') missing.push(path);
+  }
+  if (missing.length > 0) {
+    throw new Error(`The scanner's host "${host.name || 'unnamed'}" is missing: ${missing.join(', ')}.`);
+  }
+  return host;
+}
