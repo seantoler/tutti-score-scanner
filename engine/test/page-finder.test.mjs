@@ -81,3 +81,22 @@ test('corners that moved, a sharper picture and a changed picture are told apart
   const other = shrink(fakePhoto({ width: 1600, height: 2136, staves: 3 }), 10);
   assert.ok(pictureChange(small.rgba, other.rgba) > 1);
 });
+
+test('the edge follows the paper, and a page held still has hardly moved', async () => {
+  const { pageMoved } = await import('../src/page-finder.js');
+  const page = findPage(small.rgba, small.width, small.height);
+  assert.equal(page.edge.length, 36);
+  // every point of the edge lies on the paper's rim: within 4% of the rectangle fake-music.mjs paints
+  for (const [x, y] of page.edge) {
+    const onRim = Math.min(Math.abs(x - 0.1), Math.abs(x - 0.9), Math.abs(y - 0.06), Math.abs(y - 0.94)) < 0.04;
+    assert.ok(onRim, `edge point ${x.toFixed(2)}, ${y.toFixed(2)} is off the paper's rim`);
+  }
+  assert.equal(pageMoved(page, page), 0);
+  assert.equal(pageMoved(null, page), 1);
+  // the same page with the camera moved a tenth of the picture to the side
+  const shifted = cut(small, 0.1, 0, 1, 1);
+  const wide = { width: small.width, height: small.height, rgba: new Uint8Array(small.rgba.length).fill(40) };
+  for (let y = 0; y < shifted.height; y++) wide.rgba.set(shifted.rgba.subarray(y * shifted.width * 4, (y + 1) * shifted.width * 4), y * wide.width * 4);
+  const moved = pageMoved(page, findPage(wide.rgba, wide.width, wide.height));
+  assert.ok(moved > 0.06 && moved < 0.2, `moved ${moved}`);
+});

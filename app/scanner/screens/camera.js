@@ -34,16 +34,19 @@
 import { element, button, countOf } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
-import { findPage, cornersMoved, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
+import { findPage, pageMoved, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
 
 // Auto capture's choice, kept while the app is open (Settings, step 8, will keep it for good).
 let autoCapture = true;
 
+// Tuned for a phone held in the hand (Sean, Dec 7, 2026: the first numbers only worked on a stand).
 const LOOK_EVERY = 140;        // milliseconds between looks at the camera's picture
-const STILL = 0.015;           // the page's corners may move this share of the picture and still count as still
-const HOLD_FOR = 1300;         // milliseconds the page must stay still before a photo takes itself
-const SHARP_ENOUGH = 0.6;      // of the sharpest this scene has looked: under it, the camera is still focusing
-const PAGE_TURNED = 7;         // how much the picture must change (0–255) before the next photo may take itself
+const STILL = 0.035;           // the page may move this share of the picture between looks and still count as still
+const HOLD_FOR = 700;          // milliseconds the page must stay still before a photo takes itself
+const SHARP_ENOUGH = 0.4;      // of the sharpest this scene has looked lately: under it, the camera is still focusing
+const SHARP_FADES = 0.95;      // "the sharpest lately" fades this much each look, so one sharp moment can't block for long
+const PAGE_TURNED = 10;        // how much the picture must change between two looks (0–255) to count as a page being turned
+const OUTLINE_FOLLOWS = 0.5;   // how far the drawn outline moves toward the newly found one each look: calm, not jumpy
 
 const PROBLEM_WORDS = {
   none: 'Looking for the page…',
@@ -190,9 +193,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     try {
       const photo = camera ? await camera.takePhoto() : (await host.pickPhotos({ camera: true }))[0];
       if (photo && !closed) {
-        // What the camera saw as this photo was taken: the next one waits for it to change.
-        const small = camera && camera.frame ? camera.frame({ longSide: 200 }) : null;
-        takenPicture = small ? small.rgba.slice() : null;
+        takenLock = true;
         await keepPhoto(photo);
       }
     } catch (error) {
@@ -207,8 +208,10 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   }
 
   // --- Looking for the page: the outline, the message, Auto ---------------------------
-  let takenPicture = null;       // the small picture as the last photo was taken; null once the page was turned
-  let lastCorners = null;
+  let takenLock = false;         // true from a photo until its page is turned: no second photo of the same page
+  let lastLook = null;           // the last look's answer
+  let lastSmall = null;          // the last look's small picture
+  let shownEdge = null;          // the outline as drawn, eased from look to look
   let stillSince = 0;
   let sharpest = 0;              // the sharpest this scene has looked
   let looking = null;
@@ -219,16 +222,21 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     frame.dataset.state = kind;
   }
 
-  function drawOutline(corners, filled) {
-    if (!corners) {
+  function drawOutline(edge, filled) {
+    if (!edge) {
+      shownEdge = null;
       overlay.hidden = true;
       return;
     }
-    const points = corners.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(' ');
+    // Eased toward the new edge, so the outline follows the page without jumping about.
+    shownEdge = shownEdge && shownEdge.length === edge.length
+      ? edge.map(([x, y], k) => [shownEdge[k][0] + OUTLINE_FOLLOWS * (x - shownEdge[k][0]), shownEdge[k][1] + OUTLINE_FOLLOWS * (y - shownEdge[k][1])])
+      : edge;
+    const points = shownEdge.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join(' ');
     outline.setAttribute('points', points);
     fill.setAttribute('points', points);
-    // The fill rises from the page's lowest corner to its highest as the wait runs out.
-    const top = Math.min(...corners.map((corner) => corner[1])), bottom = Math.max(...corners.map((corner) => corner[1]));
+    // The fill rises from the page's lowest point to its highest as the wait runs out.
+    const top = Math.min(...shownEdge.map((point) => point[1])), bottom = Math.max(...shownEdge.map((point) => point[1]));
     const height = (bottom - top) * Math.max(0, Math.min(1, filled));
     clipBox.setAttribute('y', (bottom - height).toFixed(4));
     clipBox.setAttribute('height', height.toFixed(4));
@@ -240,59 +248,58 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     const small = camera.frame({ longSide: 200 });
     if (!small) return;
     const page = findPage(small.rgba, small.width, small.height);
+    const moved = pageMoved(lastLook, page);
+    const changed = pictureChange(lastSmall, small.rgba);
+    lastLook = page;
+    lastSmall = small.rgba.slice();
+    // A page being turned: the page goes out of view, or the picture changes a lot between two looks.
+    if (takenLock && (!page.found || changed > PAGE_TURNED)) takenLock = false;
     if (!page.found) {
-      lastCorners = null;
       stillSince = 0;
       sharpest = 0;
-      takenPicture = null;       // no page in view: it is being turned or changed
       drawOutline(null, 0);
       say(PROBLEM_WORDS.none, 'looking');
       return;
     }
-    const moved = cornersMoved(lastCorners, page.corners);
-    lastCorners = page.corners;
     if (page.problem) {
       stillSince = 0;
-      drawOutline(page.corners, 0);
+      drawOutline(page.edge, 0);
       say(PROBLEM_WORDS[page.problem], 'problem');
       return;
     }
-    // The page just photographed is still there: wait for the picture to change.
-    if (takenPicture) {
-      if (pictureChange(takenPicture, small.rgba) < PAGE_TURNED) {
-        const count = (piece && piece.pages ? piece.pages.length : 0);
-        drawOutline(page.corners, 0);
-        say(count ? `Page ${count} taken. Turn the page.` : 'Taken. Turn the page.', 'taken');
-        return;
-      }
-      takenPicture = null;
-      sharpest = 0;
+    // The page just photographed is still there: wait for it to be turned.
+    if (takenLock) {
+      const count = (piece && piece.pages ? piece.pages.length : 0);
+      stillSince = 0;
+      drawOutline(page.edge, 0);
+      say(count ? `Page ${count} taken. Turn the page.` : 'Taken. Turn the page.', 'taken');
+      return;
     }
     if (moved > STILL) {
       stillSince = 0;
-      drawOutline(page.corners, 0);
+      drawOutline(page.edge, 0);
       say('Hold still', 'problem');
       return;
     }
-    // In focus? The middle of the picture at full size, against the sharpest it has looked.
+    // In focus? The middle of the picture at full size, against the sharpest it has looked lately.
     const middle = camera.frame({ centerSize: 256 });
     const sharp = middle ? sharpnessOf(middle.rgba, middle.width, middle.height) : 0;
-    if (sharp > sharpest) sharpest = sharp;
+    sharpest = Math.max(sharp, sharpest * SHARP_FADES);
     if (sharpest > 0 && sharp < SHARP_ENOUGH * sharpest) {
       stillSince = 0;
-      drawOutline(page.corners, 0);
+      drawOutline(page.edge, 0);
       say('Focusing…', 'problem');
       return;
     }
     const now = Date.now();
     if (!stillSince) stillSince = now;
     if (!autoCapture) {
-      drawOutline(page.corners, 0);
+      drawOutline(page.edge, 0);
       say('Ready', 'ready');
       return;
     }
     const waited = (now - stillSince) / HOLD_FOR;
-    drawOutline(page.corners, waited);
+    drawOutline(page.edge, waited);
     say('Hold still…', 'ready');
     if (waited >= 1) takePhoto();
   }

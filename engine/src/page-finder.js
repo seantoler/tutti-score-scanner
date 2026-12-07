@@ -20,6 +20,9 @@
 //   findPage(rgba, width, height) → {
 //     found:    true when a sheet is in view
 //     corners:  [[x, y] × 4] top-left, top-right, bottom-right, bottom-left, as fractions 0–1 of the picture
+//     edge:     [[x, y] × 36] the page's edge as it really runs (curved on a curved page), clockwise, for drawing
+//     center:   [x, y] the middle of the paper; cover: the paper's share of the picture (both steady from look
+//               to look, where a corner jumps about: use pageMoved to tell whether the page is held still)
 //     area:     the sheet's share of the picture, 0–1
 //     problem:  null, or 'none' (no sheet), 'far' (too small), 'cut' (runs off two or more sides of
 //               the picture), 'dark' (too little light)
@@ -27,6 +30,7 @@
 //   }
 // Meant for pictures about 160 to 240 px on the long side.
 //
+//   pageMoved(before, after)      how far the page moved between two looks (its middle and its size)
 //   cornersMoved(before, after)   how far the corners moved between two looks
 //   sharpnessOf(rgba, w, h)       how sharp a picture is (to wait for the camera's focus)
 //   pictureChange(before, after)  how much two small pictures differ (to see a page being turned)
@@ -151,6 +155,46 @@ function cornersOf(pixels, width, height) {
   return [topLeft, topRight, bottomRight, bottomLeft];
 }
 
+// The page's edge as it really runs, for drawing: a curved page has curved edges, which four
+// corners joined by straight lines cut across. Points along each side, clockwise from the top
+// left corner, as fractions of the picture. Along a side the edge may bow up to 6% of the
+// picture away from the straight line between its corners; further than that is a finger or
+// a notch, and the straight line's point is used instead.
+const EDGE_POINTS = 9, MOST_BOW = 0.06;
+function edgeOf(pixels, width, height, corners) {
+  const left = new Float64Array(height).fill(Infinity), right = new Float64Array(height).fill(-Infinity);
+  const top = new Float64Array(width).fill(Infinity), bottom = new Float64Array(width).fill(-Infinity);
+  for (const i of pixels) {
+    const x = i % width, y = (i / width) | 0;
+    if (x < left[y]) left[y] = x;
+    if (x > right[y]) right[y] = x;
+    if (y < top[x]) top[x] = y;
+    if (y > bottom[x]) bottom[x] = y;
+  }
+  const [topLeft, topRight, bottomRight, bottomLeft] = corners;
+  // One side: from corner a to corner b; across says whether the side runs across the picture
+  // (top, bottom) or down it (left, right); found gives the area's edge for a column or row.
+  function side(a, b, across, found, size) {
+    const points = [];
+    for (let k = 0; k < EDGE_POINTS; k++) {
+      const t = k / EDGE_POINTS;
+      const straight = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+      const at = Math.max(0, Math.min((across ? width : height) - 1, Math.round((across ? straight[0] * width : straight[1] * height))));
+      const edge = found[at] / size;
+      const real = Number.isFinite(edge) && Math.abs(edge - (across ? straight[1] : straight[0])) <= MOST_BOW;
+      if (k === 0 || !real) points.push(straight);
+      else points.push(across ? [straight[0], edge] : [edge, straight[1]]);
+    }
+    return points;
+  }
+  return [
+    ...side(topLeft, topRight, true, top, height),
+    ...side(topRight, bottomRight, false, right, width),
+    ...side(bottomRight, bottomLeft, true, bottom, height),
+    ...side(bottomLeft, topLeft, false, left, width),
+  ];
+}
+
 // The share of the picture inside a four-cornered shape (the shoelace sum).
 function areaOf(corners) {
   let sum = 0;
@@ -168,7 +212,7 @@ export function findPage(rgba, width, height) {
   const mask = new Uint8Array(gray.length);
   for (let i = 0; i < gray.length; i++) mask[i] = gray[i] > level ? 1 : 0;
 
-  const nothing = { found: false, corners: null, area: 0, problem: 'none', paper: 0 };
+  const nothing = { found: false, corners: null, edge: null, center: null, cover: 0, area: 0, problem: 'none', paper: 0 };
   let pixels = largestArea(mask, width, height);
   if (!pixels || pixels.length < NOT_A_SHEET * gray.length) return nothing;
 
@@ -204,7 +248,11 @@ export function findPage(rgba, width, height) {
   if (sidesOff >= 2) problem = 'cut';
   else if (area < TOO_SMALL) problem = 'far';
   else if (paper < TOO_DARK) problem = 'dark';
-  return { found: true, corners, area, problem, paper };
+  let sumX = 0, sumY = 0;
+  for (const i of pixels) { sumX += i % width; sumY += (i / width) | 0; }
+  const center = [sumX / pixels.length / width, sumY / pixels.length / height];
+  const cover = pixels.length / gray.length;
+  return { found: true, corners, edge: edgeOf(pixels, width, height, corners), center, cover, area, problem, paper };
 }
 
 // How far the corners moved between two looks, as a share of the picture (the largest move of any corner).
@@ -216,6 +264,16 @@ export function cornersMoved(before, after) {
     if (moved > most) most = moved;
   }
   return most;
+}
+
+// How far the page moved between two looks (two findPage answers), as a share of the picture:
+// how far its middle went, plus how much its size changed. Steadier than the corners, which
+// jump when a fingertip or a curl of the page changes which point lies furthest out.
+export function pageMoved(before, after) {
+  if (!before || !after || !before.found || !after.found) return 1;
+  const shift = Math.hypot(after.center[0] - before.center[0], after.center[1] - before.center[1]);
+  const grew = Math.abs(Math.sqrt(after.cover) - Math.sqrt(before.cover));
+  return shift + grew;
 }
 
 // How sharp a picture is: the spread of its second differences (a Laplacian's variance).
