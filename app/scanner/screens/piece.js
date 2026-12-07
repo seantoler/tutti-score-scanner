@@ -16,6 +16,7 @@
 
 import { element, button, icon } from '../dom.js';
 import { isWaiting } from '../cleaner.js';
+import { goTo } from '../router.js';
 
 // The kind of pages last chosen in Export's menu, kept while the app is open
 // (Settings, step 8, will keep it for good).
@@ -290,7 +291,12 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     }
   }
 
-  takePhotos.addEventListener('click', () => addPhotos(true), { signal });
+  // Take photos opens the camera that stays open (screens/camera.js); a host without one uses the phone's own.
+  takePhotos.addEventListener('click', () => {
+    if (!host.openCamera) { addPhotos(true); return; }
+    addMenu.hidePopover();
+    goTo(`/piece/${encodeURIComponent(pieceId)}/camera`);
+  }, { signal });
   fromGallery.addEventListener('click', () => addPhotos(false), { signal });
 
   // --- Export -------------------------------------------------------------------------

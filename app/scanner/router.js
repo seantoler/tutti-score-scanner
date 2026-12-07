@@ -9,6 +9,7 @@
 //   #/library?q=mermaid&work=The+Little+Mermaid&sort=title   the Library, with its search and filters
 //   #/new                                                    New piece
 //   #/piece/<id>                                             a piece's page
+//   #/piece/<id>/camera                                      its camera, photos one after another
 //   #/piece/<id>/details, /pages, /view/<page number>         its other screens
 
 export function readAddress() {

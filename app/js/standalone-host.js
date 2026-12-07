@@ -127,6 +127,76 @@ function pickPhotos({ camera } = {}) {
   });
 }
 
+// --- The camera that stays open -------------------------------------------------
+//
+// The browser's own camera stream (getUserMedia), shown in a <video>. A
+// browser only gives it to a page served over https (or at localhost);
+// elsewhere, and where permission is refused, the answer says so and the
+// scanner falls back on pickPhotos. A photo is taken at the camera's full
+// size where the browser can (ImageCapture, on Android); otherwise it is the
+// frame the video shows, at the largest size the camera streams.
+
+async function openCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return { problem: 'unavailable' };
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } },
+    });
+  } catch (error) {
+    return { problem: error && error.name === 'NotAllowedError' ? 'refused' : 'unavailable' };
+  }
+  const track = stream.getVideoTracks()[0];
+  const view = document.createElement('video');
+  view.autoplay = true;
+  view.muted = true;
+  view.playsInline = true;       // iOS: stay in the page instead of opening full screen
+  view.srcObject = stream;
+
+  let stillCamera = null;
+  if (typeof ImageCapture === 'function') {
+    try {
+      stillCamera = new ImageCapture(track);
+    } catch {
+      stillCamera = null;
+    }
+  }
+
+  // The frame the video shows, as a JPEG.
+  function frameFromVideo() {
+    const canvas = document.createElement('canvas');
+    canvas.width = view.videoWidth;
+    canvas.height = view.videoHeight;
+    canvas.getContext('2d').drawImage(view, 0, 0);
+    return new Promise((resolve, reject) => {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The camera gave no picture.'))), 'image/jpeg', 0.95);
+    });
+  }
+
+  async function takePhoto() {
+    if (stillCamera) {
+      try {
+        const can = await stillCamera.getPhotoCapabilities();
+        const largest = can.imageWidth && can.imageHeight ? { imageWidth: can.imageWidth.max, imageHeight: can.imageHeight.max } : {};
+        return await stillCamera.takePhoto(largest);
+      } catch {
+        // fall through to the video's frame
+      }
+    }
+    return frameFromVideo();
+  }
+
+  return {
+    view,
+    takePhoto,
+    close() {
+      for (const each of stream.getTracks()) each.stop();
+      view.srcObject = null;
+    },
+  };
+}
+
 // --- PDFs out ------------------------------------------------------------------
 
 function downloadPdf(blob, name) {
@@ -519,6 +589,7 @@ export function makeStandaloneHost() {
     library,
     files,
     pickPhotos,
+    openCamera,
     exportPdf,
     saveFile,
     toast,

@@ -97,7 +97,26 @@ export function newPieceScreen({ host, signal, cleaner }) {
     }
   }
 
-  takePhotos.addEventListener('click', () => addPhotos(true), { signal });
+  // Take photos: the piece is saved with its details and no pages yet, and its camera
+  // opens (screens/camera.js). A host without a camera that stays open uses the phone's own.
+  async function openCamera() {
+    if (!form || busy) return;
+    if (!host.openCamera) { addPhotos(true); return; }
+    const details = form.values();
+    if (!details.title) {
+      form.showTitleProblem('Give the piece a title first.');
+      return;
+    }
+    busy = true;
+    try {
+      const saved = await host.library.save({ ...details, pages: [] });
+      goTo(`/piece/${encodeURIComponent(saved.id)}/camera`);
+    } catch {
+      host.toast({ kind: 'error', text: 'The piece couldn\'t be saved. There may not be enough room on this device.' });
+      busy = false;
+    }
+  }
+  takePhotos.addEventListener('click', openCamera, { signal });
   fromGallery.addEventListener('click', () => addPhotos(false), { signal });
 
   // The library gives the boxes their suggestions.

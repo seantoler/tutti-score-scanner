@@ -36,6 +36,7 @@ import { element } from './dom.js';
 import { libraryScreen } from './screens/library.js';
 import { newPieceScreen } from './screens/new-piece.js';
 import { pieceScreen } from './screens/piece.js';
+import { cameraScreen } from './screens/camera.js';
 import { comingSoonScreen } from './screens/coming-soon.js';
 import { createCleaner } from './cleaner.js';
 import { countOf } from './dom.js';
@@ -80,6 +81,8 @@ function backLink(back) {
 }
 
 function screenFor(address) {
+  // A piece's camera has its own screen: #/piece/<id>/camera.
+  if (address.screen === 'piece' && address.sub === 'camera') return cameraScreen;
   return SCREENS[address.screen] || comingSoonScreen;
 }
 

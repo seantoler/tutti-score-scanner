@@ -11,6 +11,7 @@ The screens approved on the Doop canvas "Tutti Score Scanner" (page "Phone scree
 | 6.1 | Viewer: Cleaned and Photo tabs, swipe, pinch to zoom; Done and Edit pages on the left | 4 | |
 | 6.2 | Edit details; Edit pages (reorder, turn, touch up, ⋯ Retake and Delete page with Undo, + Add pages menu, settings, long lists scrolling above them) | 6, 5, 5b, 5c | |
 | 7 | Export ▾: Send to an app…, Save to Downloads (a toast says where), Print, Grayscale or Black and white (the menu stays open) | 3c | Done early (Dec 7, 2026), so pages can be judged as PDFs |
+| 7b | Camera that stays open: Take photos opens it, the round button takes photos one after another, the last page and "3 pages · 1 cleaning" at the lower left, Done | 7 | Built (Dec 7, 2026); needs Sean's phone |
 | 8 | Settings (storage and removing originals, backup and restore, defaults, two-page order), device tests, GitHub Pages | not drawn yet | |
 
 The engine's own phase (3: one engine, both tunings, the automated check, speed on the Pixel 6) needs the test photos, which live only on Sean's computer; it is run there.
@@ -36,3 +37,12 @@ The engine's own phase (3: one engine, both tunings, the automated check, speed 
 - Suggestion boxes no longer show "Add … as new": what is typed is simply kept. Enter keeps it (or the lit suggestion), closes the list and moves to the next box; picking a suggestion moves on too. The Instruments box keeps the keyboard so the next one can be typed.
 - A page's × (top right of its picture, once the piece's pages are all done) deletes it after the "Are you sure?" question. Sean asked for this ahead of Edit pages (6.2), which will add reordering, turning and Undo.
 - The timing message (`?timing`) now fades by itself, and the flattening model is loaded as soon as the app opens instead of with the first photo.
+
+## Notes on 7b: the camera that stays open (Dec 7, 2026)
+
+- Take photos (New piece, and + Add pages on a piece's page) now opens `#/piece/<id>/camera`. From New piece the piece is saved first with its details and no pages, so leaving the camera without a photo leaves a piece with no pages.
+- The camera comes from the host (`host.openCamera`, host-contract.js): the browser's camera stream in a `<video>`. A photo is taken at the camera's full size where the browser can (ImageCapture, Chrome on Android); elsewhere it is the video's frame, which is smaller. **To check on the Pixel 6 and iPad: the size in pixels of the photos it gives** (Export ▾ with `?originals`), against 3072 × 4080 from the phone's own camera.
+- **A browser gives the camera only to a page served over https or at localhost.** At `http://192.168.…` (the phone test over Wi-Fi) the screen says the camera can't be shown and the round button opens the phone's own camera, one photo at a time. To try the real thing on the phone before the app is on GitHub Pages: in Chrome on the phone open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add the computer's address (for example `http://192.168.4.66:8080`), choose Enabled and relaunch.
+- The last page at the lower left goes to the piece's page until the viewer (6.1) is built.
+- Tested in a phone-sized Chrome with a made-up camera, light and dark: two photos taken one after another, both joined the piece and were queued for cleaning; Done returns to the piece.
+- Wanted later (Sean): a live outline of the page, messages about what to fix, and automatic capture once the page is in view. vFlat Scan's messages seen so far: "Looking for something to scan…", "Too close to the document". Choose from gallery stays on the piece's page.

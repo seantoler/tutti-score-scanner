@@ -37,6 +37,11 @@
 //   showBack({ label, address } | null)  the top bar's "← Library" link for the screen shown;
 //                        null shows the app's own name. Without it, each screen
 //                        puts its back link at its own top.
+//   openCamera()         → Promise of a camera that stays open, for photos one after another:
+//                        { view (an element showing what the camera sees, for the module to place),
+//                          takePhoto() → Promise of the photo (a Blob, as large as the device gives),
+//                          close() }, or { problem: 'refused' | 'unavailable' } when there is none.
+//                        Without it, Take photos uses pickPhotos({ camera: true }), one photo at a time.
 //   saveFile(blob, fileName)  saves any file where the device keeps downloads. Used only for
 //                        handing over a piece's original photos when testing (?originals).
 //   showWork(entries)    the top bar's status line while pages are cleaned; [] takes it away.
