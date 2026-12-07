@@ -86,9 +86,7 @@ const keep = pages.filter((_, i) => !opt.skip.includes(i));
 if (!keep.length) { console.error('No pages came out.'); process.exit(1); }
 // all pages share one staff width so they line up when you turn pages (same rule as the app)
 const ws = keep.map(k => k.pg.Wr).sort((a, b) => a - b);
-let staffPx = Math.min(ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.75))], (pageW - 0.5) * DPI);
-// a preflattened page shows the whole sheet, title to copyright line: make sure the tallest one fits
-if (opt.flat || opt.model) for (const k of keep) staffPx = Math.min(staffPx, k.pg.Wr * (pageH - 0.5) * DPI / (k.pg.cb - k.pg.ct + 1));
+const staffPx = Math.min(ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.75))], (pageW - 0.5) * DPI);
 if (opt.report) keep.forEach(k => console.log(`PAGE ${k.name} staves=${k.pg.staves}`));
 const PW = Math.round(pageW * DPI), PH = Math.round(pageH * DPI), imgs = [];
 if (opt.pgm) fs.mkdirSync(opt.pgm, { recursive: true });

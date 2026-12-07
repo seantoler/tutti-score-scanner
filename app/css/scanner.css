@@ -26,6 +26,8 @@
   --scanner-suggestions-width: 16rem;         /* a suggestion list at least, under a narrow box */
   --scanner-detail-row-space: 0.1875rem;      /* above and below a details row: 3px */
   --scanner-detail-label: 6rem;               /* a details row's name column on the piece's page: 96px */
+  --scanner-page-remove-circle: 1.625rem;      /* the × on a page: the circle drawn (26px) inside its 44px tap area */
+  --scanner-page-remove-reach: 0.5rem;         /* how far that tap area hangs over the page's corner */
   --scanner-bar-button: 2.5rem;                /* the buttons in a bar pinned at the window's foot: 40px (Sean, Nov 30, 2026), Tutti's .button size */
   --scanner-export-menu-width: 17.5rem;        /* Export's menu */
   --scanner-export-gap: 0.75rem;               /* between an entry's icon and its words */
@@ -581,6 +583,39 @@
   gap: var(--space-tiny);
   min-width: 0;
 }
+
+/* × on a page's top right corner deletes it: a round button on the paper's surface,
+   its tap area the full 44px though the circle drawn is smaller. */
+.score-scanner .scanner-page-tile { position: relative; }
+
+.score-scanner .scanner-page-remove {
+  position: absolute;
+  top: calc(var(--scanner-page-remove-reach) * -1);
+  right: calc(var(--scanner-page-remove-reach) * -1);
+  width: var(--tap-target);
+  height: var(--tap-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font-size: var(--text-body);
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
+.score-scanner .scanner-page-remove::before {
+  content: "";
+  position: absolute;
+  width: var(--scanner-page-remove-circle);
+  height: var(--scanner-page-remove-circle);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface);
+  border: 1px solid var(--color-control-border);
+  z-index: -1;
+}
+
+.score-scanner .scanner-page-remove { z-index: 1; isolation: isolate; }
 
 /* A page is paper: white in both themes, lifted off the background. */
 .score-scanner .scanner-page-picture {

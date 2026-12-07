@@ -176,7 +176,33 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     const label = element('span', waiting || page.failed ? 'scanner-page-number muted' : 'scanner-page-number', caption);
     tile.setAttribute('aria-label', cleaning ? `Page ${number}, cleaning` : `Page ${number}${waiting ? ', waiting' : ''}${page.failed ? ', couldn’t be cleaned' : ''}`);
     tile.append(frame, label);
+    // × takes a page out of the piece (after the "Are you sure?" question). It is offered once the
+    // piece's pages are all done, so nothing is removed from under the cleaner. Sean, Dec 7, 2026:
+    // a quick way out for a bad page until Edit pages (step 6.2) is built.
+    if (!status && !isWaiting(page)) {
+      const remove = element('button', 'scanner-page-remove', '×');
+      remove.type = 'button';
+      remove.setAttribute('aria-label', `Delete page ${number}`);
+      remove.addEventListener('click', () => deletePage(page, number), { signal });
+      tile.append(remove);
+    }
     return tile;
+  }
+
+  async function deletePage(page, number) {
+    const sure = await host.ask({ title: `Delete page ${number}?`, text: 'Its photo and its cleaned page are removed from this device.', action: 'Delete page', danger: true });
+    if (!sure) return;
+    const fresh = await host.library.get(pieceId);
+    if (!fresh) return;
+    fresh.pages = (fresh.pages || []).filter((other) => other.id !== page.id);
+    await host.library.save(fresh);
+    // A photo of an open book is shared by its two pages: it goes only when neither is left.
+    const stillUsed = new Set(fresh.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey]));
+    for (const key of [page.photoKey, page.cleanKey, page.previewKey]) {
+      if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
+    }
+    host.toast({ kind: 'success', text: `Page ${number} deleted.` });
+    await reload();
   }
 
   function statusForPiece() {

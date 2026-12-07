@@ -256,7 +256,7 @@ export function createCleaner(host) {
     if (SHOW_TIMING && answer && answer.timing) {
       const seconds = (milliseconds) => (milliseconds / 1000).toFixed(1);
       const how = answer.timing.usedModel ? `model ${seconds(answer.timing.model)} s, engine ${seconds(answer.timing.engine)} s` : 'engine alone, no model file';
-      host.toast({ kind: 'info', text: `Photo ${photoNumber}: ${seconds(answer.timing.total)} s (${how}).` });
+      host.toast({ kind: 'success', text: `Photo ${photoNumber}: ${seconds(answer.timing.total)} s (${how}).` }); // fades by itself
     }
     const failedHere = replacements.filter((made) => made.failed);
     if (failedHere.length > 0) {
@@ -350,6 +350,8 @@ export function createCleaner(host) {
     makePdf,
     // Finds every page still waiting (after the app was closed mid-way) and carries on.
     async start() {
+      // Get the flattening model loaded now, so the first photo doesn't wait for it.
+      ask({ type: 'warm' }).catch(() => {});
       const all = await host.library.list();
       let added = 0;
       for (const piece of all) added += queuePiece(piece);

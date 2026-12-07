@@ -98,3 +98,30 @@ page edges, and is one 31 MB file where ArbDR needs three.
 - First trial, in a desktop test browser on a small server: about 9.5 s a page with the model
   (two passes), against 3.5 s with the engine alone. Phone and tablet times to come from Sean.
 - Still to decide: whether the 31 MB model file goes into the repository (needed for GitHub Pages).
+
+## Whole-sheet sizing (Dec 7, 2026)
+
+Sean's first real piece in the app (White Christmas, uneven light) came out badly: pages shrunk with wide
+white margins, the right side of pages cut off, and patches of staves and notes missing. One cause ran
+through all of it: the page's size, its side limits and its "dirt in the margins" clean-up all trusted how
+far the staves had been traced, and in dim light they were traced short. A preflattened page now works
+this way instead:
+
+- **Size and edges come from the sheet the model unrolled**, not from the staves: the sheet is fitted to
+  the page and centred, each page on its own. One bad page can no longer shrink or enlarge the others.
+- **Staff lines only straighten up and down.** Left to right the model's picture is kept as it is.
+  Beyond the end of a traced line the correction is carried on level.
+- **Margin clean-up is measured from the widest staves on the page** (furthest left, furthest right), so a
+  staff traced short cannot have its own notes taken for dirt. Tall dark lines out there (the sheet's
+  edge, the binding) are removed.
+- **A cut at the top or bottom is believed only in the outer twelfth of the picture** (a title was being
+  cut where the light fell off).
+- **A page with no staves at all is kept** as the model left it, cleaned (words, pictures, a beginner's
+  pre-staff pages). Without the model step such a page is still refused.
+
+On the 18 test pages the staff numbers are unchanged (wobble 3.5%, tilt 0.02°) and edge dirt is 0.17%.
+The White Christmas photos themselves have not been run: they are needed in the test folder.
+
+Not solved here, found with the Piano Adventures book: colored pictures are erased (the engine removes
+colored things as clips and fingers) and pages are always upright 9 × 12 in, so a wide book's page comes
+out small. Both need a setting (keep color; page shape).

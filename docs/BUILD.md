@@ -34,3 +34,5 @@ The engine's own phase (3: one engine, both tunings, the automated check, speed 
 
 - The buttons in the bar at the window's foot are 40px tall (`--scanner-bar-button`).
 - Suggestion boxes no longer show "Add … as new": what is typed is simply kept. Enter keeps it (or the lit suggestion), closes the list and moves to the next box; picking a suggestion moves on too. The Instruments box keeps the keyboard so the next one can be typed.
+- A page's × (top right of its picture, once the piece's pages are all done) deletes it after the "Are you sure?" question. Sean asked for this ahead of Edit pages (6.2), which will add reordering, turning and Undo.
+- The timing message (`?timing`) now fades by itself, and the flattening model is loaded as soon as the app opens instead of with the first photo.

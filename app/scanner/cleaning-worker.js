@@ -16,6 +16,7 @@
 //         its pixels as an ArrayBuffer handed over without copying;
 //         preview: a PNG of the page as it will look in the PDF, small.
 //
+//   { type: 'warm', job }   load the flattening model now. Answer: { type: 'warmed', job, usedModel }.
 //   { type: 'pdf', job, pages, mode }
 //       pages: every cleaned page's data, in order; mode 'gray' or 'bw'.
 //       Answer: { type: 'pdf', job, pdf (a Blob) }, with 'progress' messages on the way.
@@ -237,7 +238,13 @@ async function makePdf(message) {
   postMessage({ type: 'pdf', job, pdf: new Blob([bytes], { type: 'application/pdf' }) });
 }
 
-const WORK = { clean, preview: redraw, pdf: makePdf };
+// Loads the model ahead of the first photo (the app asks as soon as it opens).
+async function warm(message) {
+  const ready = Boolean(await loadModel());
+  postMessage({ type: 'warmed', job: message.job, usedModel: ready });
+}
+
+const WORK = { clean, preview: redraw, pdf: makePdf, warm };
 
 // One message at a time, in the order they came.
 let queue = Promise.resolve();

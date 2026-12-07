@@ -380,7 +380,13 @@ function flattenPage(src, opt, log) {
     }
     staves.sort((a, b) => middle(a) - middle(b));
   }
-  if (staves.length < 2) throw new Error('Could not find enough staves on this page');
+  // opt.preflattened: a flattening model has already unrolled the whole sheet. The staff lines then only
+  // do fine straightening up and down; the page keeps the model's own width, edges and proportions, so a
+  // staff that was traced badly (dim light, a hand) cannot cut the page short or change its size. A page
+  // with no staves at all (words, pictures, a beginner's pre-staff music) is kept as the model left it.
+  const pre = !!opt.preflattened;
+  if (staves.length < 2 && !pre) throw new Error('Could not find enough staves on this page');
+  if (pre && staves.length < 2) staves.length = 0;
   log('Measuring the page curve');
   const curves = [], xl = [], xr = [], ym = [], sXL = [], sXR = [], sYM = [];
   for (const st of staves) {
@@ -391,18 +397,18 @@ function flattenPage(src, opt, log) {
     const base = robustSpline(X, Y, 350, 3);
     for (const l of st) {
       const o2 = median(l.x.map((x, k) => l.y[k] - base(x)));
-      curves.push(x => base(x) + o2); xl.push(a_); xr.push(b_); ym.push(base(xm) + o2);
+      // on a preflattened page a line is followed only as far as it was traced, then carried on level
+      curves.push(pre ? x => base(x < a_ ? a_ : x > b_ ? b_ : x) + o2 : x => base(x) + o2); xl.push(a_); xr.push(b_); ym.push(base(xm) + o2);
     }
     sXL.push(a_); sXR.push(b_); sYM.push(base(xm) + median(st[2].x.map((x, k) => st[2].y[k] - base(x))));
   }
-  const fL = endFit(sYM, sXL), fR = endFit(sYM, sXR);
+  const noStaves = staves.length === 0;
+  if (noStaves) { curves.push(() => 0); ym.push(0); sXL.push(0.1 * w); sXR.push(0.9 * w); sYM.push(0); }
+  const fL = noStaves ? () => 0.1 * w : endFit(sYM, sXL), fR = noStaves ? () => 0.9 * w : endFit(sYM, sXR);
   const XL = ym.map(fL), XR = ym.map(fR);
   const staffSrc = median(XR.map((v, i) => v - XL[i]));
   const edges = {};
-  // opt.preflattened: a flattening model has already unrolled the page, so its top and bottom
-  // edges are the picture's own edges. Staff lines then do only the fine straightening.
-  const pre = !!opt.preflattened;
-  for (const which of ['top', 'bot']) {
+  for (const which of pre ? [] : ['top', 'bot']) {
     const c0 = which === 'top' ? curves[0] : curves[curves.length - 1], ex = [], ey = [];
     for (let x = 10; x < w - 10; x += 15) {
       const yl = Math.round(c0(x)); if (yl <= 0 || yl >= h) continue;
@@ -422,7 +428,6 @@ function flattenPage(src, opt, log) {
   // are left out.
   let cutTop = 0, cutBot = h - 1;
   if (pre) {
-    delete edges.top; delete edges.bot;
     const hist = new Uint32Array(256); for (let i = 0; i < w * h; i += 7) hist[g[i]]++;
     let c = 0, m = 0; const half = w * h / 14; while (m < 255 && (c += hist[m]) < half) m++;
     const xa = Math.round(median(sXL)), xb = Math.round(median(sXR)), isPaper = y => { // nearly all of the row is as bright as the row's own paper (shade near an edge is allowed for)
@@ -432,7 +437,9 @@ function flattenPage(src, opt, log) {
     const run = 20, y0 = Math.max(0, Math.round(ym[0])), y1 = Math.min(h - 1, Math.round(ym[ym.length - 1]));
     let good = 0; for (let y = 0; y < y0; y++) { good = isPaper(y) ? good + 1 : 0; if (good >= run) { cutTop = y - run + 1 + 6; break; } }
     good = 0; for (let y = h - 1; y > y1; y--) { good = isPaper(y) ? good + 1 : 0; if (good >= run) { cutBot = y + run - 1 - 6; break; } }
-    const sp0 = median(staves.map((_, i) => (ym[i * 5 + 4] - ym[i * 5]) / 4));
+    // a cut is only believed in the outer twelfth of the picture: further in, it would be a gap in the print
+    if (cutTop > h / 12) cutTop = 0; if (cutBot < h - h / 12) cutBot = h - 1;
+    const sp0 = noStaves ? 0.005 * h : median(staves.map((_, i) => (ym[i * 5 + 4] - ym[i * 5]) / 4));
     // The model can smear the last sliver of table or binding into upright streaks along the top and bottom.
     // Streaks look the same from one row to the next for many rows; print never does. They only
     // happen in the outer twentieth of the picture, so only that part is searched, going outward.
@@ -441,18 +448,20 @@ function flattenPage(src, opt, log) {
     for (let y = Math.max(y1 + Math.round(2 * sp0), Math.round(0.95 * h)), n = 0; y <= cutBot; y++) { n = streak(y) ? n + 1 : 0; if (n >= 10) { cutBot = y - n - 4; break; } }
     for (let y = Math.min(y0 - Math.round(2 * sp0), Math.round(0.05 * h)), n = 0; y >= cutTop; y--) { n = streak(y) ? n + 1 : 0; if (n >= 10) { cutTop = y + n + 8; break; } }
   }
-  const spacing = median(staves.map((_, i) => (ym[i * 5 + 4] - ym[i * 5]) / 4));
+  const spacing = noStaves ? 0.005 * h : median(staves.map((_, i) => (ym[i * 5 + 4] - ym[i * 5]) / 4));
   const pageH = opt.pageH * DPI;
   let sy, how;
   if (edges.top && edges.bot) { sy = pageH / (edges.top.dist + ym[ym.length - 1] - ym[0] + edges.bot.dist); how = 'paper'; }
   else { sy = (opt.pageW - 1.13) * DPI / staffSrc; how = 'staff'; }
+  // a preflattened sheet is sized to fill the page, whichever of its width or height gets there first
+  if (pre) { sy = Math.min(opt.pageW * DPI / w, pageH / h); how = noStaves ? 'model' : 'staff'; }
   const guides = curves.slice(), GL = XL.slice(), GR = XR.slice(), Yk = ym.map(v => (v - ym[0]) * sy);
   if (edges.top) { guides.unshift(edges.top.f); GL.unshift(fL(edges.top.y)); GR.unshift(fR(edges.top.y)); Yk.unshift(-edges.top.dist * sy); }
   if (edges.bot) { guides.push(edges.bot.f); GL.push(fL(edges.bot.y)); GR.push(fR(edges.bot.y)); Yk.push(Yk[Yk.length - 1] + edges.bot.dist * sy); }
   const y0k = Yk[0]; for (let i = 0; i < Yk.length; i++) Yk[i] -= y0k;
   const K = guides.length;
   log('Flattening');
-  const Wr = staffSrc * sy, M = Math.round(0.8 * DPI), OW = Math.round(Wr + 2 * M), X0 = M;
+  const M = pre ? 0 : Math.round(0.8 * DPI), Wr = pre ? Math.round(w * sy) : staffSrc * sy, OW = Math.round(Wr + 2 * M), X0 = M;
   const PADT = pre ? Math.round(ym[0] * sy) : edges.top ? 0 : Math.round(1.3 * DPI);
   const PADB = pre ? Math.round((h - ym[ym.length - 1]) * sy) : edges.bot ? 0 : Math.round(1.3 * DPI);
   const HT = Math.round(Yk[K - 1] + PADT + PADB) + 1;
@@ -464,24 +473,24 @@ function flattenPage(src, opt, log) {
     const bw = Math.min(BW, OW - jb);
     for (let c = 0; c < bw; c++) {
       const j = jb + c, u = (j - X0) / Wr;
-      for (let k = 0; k < K; k++) { xk[k] = GL[k] + u * (GR[k] - GL[k]); yk[k] = guides[k](xk[k]); }
+      for (let k = 0; k < K; k++) { xk[k] = pre ? j / sy : GL[k] + u * (GR[k] - GL[k]); yk[k] = guides[k](xk[k]); }
       let p = 0;
       for (let r = 0; r < HT; r++) {
         const Y = r - PADT; let a, b;
-        if (Y <= Yk[0]) { a = 0; b = 1; } else if (Y >= Yk[K - 1]) { a = K - 2; b = K - 1; }
+        if (Y <= Yk[0]) { a = 0; b = K > 1 ? 1 : 0; } else if (Y >= Yk[K - 1]) { a = K > 1 ? K - 2 : 0; b = K - 1; }
         else { while (p < K - 2 && Yk[p + 1] < Y) p++; a = p; b = p + 1; }
         const t = (Y - Yk[a]) / ((Yk[b] - Yk[a]) || 1);
         mx[r * BW + c] = xk[a] + t * (xk[b] - xk[a]);
         // above the first staff and below the last, a preflattened page keeps the nearest staff line's
         // shape (a parallel copy) instead of stretching the tiny difference between two lines a space apart
-        my[r * BW + c] = pre && Y < Yk[0] ? yk[0] + (Y - Yk[0]) / sy : pre && Y > Yk[K - 1] ? yk[K - 1] + (Y - Yk[K - 1]) / sy : yk[a] + t * (yk[b] - yk[a]);
+        my[r * BW + c] = pre && Y <= Yk[0] ? yk[0] + (Y - Yk[0]) / sy : pre && Y >= Yk[K - 1] ? yk[K - 1] + (Y - Yk[K - 1]) / sy : yk[a] + t * (yk[b] - yk[a]);
       }
     }
     for (let r = 0; r < HT; r++) {
       const Y = r - PADT, rowBad = (edges.top && Y < 12) || (edges.bot && Y > Yk[K - 1] - 12);
       for (let c = 0; c < bw; c++) {
         const j = jb + c, o = r * OW + j, sx = mx[r * BW + c], syy = my[r * BW + c];
-        if (rowBad || j < X0 - bandPad || j > X0 + Wr + bandPad || sx < 0 || syy < 0 || sx >= w - 1 || syy >= h - 1) { bad[o] = 1; continue; }
+        if (rowBad || (!pre && (j < X0 - bandPad || j > X0 + Wr + bandPad)) || sx < 0 || syy < 0 || sx >= w - 1 || syy >= h - 1) { bad[o] = 1; continue; }
         const ix = sx | 0, iy = syy | 0, fx = sx - ix, fy = syy - iy, i0 = iy * w + ix;
         if (syy < cutTop || syy > cutBot) { bad[o] = 1; continue; }
         const si = ((syy + 0.5) | 0) * w + ((sx + 0.5) | 0);
@@ -540,17 +549,40 @@ function flattenPage(src, opt, log) {
       for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) if (CC.lab[y * OW + x] === k) v[y * OW + x] = 255;
     }
   }
-  if (pre) // a thumb's shadow, the next page, the binding: broad dark shapes in the side margins. Print out there
-  // (braces, bar numbers, instrument names) is made of thin strokes, so anything thicker than a notehead goes.
+  if (pre) // a thumb's shadow, the next page, the binding: broad dark shapes along the sheet's left and right edges.
+  // Print out there (braces, bar numbers, instrument names) is made of thin strokes, so anything thicker than a
+  // notehead goes. "The sides" are measured from the staff that reaches furthest left and the one that reaches
+  // furthest right, so a staff traced too short (dim light, a hand) cannot have its own notes taken for dirt.
   {
     const sp = spacing * sy, r = Math.max(4, Math.round(0.75 * sp)), keepIn = Math.round(0.1 * DPI);
+    const staffL = Math.min(...sXL) * sy, staffR = Math.max(...sXR) * sy;
+    const lo = staffL - keepIn, hi = staffR + keepIn;
     const dk = new Uint8Array(OW * HT); for (let i = 0; i < dk.length; i++) dk[i] = v[i] < 200 ? 1 : 0;
     const core = erodeMask(dk, OW, HT, r), q = new Int32Array(OW * HT), seen = new Uint8Array(OW * HT); let qh = 0, qt = 0;
-    const lo = X0 - keepIn, hi = X0 + Wr + keepIn;
     for (let i = 0; i < core.length; i++) if (core[i]) { const x = i % OW; if (x < lo || x > hi) { seen[i] = 1; q[qt++] = i; } }
     const push = i => { if (!seen[i] && dk[i]) { const x = i % OW; if (x < lo + keepIn || x > hi - keepIn) { seen[i] = 1; q[qt++] = i; } } };
     while (qh < qt) { const i = q[qh++], x = i % OW; if (x > 0) push(i - 1); if (x < OW - 1) push(i + 1); if (i >= OW) push(i - OW); if (i < OW * HT - OW) push(i + OW); }
     const gone = dilateMask(seen, OW, HT, 5); for (let i = 0; i < gone.length; i++) if (gone[i]) v[i] = 255;
+    // The sheet's own edge, the binding or the next page's edge shows as a tall dark line right at the side.
+    // Partly a quarter inch or more clear of the widest staves, taller than four staff spaces, and never reaching
+    // in as far as the staves themselves: that is such a line (it may lean a little). Nothing printed in the
+    // side margins is that tall, and a final barline is joined to its staff, which reaches far inside.
+    const clear = Math.round(0.25 * DPI), zl = staffL - clear, zr = staffR + clear;
+    const done = new Uint8Array(OW * HT), tall = 4 * sp;
+    for (let s0 = 0; s0 < OW * HT; s0++) {
+      const x0 = s0 % OW; if (done[s0] || v[s0] >= 200 || (x0 >= zl && x0 <= zr)) continue;
+      let h0 = 0, t0 = 0, top = HT, bot = 0, minX = OW, maxX = 0; done[s0] = 1; q[t0++] = s0;
+      while (h0 < t0) {
+        const i = q[h0++], x = i % OW, y = (i / OW) | 0;
+        if (y < top) top = y; if (y > bot) bot = y; if (x < minX) minX = x; if (x > maxX) maxX = x;
+        for (const j of [x > 0 ? i - 1 : -1, x < OW - 1 ? i + 1 : -1, i - OW, i + OW]) {
+          if (j < 0 || j >= OW * HT || done[j] || v[j] >= 200) continue;
+          done[j] = 1; q[t0++] = j;
+        }
+      }
+      const atLeft = maxX <= staffL, atRight = minX >= staffR;
+      if ((atLeft || atRight) && bot - top >= tall) for (let k = 0; k < t0; k++) v[q[k]] = 255;
+    }
   }
   if (pre) // An erased thumb leaves bits of its outline and shadow just outside the erased patch. Any mark that
   // touches the patch and lies wholly within a quarter inch of it goes with it. Print beside a thumb does not
@@ -819,7 +851,7 @@ function placement(pg, PW, PH, staffPx) {
   return { k, outL, offY };
 }
 function compose(pg, PW, PH, staffPx) {
-  if (pg.pre) return composeWhole(pg, PW, PH, staffPx);
+  if (pg.pre) return composeWhole(pg, PW, PH);
   const { k, outL, offY } = placement(pg, PW, PH, staffPx);
   const out = new Uint8Array(PW * PH).fill(255), ix = new Int32Array(PW), fx = new Float32Array(PW);
   for (let x = 0; x < PW; x++) { const s = pg.X0 + (x - outL) / k; ix[x] = Math.floor(s); fx[x] = s - ix[x]; }
@@ -833,10 +865,11 @@ function compose(pg, PW, PH, staffPx) {
 
 
 /* ---------- previews, touch-up, PDF output ---------- */
-// A preflattened page is the whole sheet, so it is scaled the same amount both ways
-// (staff width sets the size) and its print is centred top to bottom.
-function composeWhole(pg, PW, PH, staffPx) {
-  const k = staffPx / pg.Wr, outL = (PW - staffPx) / 2, offY = (PH - (pg.cb - pg.ct) * k) / 2 - pg.ct * k;
+// A preflattened page is the whole sheet: it is fitted to the page (the same amount both ways) and
+// centred, with the book's own margins. Its size does not depend on the staves found, nor on the
+// piece's other pages, so one badly lit page cannot shrink or enlarge the rest.
+function composeWhole(pg, PW, PH) {
+  const k = Math.min(PW / pg.W, PH / pg.H), outL = (PW - pg.W * k) / 2 + pg.X0 * k, offY = (PH - pg.H * k) / 2;
   const out = new Uint8Array(PW * PH).fill(255), ix = new Int32Array(PW), fx = new Float32Array(PW);
   for (let x = 0; x < PW; x++) { const s = pg.X0 + (x - outL) / k; ix[x] = Math.floor(s); fx[x] = s - ix[x]; }
   for (let y = 0; y < PH; y++) {
