@@ -610,6 +610,24 @@ function flattenPage(src, opt, log) {
       if (inside && touches) for (let k = 0; k < qt; k++) v[q[k]] = 255;
     }
   }
+  if (pre) // Scraps at the sheet's own edge: what is left of a fingertip or its shadow (gray, never as dark as print),
+  // and bits of the table or the binding that show past the paper (dark, and touching the side of the picture).
+  // Only marks that lie wholly within 0.4 in of the edge are looked at; printing keeps clear of a sheet's edge,
+  // and a page number or a letter out there is black and does not touch the side, so it stays.
+  {
+    const mk = new Uint8Array(OW * HT); let firstRow = HT, lastRow = -1;
+    for (let i = 0; i < mk.length; i++) if (v[i] < 200) { mk[i] = 1; const y = (i / OW) | 0; if (y < firstRow) firstRow = y; lastRow = y; }
+    const E = components(mk, OW, HT), edge = Math.round(0.4 * DPI), sum = new Float64Array(E.n + 1);
+    for (let i = 0; i < mk.length; i++) if (E.lab[i]) sum[E.lab[i]] += v[i];
+    const goes = new Uint8Array(E.n + 1);
+    for (let k = 1; k <= E.n; k++) {
+      const [bx0, by0, bx1, by1] = E.boxes[k];
+      if (!(bx1 < edge || bx0 >= OW - edge || by1 < firstRow + edge || by0 > lastRow - edge)) continue;
+      const gray = sum[k] / E.areas[k] >= 140, atSide = bx0 <= 2 || bx1 >= OW - 3;
+      if (gray || atSide) goes[k] = 1;
+    }
+    for (let i = 0; i < mk.length; i++) if (goes[E.lab[i]]) v[i] = 255;
+  }
   const darkM = new Uint8Array(OW * HT); for (let i = 0; i < darkM.length; i++) darkM[i] = v[i] < 170 ? 1 : 0;
   const C = components(darkM, OW, HT), big = new Uint8Array(OW * HT);
   for (let i = 0; i < big.length; i++) if (C.lab[i] && C.areas[C.lab[i]] >= 12) big[i] = 1;

@@ -142,3 +142,12 @@ Rubank p. 27 (set `rubank-8-phone`), where the page is whole and flat but 10 of 
 White Christmas p. 141 has 10 of 12 staves traced; a few small marks stay at the page edges; Happy
 Holiday p. 63 shows a slanted line at the lower right (the next page's edge) and Rubank p. 27 a line
 under the music.
+
+### Scraps at the sheet's edge (Dec 7, 2026, later)
+
+Sean's second set (`white-christmas-v2-phone`, fingers holding the top edge) came out whole from the app
+on his phone (wobble 2.9%, edge dirt 0.14%), with small marks left at the edges: gray scraps of fingertips
+and their shadow, and dark bits of table or binding past the paper. A mark that lies wholly within 0.4 in
+of the sheet's edge now goes if it is gray (never as dark as print) or touches the side of the picture.
+Black print out there (a page number's digit) stays. On the 22 model-step pages every removal was checked:
+all were edge marks, none was print.

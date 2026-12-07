@@ -116,3 +116,30 @@ test('without the model step, a page with no staves is still refused', () => {
   const [page] = processImage(photo.rgba, photo.width, photo.height, { profile: 'phone', parts: [[0, 1]], eraseColor: true, pageW: 9, pageH: 12 });
   assert.ok(page.error, 'the old path cannot flatten a page without staves');
 });
+
+// A fake page that fills the whole picture, as the model step leaves it: the table around it is cut away.
+function sheetOnly(photo) {
+  const left = Math.round(photo.width * 0.1) + 4, top = Math.round(photo.height * 0.06) + 4;
+  const width = photo.width - 2 * left, height = photo.height - 2 * top, rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) rgba.set(photo.rgba.subarray(((y + top) * photo.width + left) * 4, ((y + top) * photo.width + left + width) * 4), y * width * 4);
+  return { rgba, width, height };
+}
+
+test('gray scraps and dark bits at the very edge of the sheet go, but black print near the edge stays', () => {
+  const INK = [25, 25, 25], SMUDGE = [160, 160, 160];
+  const darkIn = (sheet, x0, x1) => {
+    const [page] = processImage(sheet.rgba, sheet.width, sheet.height, { profile: 'phone', parts: [[0, 1]], eraseColor: true, pageW: 9, pageH: 12, preflattened: true });
+    assert.equal(page.error, undefined, `the engine gave up: ${page.error}`);
+    const scale = page.W / sheet.width; let dark = 0;
+    for (let y = 0; y < page.H; y++) for (let x = Math.round(x0 * scale); x < Math.round(x1 * scale); x++) if (page.buf[y * page.W + x] < 200) dark++;
+    return dark;
+  };
+  const sheet = sheetOnly(fakePhoto({ staves: 8 }));
+  paintBox(sheet, 30, 1500, 60, 1540, SMUDGE);                    // a fingertip's leftover shadow, gray
+  paintBox(sheet, sheet.width - 40, 2000, sheet.width, 2020, INK); // the table showing past the paper, at the very side
+  paintBox(sheet, 50, 900, 62, 930, INK);                         // a black printed mark near the edge (a page number's digit)
+  assert.equal(darkIn(sheet, 20, 70) > 100, true, 'the black printed mark should stay');
+  const smudgeOnly = sheetOnly(fakePhoto({ staves: 8 })); paintBox(smudgeOnly, 30, 1500, 60, 1540, SMUDGE);
+  assert.equal(darkIn(smudgeOnly, 20, 70), 0, 'the gray scrap should be gone');
+  assert.equal(darkIn(sheet, sheet.width - 45, sheet.width), 0, 'the dark bit at the side should be gone');
+});

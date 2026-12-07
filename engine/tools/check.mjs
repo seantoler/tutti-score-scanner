@@ -30,8 +30,10 @@ const sets = [
   // With the model step, page 2 comes out whole and flat but only 10 of its 12 staves are traced (Dec 7, 2026).
   { set: 'rubank-8-phone', profile: 'phone', staves: [12, 12], modelStaves: [12, 10] },
   // Added Dec 7, 2026: taken in the app under a desk lamp, with glare and a hand beside the page. Model step
-  // only. Counts read off the printed pages (to be confirmed by Sean); page 2 is whole, with 10 of 12 traced.
+  // only. Counts confirmed by Sean; page 2 is whole, with 10 of 12 traced.
   { set: 'white-christmas-phone', profile: 'phone', modelOnly: true, staves: [11, 12, 12, 12], modelStaves: [11, 10, 12, 12] },
+  // The same four pages taken again in the app the same day, fingers holding the top edge.
+  { set: 'white-christmas-v2-phone', profile: 'phone', modelOnly: true, staves: [11, 12, 12, 12], modelStaves: [11, 10, 12, 12] },
 ];
 const model = process.argv.includes('--model') ? path.join(root, 'engine/models/flattener-dewarp.onnx') : null;
 if (model && !fs.existsSync(model)) { console.log('No model file at engine/models/flattener-dewarp.onnx. See docs/MODEL-FLATTENING.md.'); process.exit(1); }
