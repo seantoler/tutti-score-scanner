@@ -540,6 +540,45 @@
   overflow-wrap: anywhere;
 }
 
+/* The title is a button: tapping it renames the piece. The dotted underline says so (Doop frame 3b). */
+.score-scanner .scanner-title-button {
+  display: inline;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+  cursor: text;
+}
+
+.score-scanner .scanner-title-button:hover {
+  background: none;
+}
+
+.score-scanner .scanner-title-box {
+  width: 100%;
+  font: inherit;
+}
+
+/* Edit details: a bare link at the right, under the rows. */
+.score-scanner .scanner-edit-details {
+  display: block;
+  width: fit-content;
+  margin: 0 0 var(--space-small) auto;
+}
+
+.score-scanner .scanner-bar-button {
+  min-height: var(--scanner-bar-button);
+  display: inline-flex;
+  align-items: center;
+}
+
 /* Work, Composer, Book…: the name in a muted column, the words on one line. */
 .score-scanner .scanner-details {
   margin: 0 0 var(--space);

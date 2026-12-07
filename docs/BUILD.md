@@ -61,3 +61,14 @@ The engine's own phase (3: one engine, both tunings, the automated check, speed 
 - **So they don't fight:** a tap to focus starts the wait again; Auto never fires while the camera is focusing or the page is moving; looking at the picture stops while a photo is being taken; cleaning runs in its own worker, apart from the camera.
 - Tested in a phone-sized Chrome with a made-up camera playing two of Sean's photos with a dark gap between (a page turn): each page was outlined, filled and taken once, five photos in a row with no double takes. Focus control can't be tried there: it needs the Pixel 6.
 - Not done: a blur check on the photo after it is taken; the outline's four numbers (0.3 of the picture for "closer", 1.3 s, and so on) are first guesses to tune on the phone.
+
+## Notes on Edit details and renaming (Dec 7, 2026; part of 5.2 and 6.2, built early at Sean's word)
+
+- The piece's page: tapping the title (dotted underline) turns it into a box; Enter or tapping away keeps the new name, Escape puts the old one back (frame 3b). An "Edit details" link sits under the details rows ("Add details" when there are none).
+- `#/piece/<id>/details` (frame 6): New piece's boxes without the title, filled in, with Save and Cancel pinned at the window's foot. Enter saves too.
+- Still to come from 5.2: ⋯ with Delete piece. Edit pages (6.2) is being reconsidered: Sean would rather reorder and delete pages on the piece's own page (hold a page to select, as on a phone's home screen) than on a separate screen. Needs a new mockup.
+
+## Sean's second try of the camera (Dec 7, 2026)
+
+- Auto only fired with the phone on a stand, and the outline struggled on curved pages: both retuned (see the commit "Camera: Auto works in the hand…"). Tap to focus worked; no page was taken twice or skipped.
+- Photos 1 and 2 of that set were soft (taken by hand with Auto off). A blur check on the kept photo is still to do.

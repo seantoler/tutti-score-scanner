@@ -60,8 +60,16 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   const pictureAddresses = new Map(); // file key → picture address, kept while the screen shows
   let piece = null;
 
-  const heading = element('h1', 'scanner-piece-heading', '');
+  // The title is renamed by tapping it (its dotted underline says so): it turns into a box,
+  // Enter or tapping away keeps the new name, Escape puts the old one back.
+  const heading = element('h1', 'scanner-piece-heading');
+  const titleButton = element('button', 'scanner-title-button', '');
+  titleButton.type = 'button';
+  titleButton.title = 'Rename';
+  heading.append(titleButton);
   const details = element('dl', 'scanner-details');
+  const editDetails = element('a', 'button-link scanner-edit-details', 'Edit details');
+  editDetails.href = `#/piece/${encodeURIComponent(pieceId)}/details`;
   const pagesHeading = element('div', 'scanner-pages-heading');
   pagesHeading.append(element('h2', '', 'Pages'));
   const grid = element('ol', 'scanner-page-grid');
@@ -149,7 +157,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   addMenu.append(addList);
   bar.append(exportButton, exportMenu, addPages, addMenu);
 
-  root.append(heading, details, pagesHeading, grid, bar);
+  root.append(heading, details, editDetails, pagesHeading, grid, bar);
 
   // --- Drawing ---------------------------------------------------------------------
   async function pictureFor(key) {
@@ -161,8 +169,44 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     return pictureAddress;
   }
 
+  function rename() {
+    if (!piece) return;
+    const box = element('input', 'scanner-title-box');
+    box.type = 'text';
+    box.value = piece.title;
+    box.setAttribute('aria-label', 'Title');
+    box.autocapitalize = 'words';
+    let finished = false;
+    async function finish(keepIt) {
+      if (finished) return;
+      finished = true;
+      const name = box.value.trim();
+      if (keepIt && name && name !== piece.title) {
+        try {
+          const current = await host.library.get(pieceId);
+          if (current) await host.library.save({ ...current, title: name });
+        } catch {
+          host.toast({ kind: 'error', text: 'The new title couldn’t be saved.' });
+        }
+      }
+      heading.replaceChildren(titleButton);
+      await reload();
+      titleButton.focus();
+    }
+    box.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+      if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+    });
+    box.addEventListener('blur', () => finish(true));
+    heading.replaceChildren(box);
+    box.focus();
+    box.select();
+  }
+  titleButton.addEventListener('click', rename, { signal });
+
   function drawDetails() {
-    heading.textContent = piece.title;
+    titleButton.textContent = piece.title;
+    editDetails.textContent = detailRows(piece).length ? 'Edit details' : 'Add details';
     const rows = detailRows(piece);
     details.hidden = rows.length === 0;
     details.replaceChildren(...rows.map(([label, words]) => {

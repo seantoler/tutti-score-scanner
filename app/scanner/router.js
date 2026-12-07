@@ -10,7 +10,8 @@
 //   #/new                                                    New piece
 //   #/piece/<id>                                             a piece's page
 //   #/piece/<id>/camera                                      its camera, photos one after another
-//   #/piece/<id>/details, /pages, /view/<page number>         its other screens
+//   #/piece/<id>/details                                     Edit details
+//   #/piece/<id>/pages, /view/<page number>                   its other screens (to come)
 
 export function readAddress() {
   const hash = window.location.hash.replace(/^#/, '') || '/library';

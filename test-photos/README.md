@@ -21,5 +21,6 @@ Put each set in its own folder here, then run `npm run check` in `engine/`:
 | `white-christmas-phone/` | 4 Pixel 6 photos taken in the app (wc-1, 3, 4, 5): White Christmas pp. 140–143, desk lamp glare, a hand beside the page. Model step only. `not-used/` holds a blurred accidental shot | 4 |
 | `white-christmas-v2-phone/` | 4 Pixel 6 photos taken in the app: the same pages again, fingers holding the top edge. Model step only | 4 |
 | `where-are-you-christmas-phone/` | 6 Pixel 6 photos taken in the app (Dec 7, 2026): a hand on the facing page, glare low on the page; way-3 is out of focus and way-5 is soft. Not a check set yet (staff counts not confirmed) | 6 |
+| `where-are-you-christmas-v2-phone/` | The same 6 pages taken again with the in-app camera's outline and Auto; way2-2 is out of focus, way2-1 soft. Not a check set yet | 6 |
 
 The originals are in Sean's "Scanning Comparisons" folder (Mountain Duck, My Files); the sets added Nov 30, 2026 are in D:\Documents\Tutti Score Scanner, one folder per piece.
