@@ -457,6 +457,7 @@ function flattenPage(src, opt, log) {
   const PADB = pre ? Math.round((h - ym[ym.length - 1]) * sy) : edges.bot ? 0 : Math.round(1.3 * DPI);
   const HT = Math.round(Yk[K - 1] + PADT + PADB) + 1;
   const out = new Uint8Array(OW * HT), bad = new Uint8Array(OW * HT);
+  const clipOut = pre ? new Uint8Array(OW * HT) : null; // where a coloured thing (a thumb, a clip) was erased
   const xk = new Float64Array(K), yk = new Float64Array(K), bandPad = Math.round(0.35 * DPI);
   const BW = 64, mx = new Float32Array(BW * HT), my = new Float32Array(BW * HT);
   for (let jb = 0; jb < OW; jb += BW) {
@@ -483,7 +484,8 @@ function flattenPage(src, opt, log) {
         if (rowBad || j < X0 - bandPad || j > X0 + Wr + bandPad || sx < 0 || syy < 0 || sx >= w - 1 || syy >= h - 1) { bad[o] = 1; continue; }
         const ix = sx | 0, iy = syy | 0, fx = sx - ix, fy = syy - iy, i0 = iy * w + ix;
         if (syy < cutTop || syy > cutBot) { bad[o] = 1; continue; }
-        if (junk[((syy + 0.5) | 0) * w + ((sx + 0.5) | 0)]) { bad[o] = 1; continue; }
+        const si = ((syy + 0.5) | 0) * w + ((sx + 0.5) | 0);
+        if (junk[si]) { bad[o] = 1; if (clipOut && clips[si]) clipOut[o] = 1; continue; }
         out[o] = (g[i0] * (1 - fx) + g[i0 + 1] * fx) * (1 - fy) + (g[i0 + w] * (1 - fx) + g[i0 + w + 1] * fx) * fy;
       }
     }
@@ -549,6 +551,25 @@ function flattenPage(src, opt, log) {
     const push = i => { if (!seen[i] && dk[i]) { const x = i % OW; if (x < lo + keepIn || x > hi - keepIn) { seen[i] = 1; q[qt++] = i; } } };
     while (qh < qt) { const i = q[qh++], x = i % OW; if (x > 0) push(i - 1); if (x < OW - 1) push(i + 1); if (i >= OW) push(i - OW); if (i < OW * HT - OW) push(i + OW); }
     const gone = dilateMask(seen, OW, HT, 5); for (let i = 0; i < gone.length; i++) if (gone[i]) v[i] = 255;
+  }
+  if (pre) // An erased thumb leaves bits of its outline and shadow just outside the erased patch. Any mark that
+  // touches the patch and lies wholly within a quarter inch of it goes with it. Print beside a thumb does not
+  // touch the patch (a letter, a dot), or reaches beyond that distance (a staff line, a slur), so it stays.
+  {
+    const near = dilateMask(clipOut, OW, HT, Math.round(0.25 * DPI)), touch = dilateMask(clipOut, OW, HT, 4), n = OW * HT;
+    const seen = new Uint8Array(n), q = new Int32Array(n);
+    for (let s0 = 0; s0 < n; s0++) {
+      if (seen[s0] || !near[s0] || v[s0] >= 200) continue;
+      let qh = 0, qt = 0, inside = true, touches = touch[s0] === 1; seen[s0] = 1; q[qt++] = s0;
+      while (qh < qt) {
+        const i = q[qh++], x = i % OW;
+        for (const j of [x > 0 ? i - 1 : -1, x < OW - 1 ? i + 1 : -1, i - OW, i + OW]) {
+          if (j < 0 || j >= n || seen[j] || v[j] >= 200) continue;
+          seen[j] = 1; q[qt++] = j; if (!near[j]) inside = false; if (touch[j]) touches = true;
+        }
+      }
+      if (inside && touches) for (let k = 0; k < qt; k++) v[q[k]] = 255;
+    }
   }
   const darkM = new Uint8Array(OW * HT); for (let i = 0; i < darkM.length; i++) darkM[i] = v[i] < 170 ? 1 : 0;
   const C = components(darkM, OW, HT), big = new Uint8Array(OW * HT);
