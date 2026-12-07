@@ -329,7 +329,25 @@ export function createCleaner(host) {
     }
   }
 
+  // The piece's PDF as a Blob. Its pages must all be clean. mode: 'gray' or 'bw'.
+  async function makePdf(piece, mode, onProgress = () => {}) {
+    const pages = [];
+    const handOver = [];
+    for (const page of piece.pages || []) {
+      if (!page.clean || !page.cleanKey) continue;
+      const stored = await host.files.get(page.cleanKey);
+      if (!stored) throw new Error('A cleaned page is missing from this device.');
+      const pixels = await stored.arrayBuffer();
+      pages.push({ ...page.clean, pixels });
+      handOver.push(pixels);
+    }
+    if (pages.length === 0) throw new Error('This piece has no cleaned pages yet.');
+    const answer = await ask({ type: 'pdf', pages, mode }, onProgress, handOver);
+    return answer.pdf;
+  }
+
   return {
+    makePdf,
     // Finds every page still waiting (after the app was closed mid-way) and carries on.
     async start() {
       const all = await host.library.list();

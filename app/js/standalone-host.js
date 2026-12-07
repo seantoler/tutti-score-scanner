@@ -129,18 +129,61 @@ function pickPhotos({ camera } = {}) {
 
 // --- PDFs out ------------------------------------------------------------------
 
-async function exportPdf(blob, fileName) {
+function downloadPdf(blob, name) {
+  const address = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = address;
+  link.download = name;
+  link.hidden = true;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(address), 60000);
+  return 'downloaded';
+}
+
+// The print dialog for a PDF: it is opened in a frame nobody sees and that frame is printed.
+// Where a browser won't print a PDF that way (most phones), the PDF opens in its own tab,
+// where the browser's own Print is.
+function printPdf(blob) {
+  const address = URL.createObjectURL(blob);
+  setTimeout(() => URL.revokeObjectURL(address), 600000);
+  const onPhone = navigator.maxTouchPoints > 0 && !window.matchMedia('(pointer: fine)').matches;
+  if (onPhone) {
+    window.open(address, '_blank');
+    return 'printing';
+  }
+  const frame = document.createElement('iframe');
+  frame.hidden = true;
+  frame.src = address;
+  frame.addEventListener('load', () => {
+    try {
+      frame.contentWindow.focus();
+      frame.contentWindow.print();
+    } catch (error) {
+      window.open(address, '_blank');
+    }
+  });
+  document.body.append(frame);
+  setTimeout(() => frame.remove(), 600000);
+  return 'printing';
+}
+
+async function exportPdf(blob, fileName, way = 'share') {
   const name = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
-  const file = new File([blob], name, { type: 'application/pdf' });
+  if (way === 'print') return printPdf(blob);
+  if (way === 'save') return downloadPdf(blob, name);
 
   // Phones and tablets: the Share menu.
+  const file = new File([blob], name, { type: 'application/pdf' });
   if (navigator.canShare && navigator.canShare({ files: [file] })) {
     try {
       await navigator.share({ files: [file], title: name });
       return 'shared';
     } catch (error) {
       if (error && error.name === 'AbortError') return 'cancelled';
-      // Some browsers refuse a share they said they could do: fall through to the next way.
+      // A browser may refuse a share it said it could do (for one, when making
+      // the PDF took longer than it allows after the tap): save the file instead.
     }
   }
 
@@ -161,16 +204,7 @@ async function exportPdf(blob, fileName) {
   }
 
   // Everywhere else: a plain download.
-  const address = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = address;
-  link.download = name;
-  link.hidden = true;
-  document.body.append(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(address), 60000);
-  return 'downloaded';
+  return downloadPdf(blob, name);
 }
 
 // --- Toasts (Tutti Studio's templates/_toast.html, made in the page) --------

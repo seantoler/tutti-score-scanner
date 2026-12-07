@@ -106,7 +106,6 @@ function instrumentsField(id, startWith, suggestionsFor, signal) {
   attachSuggestions({
     input,
     heading: 'Instruments',
-    noun: 'instrument',
     choices: () => suggestionsFor().filter((choice) => !chosen.includes(choice.value)),
     onPick: (value) => {
       add(value);
@@ -193,7 +192,7 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
 
   form.append(work.holder, composer.holder, book.holder, pair, voiceType.holder, instruments.holder, arrangement.holder);
 
-  const suggest = (target, heading, noun, choices) => attachSuggestions({ input: target.input, heading, noun, choices, signal });
+  const suggest = (target, heading, noun, choices) => attachSuggestions({ input: target.input, heading, choices, signal });
   suggest(work, 'Works in your library', 'work', () => libraryValues(pieces, 'work'));
   suggest(composer, 'Composers in your library', 'composer', () => libraryValues(pieces, 'composer'));
   suggest(book, 'Books in your library', 'book', () => libraryValues(pieces, 'book'));

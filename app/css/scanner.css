@@ -26,6 +26,11 @@
   --scanner-suggestions-width: 16rem;         /* a suggestion list at least, under a narrow box */
   --scanner-detail-row-space: 0.1875rem;      /* above and below a details row: 3px */
   --scanner-detail-label: 6rem;               /* a details row's name column on the piece's page: 96px */
+  --scanner-bar-button: 2.5rem;                /* the buttons in a bar pinned at the window's foot: 40px (Sean, Nov 30, 2026), Tutti's .button size */
+  --scanner-export-menu-width: 17.5rem;        /* Export's menu */
+  --scanner-export-gap: 0.75rem;               /* between an entry's icon and its words */
+  --scanner-export-lead: 1.125rem;             /* an entry's icon, and the check mark's place */
+  --scanner-export-icon-drop: 0.1875rem;       /* lines the icon up with the first line of words */
   --scanner-page-tile: 6.5rem;                /* a page in the piece's grid at least: three across on a phone */
   --scanner-page-gap: 0.75rem;                /* between pages in the grid: 12px */
   --scanner-cleaning-shade: rgb(0 0 0 / 0.45); /* over the photo being cleaned, under its spinner */
@@ -644,6 +649,70 @@
 .score-scanner .scanner-export-button[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* The buttons in the bar at the window's foot are 40px tall, a little under the pills elsewhere. */
+.score-scanner .scanner-bottom-bar :is(.scanner-pill, .scanner-export-button) {
+  min-height: var(--scanner-bar-button);
+}
+
+/* Export's menu (Doop frame 3c): opens above the button. Each entry has an icon or a
+   check mark's place, its words, and a quieter note under them. */
+.scanner-export-button { anchor-name: --scanner-export; }
+
+@supports (position-area: block-start) {
+  .score-scanner .scanner-export-menu {
+    position-anchor: --scanner-export;
+    position-area: block-start span-inline-end;
+    position-try-fallbacks: flip-block;
+  }
+}
+
+.score-scanner .scanner-export-menu {
+  width: var(--scanner-export-menu-width);
+  max-width: calc(100vw - 2 * var(--space));
+}
+
+.score-scanner .scanner-export-item {
+  align-items: flex-start;
+  gap: var(--scanner-export-gap);
+  min-height: var(--tap-target);
+}
+
+.score-scanner .scanner-export-item .icon,
+.score-scanner .scanner-export-check {
+  flex: none;
+  width: var(--scanner-export-lead);
+  color: var(--color-text);
+}
+
+.score-scanner .scanner-export-item .icon svg {
+  width: var(--scanner-export-lead);
+  height: var(--scanner-export-lead);
+  margin-top: var(--scanner-export-icon-drop);
+}
+
+.score-scanner .scanner-export-check {
+  color: var(--color-accent);
+  font-weight: 700;
+}
+
+.score-scanner .scanner-export-note {
+  display: block;
+  font-size: var(--text-tiny);
+  color: var(--color-text-muted);
+}
+
+.score-scanner .scanner-export-heading {
+  margin: var(--space-small) var(--space-small) var(--space-tiny);
+  font-size: var(--text-small);
+  color: var(--color-text-muted);
+}
+
+.score-scanner .scanner-export-line {
+  border: 0;
+  border-top: 1px solid var(--color-divider);
+  margin: var(--space-tiny) 0;
 }
 
 /* + Add pages opens its menu above itself, at the window's foot. */

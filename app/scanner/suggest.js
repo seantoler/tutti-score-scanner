@@ -2,14 +2,15 @@
 //
 // Under the box, a short list of what the library already has that matches
 // the words typed ("Books in your library", each with how many pieces use
-// it), then "+ Add "…" as a new book" when the words are new. Typing never
-// has to pick from the list: whatever is in the box is kept.
+// it). Typing never has to pick from the list: whatever is in the box is
+// kept, so new words need no "Add" line (Sean, Nov 30, 2026).
 //
-// Keyboard: ↓ and ↑ move through the list, Enter picks, Escape closes it
-// and keeps the words. Screen readers hear it as a combo box with a list
+// Keyboard: ↓ and ↑ move through the list; Enter picks the lit one, or
+// with none lit keeps the words typed; either way the list closes and the
+// keyboard moves on to the next box. Escape closes it and keeps the words. Screen readers hear it as a combo box with a list
 // (role="combobox", aria-expanded, aria-activedescendant).
 
-import { element, icon } from './dom.js';
+import { element } from './dom.js';
 
 let listCount = 0;
 
@@ -39,12 +40,12 @@ function withMatchInBold(value, typed) {
 // options:
 //   input        the text box
 //   heading      "Books in your library"
-//   noun         "book": the Add line says "Add "…" as a new book"
 //   choices()    [{ value, count? }] to suggest from, called each time the list opens
-//   onPick(value) optional: called when a choice or Add is picked (Instruments adds a chip)
+//   onPick(value) optional: called with a picked choice, or the words typed when Enter is
+//                pressed (Instruments adds a chip and keeps the keyboard for the next one)
 //   most         how many to show at once (8)
 //   signal       removes the listeners when the screen goes
-export function attachSuggestions({ input, heading, noun, choices, onPick, most = 8, signal }) {
+export function attachSuggestions({ input, heading, choices, onPick, most = 8, signal }) {
   listCount += 1;
   const listId = `scanner-suggestions-${listCount}`;
   const box = element('div', 'scanner-suggestions');
@@ -69,10 +70,21 @@ export function attachSuggestions({ input, heading, noun, choices, onPick, most 
     active = -1;
   }
 
+  // The keyboard goes to the form's next box (or button), as Tab would take it.
+  function moveOn() {
+    const all = input.form ? [...input.form.elements] : [];
+    const later = all.slice(all.indexOf(input) + 1);
+    const next = later.find((field) => !field.disabled && !field.hidden && field.type !== 'hidden' && field.tabIndex >= 0 && field.offsetParent !== null);
+    if (next) next.focus();
+  }
+
+  // Keeps a value: a box with its own onPick (Instruments) handles it and keeps the
+  // keyboard for the next one; any other box moves the keyboard on.
   function pick(value) {
     input.value = value;
     close();
     if (onPick) onPick(value);
+    else moveOn();
   }
 
   function setActive(index) {
@@ -97,7 +109,6 @@ export function attachSuggestions({ input, heading, noun, choices, onPick, most 
       return firstStarts - secondStarts;
     });
     const shown = matching.slice(0, most);
-    const exact = all.some((choice) => plain(choice.value) === plain(typed));
 
     rows = [];
     box.replaceChildren();
@@ -113,14 +124,6 @@ export function attachSuggestions({ input, heading, noun, choices, onPick, most 
       rows.push({ element: row, value: choice.value });
       box.append(row);
     });
-    if (typed && !exact) {
-      const add = element('div', 'menu-item scanner-suggestion scanner-suggestion-add');
-      add.id = `${listId}-add`;
-      add.setAttribute('role', 'option');
-      add.append(icon('plus'), element('span', '', `Add "${typed}" as a new ${noun}`));
-      rows.push({ element: add, value: typed });
-      box.append(add);
-    }
     for (const row of rows) {
       // pointerdown, not click: the box would lose the keyboard first and close the list.
       row.element.addEventListener('pointerdown', (event) => {
@@ -147,9 +150,12 @@ export function attachSuggestions({ input, heading, noun, choices, onPick, most 
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
       setActive((active + step + rows.length) % rows.length);
-    } else if (event.key === 'Enter' && !box.hidden && active >= 0) {
+    } else if (event.key === 'Enter') {
+      // Never sends the form: Enter in these boxes means "keep this and go on".
       event.preventDefault();
-      pick(rows[active].value);
+      if (!box.hidden && active >= 0) pick(rows[active].value);
+      else if (onPick && !input.value.trim()) close();
+      else pick(input.value.trim());
     } else if (event.key === 'Escape' && !box.hidden) {
       event.preventDefault();
       close();

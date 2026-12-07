@@ -24,7 +24,11 @@
 //   files.get(key)       → Promise of the Blob, or null
 //   files.remove(key)    → Promise
 //   pickPhotos({ camera }) → Promise of the chosen photos (File[]); camera true opens the camera
-//   exportPdf(blob, fileName) → Promise of 'shared', 'saved', 'downloaded' or 'cancelled'
+//   exportPdf(blob, fileName, way) → Promise of 'shared', 'saved', 'downloaded', 'printing' or 'cancelled'
+//                        way 'share': the device's Share menu (forScore, OneDrive, email…);
+//                        way 'save': straight to the Downloads folder (or a Save dialog);
+//                        way 'print': the print dialog. A host that can't do the way asked
+//                        does the nearest thing, and its answer says which.
 //   toast({ kind, text })     kind 'success' (fades after 5 s), 'info' or 'error' (stay until ×)
 //   ask({ title, text, action, danger }) → Promise of true (the action) or false (Cancel):
 //                        Tutti's "Are you sure?" question, the action button first, Cancel last

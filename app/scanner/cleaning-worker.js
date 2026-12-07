@@ -16,6 +16,9 @@
 //         its pixels as an ArrayBuffer handed over without copying;
 //         preview: a PNG of the page as it will look in the PDF, small.
 //
+//   { type: 'pdf', job, pages, mode }
+//       pages: every cleaned page's data, in order; mode 'gray' or 'bw'.
+//       Answer: { type: 'pdf', job, pdf (a Blob) }, with 'progress' messages on the way.
 //   { type: 'preview', job, page, staffWidths }
 //       → { type: 'previewed', job, preview }   the page drawn again when the
 //         piece's other pages change the shared staff width.
@@ -33,7 +36,7 @@
 // device, with the saved copy of ONNX Runtime Web in app/vendor/. Without
 // the file, or if the model can't start, the engine works alone as before.
 
-import { processImage, compose, detectLayout, downscale, DPI } from '../../engine/src/score-engine.js';
+import { processImage, compose, detectLayout, downscale, buildPdf, deflate, toBits600, DPI } from '../../engine/src/score-engine.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
 import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
 
@@ -213,13 +216,36 @@ async function redraw(message) {
   postMessage({ type: 'previewed', job: message.job, preview });
 }
 
+// The piece's PDF: every page drawn at its full size, the staves the same width on each.
+//   mode 'gray': 300 dpi with soft shading kept. mode 'bw': 600 dpi, pure black and white.
+async function makePdf(message) {
+  const { job, pages, mode } = message;
+  const staffWidth = sharedStaffWidth(pages);
+  const images = [];
+  for (let index = 0; index < pages.length; index += 1) {
+    const page = { ...pages[index], buf: new Uint8Array(pages[index].pixels) };
+    const full = compose(page, PAGE_WIDTH, PAGE_HEIGHT, staffWidth);
+    if (mode === 'bw') {
+      const bits = toBits600(full, PAGE_WIDTH, PAGE_HEIGHT);
+      images.push({ data: await deflate(bits.data), w: bits.w, h: bits.h, bpc: 1 });
+    } else {
+      images.push({ data: await deflate(full), w: PAGE_WIDTH, h: PAGE_HEIGHT, bpc: 8 });
+    }
+    postMessage({ type: 'progress', job, fraction: (index + 1) / pages.length });
+  }
+  const bytes = await buildPdf(images, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES);
+  postMessage({ type: 'pdf', job, pdf: new Blob([bytes], { type: 'application/pdf' }) });
+}
+
+const WORK = { clean, preview: redraw, pdf: makePdf };
+
 // One message at a time, in the order they came.
 let queue = Promise.resolve();
 
 self.onmessage = (event) => {
   const message = event.data;
   queue = queue
-    .then(() => (message.type === 'clean' ? clean(message) : redraw(message)))
+    .then(() => WORK[message.type](message))
     .catch((error) => postMessage({ type: 'failed', job: message.job, message: String((error && error.message) || error) }));
 };
 

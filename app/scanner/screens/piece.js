@@ -6,14 +6,26 @@
 // a spinner over its photo and the ones after it say "waiting"; each
 // turns into its clean page as soon as it is done (cleaner.js tells this
 // screen). At the bottom: Export ▾ (greyed until every page is clean) and
-// + Add pages (Take photos or Choose from gallery).
+// + Add pages (Take photos or Choose from gallery). Export's menu is Doop
+// frame 3c: Send to an app…, Save to Downloads, Print, then the kind of
+// pages (Grayscale or Black and white), which stays chosen while the app is open.
 //
 // Still to come (docs/BUILD.md): renaming by tapping the title, Edit
 // details and ⋯ Delete piece (5.2); opening a page in the viewer (6.1);
-// Edit pages (6.2); Export's menu (7).
+// Edit pages (6.2).
 
-import { element, button } from '../dom.js';
+import { element, button, icon } from '../dom.js';
 import { isWaiting } from '../cleaner.js';
+
+// The kind of pages last chosen in Export's menu, kept while the app is open
+// (Settings, step 8, will keep it for good).
+let exportMode = 'gray';
+
+// A name a file may have on any device: the piece's title without the marks file systems refuse.
+function fileNameFor(piece) {
+  const name = (piece.title || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return `${name || 'Sheet music'}.pdf`;
+}
 
 function newId() {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -58,6 +70,41 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   const bar = element('div', 'scanner-bottom-bar');
   const exportButton = button('filled', 'Export ▾');
   exportButton.classList.add('scanner-export-button');
+  exportButton.setAttribute('aria-haspopup', 'menu');
+  const exportMenu = element('div', 'chip-menu scanner-export-menu');
+  exportMenu.id = 'scanner-export-menu';
+  exportMenu.setAttribute('popover', 'auto');
+  exportMenu.setAttribute('role', 'menu');
+  exportMenu.setAttribute('aria-label', 'Export');
+  // One entry: an icon or a check mark's place, its words, and a quieter note under them.
+  function exportEntry(lead, words, note) {
+    const entry = element('button', 'menu-item scanner-export-item');
+    entry.type = 'button';
+    const text = element('span', 'scanner-export-words', words);
+    if (note) text.append(element('span', 'scanner-export-note', note));
+    entry.append(lead, text);
+    return entry;
+  }
+  const sendEntry = exportEntry(icon('share'), 'Send to an app…', 'forScore, OneDrive, Drive, email');
+  const saveEntry = exportEntry(icon('download'), 'Save to Downloads');
+  const printEntry = exportEntry(icon('print'), 'Print');
+  const grayEntry = exportEntry(element('span', 'scanner-export-check'), 'Grayscale', 'Soft shading kept. Best on a tablet.');
+  const blackEntry = exportEntry(element('span', 'scanner-export-check'), 'Black and white, 600 dpi', 'The crispest print. A larger file.');
+  for (const entry of [sendEntry, saveEntry, printEntry]) entry.setAttribute('role', 'menuitem');
+  for (const entry of [grayEntry, blackEntry]) entry.setAttribute('role', 'menuitemradio');
+  const exportWays = element('ul', 'menu-list');
+  for (const entry of [sendEntry, saveEntry, printEntry]) { const row = element('li'); row.append(entry); exportWays.append(row); }
+  const exportKinds = element('ul', 'menu-list');
+  for (const entry of [grayEntry, blackEntry]) { const row = element('li'); row.append(entry); exportKinds.append(row); }
+  const kindsHeading = element('p', 'scanner-export-heading', 'Pages');
+  exportMenu.append(exportWays, element('hr', 'scanner-export-line'), kindsHeading, exportKinds);
+  function showExportMode() {
+    for (const [entry, mode] of [[grayEntry, 'gray'], [blackEntry, 'bw']]) {
+      entry.setAttribute('aria-checked', String(exportMode === mode));
+      entry.firstChild.textContent = exportMode === mode ? '✓' : '';
+    }
+  }
+  showExportMode();
   const addPages = element('button', 'button-quiet scanner-pill scanner-add-pages', '+ Add pages');
   addPages.type = 'button';
   addPages.setAttribute('popovertarget', 'scanner-add-pages-menu');
@@ -75,7 +122,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     addList.append(row);
   }
   addMenu.append(addList);
-  bar.append(exportButton, addPages, addMenu);
+  bar.append(exportButton, exportMenu, addPages, addMenu);
 
   root.append(heading, details, pagesHeading, grid, bar);
 
@@ -196,14 +243,58 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   takePhotos.addEventListener('click', () => addPhotos(true), { signal });
   fromGallery.addEventListener('click', () => addPhotos(false), { signal });
 
+  // --- Export -------------------------------------------------------------------------
+  // The PDF is made as soon as the menu opens, so it is usually ready by the time a way
+  // out is tapped (a phone only lets the Share menu open shortly after a tap).
+  const madePdfs = new Map();
+  function pdfFor(mode) {
+    const key = `${mode}:${(piece.pages || []).map((page) => page.cleanKey).join(',')}`;
+    if (!madePdfs.has(key)) {
+      const making = cleaner.makePdf(piece, mode);
+      making.catch(() => madePdfs.delete(key));
+      madePdfs.set(key, making);
+    }
+    return madePdfs.get(key);
+  }
+
   exportButton.addEventListener('click', () => {
     if (exportButton.getAttribute('aria-disabled') === 'true') {
       host.toast({ kind: 'info', text: 'Export is ready once every page is clean.' });
       return;
     }
-    // Step 7 builds Export's menu (docs/BUILD.md).
-    host.toast({ kind: 'info', text: 'Export comes in a later step.' });
+    exportMenu.togglePopover();
+    if (exportMenu.matches(':popover-open')) pdfFor(exportMode).catch(() => {});
   }, { signal });
+
+  let exporting = false;
+  async function exportBy(way) {
+    exportMenu.hidePopover();
+    if (exporting) return;
+    exporting = true;
+    const name = fileNameFor(piece);
+    try {
+      const pdf = await pdfFor(exportMode);
+      const outcome = await host.exportPdf(pdf, name, way);
+      if (outcome === 'downloaded') host.toast({ kind: 'success', text: `“${name}” is in your Downloads folder.` });
+      else if (outcome === 'saved') host.toast({ kind: 'success', text: `“${name}” saved.` });
+    } catch (error) {
+      console.error('The PDF couldn’t be made:', error);
+      host.toast({ kind: 'error', text: 'The PDF couldn’t be made. There may not be enough memory free on this device.' });
+    } finally {
+      exporting = false;
+    }
+  }
+  sendEntry.addEventListener('click', () => exportBy('share'), { signal });
+  saveEntry.addEventListener('click', () => exportBy('save'), { signal });
+  printEntry.addEventListener('click', () => exportBy('print'), { signal });
+  // Choosing the kind of pages leaves the menu open, and starts on that PDF.
+  for (const [entry, mode] of [[grayEntry, 'gray'], [blackEntry, 'bw']]) {
+    entry.addEventListener('click', () => {
+      exportMode = mode;
+      showExportMode();
+      pdfFor(exportMode).catch(() => {});
+    }, { signal });
+  }
 
   // --- Following the cleaning ------------------------------------------------------
   const stopListening = cleaner.subscribe((status, change) => {
