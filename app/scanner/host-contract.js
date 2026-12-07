@@ -37,6 +37,8 @@
 //   showBack({ label, address } | null)  the top bar's "← Library" link for the screen shown;
 //                        null shows the app's own name. Without it, each screen
 //                        puts its back link at its own top.
+//   saveFile(blob, fileName)  saves any file where the device keeps downloads. Used only for
+//                        handing over a piece's original photos when testing (?originals).
 //   showWork(entries)    the top bar's status line while pages are cleaned; [] takes it away.
 //                        Each entry: { id, kind: 'running' | 'ended', words ("Cleaning 2 of 3"),
 //                        who (the piece's title), address (its page), here (true on that page),

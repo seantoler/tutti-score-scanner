@@ -98,6 +98,30 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   for (const entry of [grayEntry, blackEntry]) { const row = element('li'); row.append(entry); exportKinds.append(row); }
   const kindsHeading = element('p', 'scanner-export-heading', 'Pages');
   exportMenu.append(exportWays, element('hr', 'scanner-export-line'), kindsHeading, exportKinds);
+  // For testing only (add ?originals to the app's address): the photos as they were taken, so a
+  // page that came out badly can be looked into. Not part of the designed menu.
+  const wantsOriginals = new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('originals') && typeof host.saveFile === 'function';
+  if (wantsOriginals) {
+    const originalsEntry = exportEntry(icon('download'), 'Save the original photos', 'For testing: every photo of this piece, to Downloads.');
+    originalsEntry.setAttribute('role', 'menuitem');
+    const row = element('li');
+    row.append(originalsEntry);
+    exportWays.append(row);
+    originalsEntry.addEventListener('click', async () => {
+      exportMenu.hidePopover();
+      const keys = [...new Set((piece.pages || []).map((page) => page.photoKey).filter(Boolean))];
+      const title = fileNameFor(piece).replace(/\.pdf$/, '');
+      let saved = 0;
+      for (const key of keys) {
+        const photo = await host.files.get(key);
+        if (!photo) continue;
+        saved += 1;
+        await host.saveFile(photo, `${title} photo ${saved}.jpg`);
+        await new Promise((resolve) => setTimeout(resolve, 600)); // browsers drop downloads fired all at once
+      }
+      host.toast({ kind: 'success', text: saved === 1 ? '1 photo is in your Downloads folder.' : `${saved} photos are in your Downloads folder.` });
+    }, { signal });
+  }
   function showExportMode() {
     for (const [entry, mode] of [[grayEntry, 'gray'], [blackEntry, 'bw']]) {
       entry.setAttribute('aria-checked', String(exportMode === mode));

@@ -169,6 +169,11 @@ function printPdf(blob) {
   return 'printing';
 }
 
+// Saves any file to the Downloads folder (used for the original photos, when testing).
+function saveFile(blob, name) {
+  return downloadPdf(blob, name);
+}
+
 async function exportPdf(blob, fileName, way = 'share') {
   const name = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
   if (way === 'print') return printPdf(blob);
@@ -515,6 +520,7 @@ export function makeStandaloneHost() {
     files,
     pickPhotos,
     exportPdf,
+    saveFile,
     toast,
     ask,
   };
