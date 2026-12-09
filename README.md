@@ -60,3 +60,7 @@ It never invents notes: every step either measures something on the page or leav
 ## Optional: a flattening model first
 
 For phone photos, a general page-flattening model can unroll the page before the engine's staff lines do the fine work. Titles come out straight and binder smudges disappear. It is optional, runs on the device, and is described in [docs/MODEL-FLATTENING.md](docs/MODEL-FLATTENING.md), with measurements against vFlat.
+
+## License
+
+MIT (see `LICENSE`): Tutti Score Scanner's own code may be reused. Three things inside it keep their own licenses: the flattening model in `app/models/` (Apache-2.0), ONNX Runtime in `app/vendor/onnxruntime/` (MIT), and the fonts in `app/fonts/` (SIL Open Font License). Tutti Studio's design files in `app/css/tutti-design.css` are copied from that project.
