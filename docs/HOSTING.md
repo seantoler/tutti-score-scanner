@@ -15,7 +15,11 @@ Address once it is on: `https://seantoler.github.io/tutti-score-scanner/` (it se
   no keys or passwords, and the authors are GitHub's no-reply addresses. One earlier version of
   docs/BUILD.md names a home network address of the 192.168 kind, which means nothing outside that network.
 
-## What only Sean can do (GitHub's settings, in this order)
+## Done (Dec 9, 2026)
+
+Merged, made public, Pages turned on, and the MIT license added: the app is live at the address above.
+
+## The steps that were Sean's (GitHub's settings, in this order)
 
 1. **Merge** the pull request from `design-system-and-module` into `main`.
 2. **Decide the license** for the code. With no LICENSE file a public repo is "all rights reserved":
