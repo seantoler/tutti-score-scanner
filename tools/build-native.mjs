@@ -19,11 +19,14 @@ await rm(out, { recursive: true, force: true });
 await mkdir(path.join(out, 'engine'), { recursive: true });
 await cp(path.join(root, 'app'), path.join(out, 'app'), { recursive: true });
 await cp(path.join(root, 'engine', 'src'), path.join(out, 'engine', 'src'), { recursive: true });
+// The address names app/index.html in full: inside the Android app, Capacitor answers any address
+// without a file name (such as app/) with this front door again, so app/ alone went nowhere.
 await writeFile(path.join(out, 'index.html'), `<!doctype html>
-<!-- The Android app's front door: the app lives in app/. -->
+<!-- The Android app's front door: the app lives in app/index.html. -->
 <html lang="en"><head><meta charset="utf-8"><title>Tutti Score Scanner</title>
-<meta http-equiv="refresh" content="0; url=app/"></head>
-<body><p><a href="app/">Open Tutti Score Scanner</a></p></body></html>
+<script>location.replace('app/index.html' + location.hash);</script>
+<meta http-equiv="refresh" content="0; url=app/index.html"></head>
+<body><p><a href="app/index.html">Open Tutti Score Scanner</a></p></body></html>
 `);
 
 try {
