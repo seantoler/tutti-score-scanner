@@ -1,3 +1,10 @@
+// Lets Gradle fetch the Java 21 that the Capacitor plugins ask for (jvmToolchain(21)) when the
+// computer has no Java 21 of its own. Without it the build stops at "Cannot find a Java
+// installation ... matching languageVersion=21" (Sean's first build, Dec 11, 2026).
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
 include ':app'
 
 apply from: 'capacitor.settings.gradle'
