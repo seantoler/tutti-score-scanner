@@ -114,10 +114,24 @@ export async function askToKeepStorage() {
 // camera gives. In a browser, window.Capacitor is missing and none of this runs.
 
 const capacitor = typeof window !== 'undefined' ? window.Capacitor : undefined;
-const inAndroidApp = Boolean(capacitor && capacitor.isNativePlatform && capacitor.isNativePlatform() && capacitor.getPlatform() === 'android');
-const documentScanner = inAndroidApp ? capacitor.registerPlugin('DocumentScanner') : null;
-const nativeFiles = inAndroidApp ? capacitor.registerPlugin('Filesystem') : null;
-const nativeShare = inAndroidApp ? capacitor.registerPlugin('Share') : null;
+const inAndroidApp = Boolean(capacitor && typeof capacitor.isNativePlatform === 'function' && capacitor.isNativePlatform()
+  && typeof capacitor.getPlatform === 'function' && capacitor.getPlatform() === 'android'
+  && typeof capacitor.nativePromise === 'function');
+
+// Asks one of the Android app's plugins to do something. The app has no build step, so it never
+// loads Capacitor's own JavaScript package; Capacitor's bridge, which the Android app puts in
+// every page, takes the call straight to the plugin (nativePromise).
+function callPlugin(plugin, method, options = {}) {
+  return capacitor.nativePromise(plugin, method, options);
+}
+
+const documentScanner = inAndroidApp ? {
+  isGoogleDocumentScannerModuleAvailable: () => callPlugin('DocumentScanner', 'isGoogleDocumentScannerModuleAvailable'),
+  installGoogleDocumentScannerModule: () => callPlugin('DocumentScanner', 'installGoogleDocumentScannerModule'),
+  scanDocument: (options) => callPlugin('DocumentScanner', 'scanDocument', options),
+} : null;
+const nativeFiles = inAndroidApp ? { writeFile: (options) => callPlugin('Filesystem', 'writeFile', options) } : null;
+const nativeShare = inAndroidApp ? { share: (options) => callPlugin('Share', 'share', options) } : null;
 
 // The Android app's web view has no Share menu, downloads or printing of its own, so a file
 // leaving the app is written to the app's cache and handed to Android's Share menu, where
