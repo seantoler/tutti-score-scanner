@@ -310,13 +310,25 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     reorderNote.hidden = false;
     for (const item of [exportButton, addPages]) item.hidden = true;
     reorderDone.hidden = false;
-    drawPages();
+    reorderButton.hidden = true;
+    // The tiles are changed where they are, not drawn again: a finger resting on a page keeps
+    // sending its moves and its lift to the element it first touched, and a page drawn again
+    // would leave those going nowhere (the picked-up page then stayed stuck under the finger).
+    for (const remove of grid.querySelectorAll('.scanner-page-remove')) remove.remove();
+    [...grid.children].forEach((tile, index) => {
+      const link = tile.querySelector('.scanner-page-picture');
+      if (link) link.setAttribute('aria-label', `Page ${index + 1}. Use the arrow keys to move it.`);
+    });
   }
 
   function stopReordering() {
     if (!reordering) return;
     reordering = false;
     held = false;
+    if (dragging) {
+      dragging.ghost.remove();
+      dragging = null;
+    }
     root.classList.remove('scanner-reordering');
     reorderNote.hidden = true;
     for (const item of [exportButton, addPages]) item.hidden = false;
@@ -457,13 +469,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     }, { signal });
   }
 
-  grid.addEventListener('touchstart', (event) => {
-    const tile = event.target.closest('.scanner-page-tile');
-    if (!tile || event.target.closest('.scanner-page-remove') || event.touches.length !== 1) return;
-    const touch = event.touches[0];
-    pressOn(tile, touch, { touchId: touch.identifier });
-  }, { signal, passive: true });
-  document.addEventListener('touchmove', (event) => {
+  function followFinger(event) {
     const touch = event.touches[0];
     if (!touch) return;
     restlessFinger(touch);
@@ -472,9 +478,31 @@ export function pieceScreen({ host, address, signal, cleaner }) {
       const same = [...event.touches].find((each) => each.identifier === dragging.touchId) || touch;
       dragTo(same);
     }
+  }
+
+  // A finger's moves and its lift go to the element it first touched, so they are heard there.
+  // (Heard on the document too, in case that element has been taken off the page.)
+  grid.addEventListener('touchstart', (event) => {
+    const tile = event.target.closest('.scanner-page-tile');
+    if (!tile || event.target.closest('.scanner-page-remove') || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    const touched = event.target;
+    const lifted = () => {
+      touched.removeEventListener('touchmove', followFinger);
+      touched.removeEventListener('touchend', lifted);
+      touched.removeEventListener('touchcancel', lifted);
+      letGo();
+    };
+    touched.addEventListener('touchmove', followFinger, { passive: false });
+    touched.addEventListener('touchend', lifted);
+    touched.addEventListener('touchcancel', lifted);
+    pressOn(tile, touch, { touchId: touch.identifier });
+  }, { signal, passive: true });
+  document.addEventListener('touchmove', (event) => {
+    if (!event.target.isConnected || !grid.contains(event.target)) followFinger(event);
   }, { signal, passive: false });
   for (const kind of ['touchend', 'touchcancel']) {
-    document.addEventListener(kind, () => letGo(), { signal });
+    document.addEventListener(kind, (event) => { if (!grid.contains(event.target)) letGo(); }, { signal });
   }
   // Opening a page: not while reordering, and not after a hold picked it up.
   grid.addEventListener('click', (event) => {

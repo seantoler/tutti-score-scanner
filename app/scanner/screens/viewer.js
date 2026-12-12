@@ -16,8 +16,13 @@ import { isWaiting } from '../cleaner.js';
 // Which tab was chosen, kept while the app is open, so swiping through the photos stays on Photo.
 let shownKind = 'clean';
 
-const SWIPE_DISTANCE = 50;     // pixels a finger must travel sideways to turn the page
-const SWIPE_SLANT = 1.5;       // ...and travel this many times further sideways than up or down
+const SLIDE_STARTS = 10;       // pixels a finger travels sideways before the pages start to slide
+const SWIPE_SLANT = 1.5;       // ...and it must go this many times further sideways than up or down
+const SLIDE_SHARE = 0.3;       // let go past this share of the screen's width and the page turns
+const SWIPE_DISTANCE = 40;     // or a quick flick of at least this many pixels
+const FLICK_TIME = 250;        // milliseconds a flick may take
+const EDGE_GIVE = 0.3;         // past the first or last page the track gives only this much
+const SETTLE_LONGEST = 600;    // milliseconds after which a slide is finished even if the browser never said
 const PHOTO_LONG_SIDE = 2400;  // a photo turned upright for the screen is drawn this large at most
 
 function chevron(direction) {
@@ -59,13 +64,28 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   const photoTab = tab('photo', 'Photo');
   tabs.append(cleanTab, photoTab);
 
+  // Three places side by side on a track: the page before, this page, the page after. A finger
+  // slides the track; letting go finishes the slide (or puts it back), then the track is reset
+  // with the new page in the middle.
   const stage = element('div', 'scanner-viewer-stage');
   stage.setAttribute('role', 'tabpanel');
-  const picture = element('img', 'scanner-viewer-picture');
-  picture.alt = '';
-  picture.draggable = false;
+  const track = element('div', 'scanner-viewer-track');
+  function slot(where) {
+    const holder = element('div', `scanner-viewer-slot scanner-viewer-slot-${where}`);
+    const image = element('img', 'scanner-viewer-picture');
+    image.alt = '';
+    image.draggable = false;
+    holder.append(image);
+    track.append(holder);
+    return image;
+  }
+  const before = slot('before');
+  const picture = slot('here');
+  const after = slot('after');
+  before.setAttribute('aria-hidden', 'true');
+  after.setAttribute('aria-hidden', 'true');
   const note = element('p', 'muted scanner-viewer-note', '');
-  stage.append(picture, note);
+  stage.append(track, note);
 
   const bar = element('div', 'scanner-viewer-bar');
   const done = button('filled', 'Done');
@@ -144,6 +164,8 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     document.title = `Page ${number} · ${piece.title} · Tutti Score Scanner`;
 
     const thisDraw = ++drawing;
+    fillSide(before, pages[number - 2], thisDraw);
+    fillSide(after, pages[number], thisDraw);
     const showClean = shownKind === 'clean' && !page.failed && !isWaiting(page);
     note.textContent = '';
     if (shownKind === 'clean' && isWaiting(page)) note.textContent = 'This page is still being cleaned. Its photo is shown.';
@@ -166,6 +188,16 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     }
   }
 
+  // A page beside this one, shown while sliding: its small preview (or its photo on the Photo tab).
+  async function fillSide(image, page, thisDraw) {
+    image.removeAttribute('src');
+    image.hidden = !page;
+    if (!page) return;
+    const clean = shownKind === 'clean' && page.previewKey && !page.failed && !isWaiting(page);
+    const made = clean ? await pictureFromFile(page.previewKey) : await uprightPhoto(page);
+    if (thisDraw === drawing && made && !signal.aborted) image.src = made;
+  }
+
   function turnTo(wanted) {
     if (!piece) return;
     const pages = piece.pages || [];
@@ -175,33 +207,103 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     draw();
   }
 
-  previous.addEventListener('click', () => turnTo(number - 1), { signal });
-  next.addEventListener('click', () => turnTo(number + 1), { signal });
+
+  // --- Sliding -----------------------------------------------------------------------
+  // The track's place follows the finger, so it is set here; how it settles is in the CSS.
+  function placeTrack(across) {
+    track.style.transform = across ? `translateX(${across}px)` : '';
+  }
+
+  // Finishes a slide toward the page before (direction -1) or after (1), or back (0).
+  let settling = false;
+  function settle(direction) {
+    const pages = (piece && piece.pages) || [];
+    const wanted = number + direction;
+    if (direction !== 0 && (wanted < 1 || wanted > pages.length)) direction = 0;
+    if (reducedMotion()) {
+      placeTrack(0);
+      if (direction) turnTo(number + direction);
+      return;
+    }
+    settling = true;
+    track.classList.add('scanner-viewer-track-settling');
+    placeTrack(direction === 0 ? 0 : -direction * stage.clientWidth);
+    const done = () => {
+      track.removeEventListener('transitionend', done);
+      clearTimeout(safety);
+      track.classList.remove('scanner-viewer-track-settling');
+      if (direction) {
+        // The page beside becomes this page before the track jumps back, so nothing flickers.
+        const beside = direction > 0 ? after : before;
+        if (beside.src) picture.src = beside.src;
+        turnTo(number + direction);
+      }
+      placeTrack(0);
+      settling = false;
+    };
+    const safety = setTimeout(done, SETTLE_LONGEST);
+    track.addEventListener('transitionend', done);
+  }
+
+  function reducedMotion() {
+    return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  previous.addEventListener('click', () => { if (!settling) settle(-1); }, { signal });
+  next.addEventListener('click', () => { if (!settling) settle(1); }, { signal });
   done.addEventListener('click', () => goTo(`/piece/${encodeURIComponent(pieceId)}`), { signal });
   document.addEventListener('keydown', (event) => {
     if (event.target.closest && event.target.closest('input, textarea, [contenteditable]')) return;
-    if (event.key === 'ArrowLeft') turnTo(number - 1);
-    if (event.key === 'ArrowRight') turnTo(number + 1);
+    if (settling) return;
+    if (event.key === 'ArrowLeft') settle(-1);
+    if (event.key === 'ArrowRight') settle(1);
   }, { signal });
 
-  // Swiping: a finger that travels clearly sideways turns the page. Two fingers (zooming) never do.
+  // A finger: once it has clearly gone sideways the track follows it; up and down is left to the
+  // page, and two fingers (zooming) never slide.
   let swipe = null;
   stage.addEventListener('touchstart', (event) => {
-    swipe = event.touches.length === 1 ? { x: event.touches[0].clientX, y: event.touches[0].clientY } : null;
+    if (settling || event.touches.length !== 1) {
+      swipe = null;
+      return;
+    }
+    const touch = event.touches[0];
+    swipe = { x: touch.clientX, y: touch.clientY, time: event.timeStamp, sliding: false, across: 0 };
   }, { signal, passive: true });
   stage.addEventListener('touchmove', (event) => {
-    if (event.touches.length > 1) swipe = null;
-  }, { signal, passive: true });
-  stage.addEventListener('touchend', (event) => {
-    if (!swipe || event.changedTouches.length !== 1) return;
-    const across = event.changedTouches[0].clientX - swipe.x;
-    const down = event.changedTouches[0].clientY - swipe.y;
+    if (!swipe) return;
+    if (event.touches.length > 1 || (window.visualViewport && window.visualViewport.scale > 1.05)) {
+      swipe = null;
+      placeTrack(0);
+      return;
+    }
+    const touch = event.touches[0];
+    const across = touch.clientX - swipe.x, down = touch.clientY - swipe.y;
+    if (!swipe.sliding) {
+      if (Math.abs(across) < SLIDE_STARTS) return;
+      if (Math.abs(across) < SWIPE_SLANT * Math.abs(down)) {
+        swipe = null;               // going up or down: not a slide
+        return;
+      }
+      swipe.sliding = true;
+    }
+    if (event.cancelable) event.preventDefault();
+    const pages = (piece && piece.pages) || [];
+    const atEnd = (across > 0 && number === 1) || (across < 0 && number === pages.length);
+    swipe.across = atEnd ? across * EDGE_GIVE : across;
+    placeTrack(swipe.across);
+  }, { signal, passive: false });
+  const letGo = (event) => {
+    if (!swipe) return;
+    const { sliding, across, time } = swipe;
     swipe = null;
-    // Not while the page is zoomed in: then a finger moves around the page instead.
-    if (window.visualViewport && window.visualViewport.scale > 1.05) return;
-    if (Math.abs(across) < SWIPE_DISTANCE || Math.abs(across) < SWIPE_SLANT * Math.abs(down)) return;
-    turnTo(across < 0 ? number + 1 : number - 1);
-  }, { signal, passive: true });
+    if (!sliding) return;
+    const quick = Math.abs(across) > SWIPE_DISTANCE && event.timeStamp - time < FLICK_TIME;
+    const far = Math.abs(across) > stage.clientWidth * SLIDE_SHARE;
+    settle(quick || far ? (across < 0 ? 1 : -1) : 0);
+  };
+  stage.addEventListener('touchend', letGo, { signal });
+  stage.addEventListener('touchcancel', () => { swipe = null; settle(0); }, { signal });
 
   // The address changed to another page of the same piece (Back, a link): show it here.
   function update(newAddress) {
