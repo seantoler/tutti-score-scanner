@@ -105,7 +105,76 @@ export async function askToKeepStorage() {
 
 // --- Photos ------------------------------------------------------------------
 
+// --- Inside the Android app ---------------------------------------------------------
+//
+// When the scanner runs inside the Android app (Capacitor, android/), photos are taken
+// with Google's own document scanner (ML Kit, through @capacitor-mlkit/document-scanner):
+// the phone's full camera, its focus and its own page finding, entirely on the phone.
+// It hands back JPEG files, which are read here into the same Blobs the browser's
+// camera gives. In a browser, window.Capacitor is missing and none of this runs.
+
+const capacitor = typeof window !== 'undefined' ? window.Capacitor : undefined;
+const inAndroidApp = Boolean(capacitor && capacitor.isNativePlatform && capacitor.isNativePlatform() && capacitor.getPlatform() === 'android');
+const documentScanner = inAndroidApp ? capacitor.registerPlugin('DocumentScanner') : null;
+const nativeFiles = inAndroidApp ? capacitor.registerPlugin('Filesystem') : null;
+const nativeShare = inAndroidApp ? capacitor.registerPlugin('Share') : null;
+
+// The Android app's web view has no Share menu, downloads or printing of its own, so a file
+// leaving the app is written to the app's cache and handed to Android's Share menu, where
+// Drive, Files ("Save to this device"), forScore, MobileSheets or a printer app can take it.
+async function shareFromAndroidApp(blob, name) {
+  const data = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+  const written = await nativeFiles.writeFile({ path: name, data, directory: 'CACHE' });
+  try {
+    await nativeShare.share({ title: name, files: [written.uri], dialogTitle: name });
+    return 'shared';
+  } catch (error) {
+    if (/cancel/i.test(String((error && error.message) || error))) return 'cancelled';
+    throw error;
+  }
+}
+
+// The most pages one round of Google's scanner takes before it hands them back.
+const SCANNER_PAGE_LIMIT = 40;
+
+async function scanWithGoogle() {
+  try {
+    const available = await documentScanner.isGoogleDocumentScannerModuleAvailable();
+    if (!available.available) {
+      toast({ kind: 'info', text: 'Getting Google’s scanner ready. This happens once.' });
+      await documentScanner.installGoogleDocumentScannerModule();
+    }
+    const result = await documentScanner.scanDocument({
+      galleryImportAllowed: false,
+      pageLimit: SCANNER_PAGE_LIMIT,
+      resultFormats: 'JPEG',
+      scannerMode: 'FULL',
+    });
+    const photos = [];
+    for (const [index, address] of (result.scannedImages || []).entries()) {
+      const answer = await fetch(capacitor.convertFileSrc(address));
+      const blob = await answer.blob();
+      photos.push(new File([blob], `scan-${Date.now()}-${index + 1}.jpg`, { type: 'image/jpeg' }));
+    }
+    return photos;
+  } catch (error) {
+    // Closing the scanner without pages also lands here: say nothing then.
+    const words = String((error && error.message) || error);
+    if (!/cancel/i.test(words)) {
+      console.error('Google’s scanner failed:', error);
+      toast({ kind: 'error', text: `The scanner couldn’t take photos: ${words}` });
+    }
+    return [];
+  }
+}
+
 function pickPhotos({ camera } = {}) {
+  if (camera && documentScanner) return scanWithGoogle();
   return new Promise((resolve) => {
     const box = document.createElement('input');
     box.type = 'file';
@@ -304,11 +373,13 @@ function printPdf(blob) {
 
 // Saves any file to the Downloads folder (used for the original photos, when testing).
 function saveFile(blob, name) {
+  if (inAndroidApp) return shareFromAndroidApp(blob, name);
   return downloadPdf(blob, name);
 }
 
 async function exportPdf(blob, fileName, way = 'share') {
   const name = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+  if (inAndroidApp) return shareFromAndroidApp(blob, name);
   if (way === 'print') return printPdf(blob);
   if (way === 'save') return downloadPdf(blob, name);
 
@@ -652,7 +723,9 @@ export function makeStandaloneHost() {
     library,
     files,
     pickPhotos,
-    openCamera,
+    // In the Android app, Take photos opens Google's scanner (pickPhotos) instead of the in-app camera.
+    openCamera: inAndroidApp ? undefined : openCamera,
+    inAndroidApp,
     exportPdf,
     saveFile,
     toast,

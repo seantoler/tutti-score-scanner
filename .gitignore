@@ -7,3 +7,6 @@ test-photos/*
 Thumbs.db
 # The flattening model is kept in git since Dec 7, 2026, so the hosted app can serve it itself.
 engine/models/
+
+# The Android app's copy of the web app, made by tools/build-native.mjs
+native-www/
