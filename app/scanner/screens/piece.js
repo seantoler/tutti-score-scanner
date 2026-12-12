@@ -316,6 +316,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   function stopReordering() {
     if (!reordering) return;
     reordering = false;
+    held = false;
     root.classList.remove('scanner-reordering');
     reorderNote.hidden = true;
     for (const item of [exportButton, addPages]) item.hidden = false;
@@ -349,7 +350,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     });
   }
 
-  function pickUp(tile, event) {
+  function pickUp(tile, event, how = {}) {
     const box = tile.querySelector('.scanner-page-picture').getBoundingClientRect();
     const ghost = tile.querySelector('.scanner-page-picture').cloneNode(true);
     ghost.classList.add('scanner-page-ghost');
@@ -366,9 +367,8 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     // Inside the module's own root, so it gets the scanner's look; position: fixed keeps it on the finger.
     (root.closest('.score-scanner') || document.body).append(ghost);
     tile.classList.add('scanner-page-dragging');
-    dragging = { tile, ghost, pointerId: event.pointerId, offsetX: event.clientX - box.left, offsetY: event.clientY - box.top };
+    dragging = { tile, ghost, pointerId: how.pointerId, touchId: how.touchId, offsetX: event.clientX - box.left, offsetY: event.clientY - box.top };
     moveGhost(event);
-    try { tile.setPointerCapture(event.pointerId); } catch { /* the finger already lifted */ }
   }
 
   function moveGhost(event) {
@@ -397,51 +397,84 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     await saveOrder();
   }
 
-  grid.addEventListener('pointerdown', (event) => {
-    const tile = event.target.closest('.scanner-page-tile');
-    if (!tile || event.target.closest('.scanner-page-remove') || (event.pointerType === 'mouse' && event.button !== 0)) return;
+  // A finger and a mouse are followed differently. A mouse (or pen) uses pointer events. A finger
+  // uses touch events: once a page is picked up by holding, the finger's moves must not scroll the
+  // page, and only a touchmove the page cancels stops that (Chrome cancels the pointer instead).
+  let holdFrom = null;
+  let held = false;              // a hold picked a page up: the tap that ends it must not open the page
+
+  // Starts the wait that picks a page up, or picks it up at once while reordering.
+  function pressOn(tile, point, how) {
+    held = false;
     if (reordering) {
-      event.preventDefault();
-      pickUp(tile, event);
+      pickUp(tile, point, how);
       return;
     }
-    // Not reordering: a finger (or mouse button) resting on a page picks it up after a moment.
-    const start = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+    holdFrom = { x: point.clientX, y: point.clientY };
     clearTimeout(holdTimer);
     holdTimer = setTimeout(() => {
       holdTimer = null;
       if (!canReorder()) return;
       startReordering();
-      const same = grid.querySelector(`[data-page-id="${CSS.escape(tile.dataset.pageId)}"]`);
-      if (same) pickUp(same, { clientX: start.x, clientY: start.y, pointerId: start.pointerId });
-      // The tap that started this must not also open the page.
       held = true;
+      const same = grid.querySelector(`[data-page-id="${CSS.escape(tile.dataset.pageId)}"]`);
+      if (same) pickUp(same, point, how);
     }, HOLD_FOR);
-    holdFrom = start;
-  }, { signal });
+  }
 
-  let holdFrom = null;
-  let held = false;
-  document.addEventListener('pointermove', (event) => {
-    if (holdTimer && holdFrom && Math.hypot(event.clientX - holdFrom.x, event.clientY - holdFrom.y) > HOLD_WOBBLE) {
+  function restlessFinger(point) {
+    if (holdTimer && holdFrom && Math.hypot(point.clientX - holdFrom.x, point.clientY - holdFrom.y) > HOLD_WOBBLE) {
       clearTimeout(holdTimer);
       holdTimer = null;
     }
-    if (dragging && event.pointerId === dragging.pointerId) {
+  }
+
+  function letGo() {
+    clearTimeout(holdTimer);
+    holdTimer = null;
+    if (dragging) putDown();
+  }
+
+  grid.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch') return;
+    const tile = event.target.closest('.scanner-page-tile');
+    if (!tile || event.target.closest('.scanner-page-remove') || event.button !== 0) return;
+    if (reordering) event.preventDefault();
+    pressOn(tile, event, { pointerId: event.pointerId });
+  }, { signal });
+  document.addEventListener('pointermove', (event) => {
+    if (event.pointerType === 'touch') return;
+    restlessFinger(event);
+    if (dragging && dragging.pointerId === event.pointerId) {
       event.preventDefault();
       dragTo(event);
     }
-  }, { signal, passive: false });
-  // A page picked up by holding: the finger's next moves drag it instead of scrolling the page.
-  document.addEventListener('touchmove', (event) => {
-    if (dragging && event.cancelable) event.preventDefault();
-  }, { signal, passive: false });
+  }, { signal });
   for (const kind of ['pointerup', 'pointercancel']) {
     document.addEventListener(kind, (event) => {
-      clearTimeout(holdTimer);
-      holdTimer = null;
-      if (dragging && event.pointerId === dragging.pointerId) putDown();
+      if (event.pointerType === 'touch') return;
+      if (holdTimer || (dragging && dragging.pointerId === event.pointerId)) letGo();
     }, { signal });
+  }
+
+  grid.addEventListener('touchstart', (event) => {
+    const tile = event.target.closest('.scanner-page-tile');
+    if (!tile || event.target.closest('.scanner-page-remove') || event.touches.length !== 1) return;
+    const touch = event.touches[0];
+    pressOn(tile, touch, { touchId: touch.identifier });
+  }, { signal, passive: true });
+  document.addEventListener('touchmove', (event) => {
+    const touch = event.touches[0];
+    if (!touch) return;
+    restlessFinger(touch);
+    if (dragging && dragging.touchId !== undefined) {
+      if (event.cancelable) event.preventDefault();
+      const same = [...event.touches].find((each) => each.identifier === dragging.touchId) || touch;
+      dragTo(same);
+    }
+  }, { signal, passive: false });
+  for (const kind of ['touchend', 'touchcancel']) {
+    document.addEventListener(kind, () => letGo(), { signal });
   }
   // Opening a page: not while reordering, and not after a hold picked it up.
   grid.addEventListener('click', (event) => {
