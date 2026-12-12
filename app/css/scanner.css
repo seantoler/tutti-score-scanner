@@ -531,7 +531,7 @@
 .score-scanner .scanner-piece {
   display: flex;
   flex-direction: column;
-  min-height: calc(100dvh - var(--top-bar-height) - var(--space));
+  min-height: calc(100dvh - var(--top-bar-height) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--space));
   /* Into the page's bottom padding, so the bar is at the window's foot, as when it is pinned. */
   margin-bottom: calc(-1 * var(--space-large));
 }
@@ -807,7 +807,7 @@
 .score-scanner .scanner-viewer {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--top-bar-height) - var(--space) - var(--space-large));
+  height: calc(100dvh - var(--top-bar-height) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--space) - var(--space-large));
   min-height: 20rem;
 }
 
@@ -1111,13 +1111,25 @@
   color: var(--color-text-muted);
 }
 
+/* --- Phones that draw the app under the status bar (the Android app) ---------------
+   The status bar and the gesture bar sit over the page; env(safe-area-inset-*) is how much.
+   It is 0 in a browser tab, so nothing changes there. */
+.standalone-top-bar {
+  height: calc(var(--top-bar-height) + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.score-scanner .scanner-bottom-bar {
+  padding-bottom: calc(var(--space) + env(safe-area-inset-bottom, 0px));
+}
+
 /* --- The camera that stays open (Doop frame 7) -----------------------------------
    The view fills what is left of the window between the top bar and the bar
    with the round button, so nothing scrolls while photos are taken. */
 .score-scanner .scanner-camera {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--top-bar-height) - var(--space) - var(--space-large));
+  height: calc(100dvh - var(--top-bar-height) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--space) - var(--space-large));
   min-height: 20rem;
 }
 
