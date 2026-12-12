@@ -346,8 +346,20 @@ export function createCleaner(host) {
     return answer.pdf;
   }
 
+  // One cleaned page drawn large for the viewer, as a PNG (1350 × 1800): the PDF's page at half its size.
+  async function pagePicture(piece, page) {
+    if (!page.clean || !page.cleanKey) throw new Error('This page isn’t clean yet.');
+    const stored = await host.files.get(page.cleanKey);
+    if (!stored) throw new Error('This cleaned page is missing from this device.');
+    const pixels = await stored.arrayBuffer();
+    const widths = (piece.pages || []).filter((other) => other.clean).map((other) => sizeOf(other.clean));
+    const answer = await ask({ type: 'preview', page: { ...page.clean, pixels }, staffWidths: widths, shrink: 2 }, () => {}, [pixels]);
+    return answer.preview;
+  }
+
   return {
     makePdf,
+    pagePicture,
     // Finds every page still waiting (after the app was closed mid-way) and carries on.
     async start() {
       // Get the flattening model loaded now, so the first photo doesn't wait for it.

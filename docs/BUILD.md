@@ -72,3 +72,16 @@ The engine's own phase (3: one engine, both tunings, the automated check, speed 
 
 - Auto only fired with the phone on a stand, and the outline struggled on curved pages: both retuned (see the commit "Camera: Auto works in the hand…"). Tap to focus worked; no page was taken twice or skipped.
 - Photos 1 and 2 of that set were soft (taken by hand with Auto off). A blur check on the kept photo is still to do.
+
+## Viewer and putting pages in order (Dec 11, 2026; steps 6.1 and 6.2, reshaped)
+
+Sean, Dec 11: a separate Edit pages screen felt unnecessary; the two things that matter are putting pages in order and looking at a page large. So:
+
+- **Viewer** (`#/piece/<id>/view/<n>`, `screens/viewer.js`, Doop frame 4b, a draft built at Sean's word): tapping a page opens it as large as the screen allows. Cleaned shows the page as in the PDF (first its small preview, then a sharper 1350 × 1800 copy drawn by the cleaning worker); Photo shows the photo turned upright. Swipe, the ‹ › buttons or the arrow keys move between pages; Done goes back. Pinch to zoom is the browser's own.
+- **Putting pages in order** (Doop frame 3h, a draft): on the piece's page, Reorder beside "Pages", or holding a page for about half a second, starts it. Pages are dragged to their places (the page under the finger lifts; an empty dashed box shows where it will land) or moved with the arrow keys; each move is saved at once; Done ends it. Offered once no page is being cleaned.
+- Frames 5, 5b and 5c (the separate Edit pages screen) are retired. Turn, Touch up and Retake are still to come, in the viewer.
+- Tested in a phone-sized Chrome: three photos imported and cleaned, page 2 opened, swiped to 3, back to 2, the Photo tab upright; a page held and dragged to the end, another moved with the arrow keys, the order kept after reloading. A finger's hold and drag needs the Pixel 6.
+
+## Sean's in-app camera photos (Dec 11, 2026)
+
+Most of the in-app camera's photos were out of focus (16 of 25), against none of 14 taken with the phone's own camera app; a blurred photo is what makes thick blobs and broken staff lines. Sean used Auto for all of them. Plan (Sean): the viewer and page order first, then the native Android app with Google's ML Kit document scanner for taking photos. Sean is taking the same three songs with vFlat to compare (folders named with "vFlat").
