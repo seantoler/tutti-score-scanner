@@ -42,6 +42,7 @@
   --scanner-ghost-grow: 1.06;                 /* ...and is drawn a little larger */
   --scanner-ghost-ring: 3px;                  /* the felt ring round it */
   --scanner-viewer-arrow-icon: 1.25rem;       /* the ‹ › in the viewer: 20px */
+  --scanner-viewer-settle: 0.22s;             /* how long a page takes to finish sliding in */
   --scanner-camera-ground: #5b4a3a;            /* behind the camera's picture where it doesn't fill the view (Doop --color-photo-ground) */
   --scanner-shutter: 4.75rem;                 /* the round button that takes a photo: 76px (Doop frame 7) */
   --scanner-shutter-ring: 0.1875rem;          /* its ring: 3px */
@@ -838,9 +839,36 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
+  /* Up and down and pinching stay the browser's; sideways is the slide's. */
+  touch-action: pan-y pinch-zoom;
+}
+
+/* The page before, this page and the page after, side by side; the track slides. */
+.score-scanner .scanner-viewer-track {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.score-scanner .scanner-viewer-track-settling {
+  transition: transform var(--scanner-viewer-settle) ease-out;
+}
+
+.score-scanner .scanner-viewer-slot {
+  position: absolute;
+  inset: var(--space-small) 0;
+  display: flex;
   align-items: center;
   justify-content: center;
-  padding: var(--space-small) 0;
+}
+
+.score-scanner .scanner-viewer-slot-before {
+  transform: translateX(calc(-100% - var(--space)));
+}
+
+.score-scanner .scanner-viewer-slot-after {
+  transform: translateX(calc(100% + var(--space)));
 }
 
 /* The page as large as it fits, white paper in both themes. */
@@ -854,6 +882,11 @@
   box-shadow: var(--scanner-page-shadow);
   user-select: none;
   -webkit-touch-callout: none;
+}
+
+.score-scanner .scanner-viewer-picture[hidden],
+.score-scanner .scanner-viewer-picture:not([src]) {
+  visibility: hidden;
 }
 
 .score-scanner .scanner-viewer-note {
@@ -1312,7 +1345,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .score-scanner .scanner-camera-view {
+  .score-scanner .scanner-camera-view,
+  .score-scanner .scanner-viewer-track-settling {
     transition: none;
   }
 
