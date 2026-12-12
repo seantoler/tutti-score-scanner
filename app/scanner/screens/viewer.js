@@ -19,10 +19,14 @@ let shownKind = 'clean';
 const SLIDE_STARTS = 10;       // pixels a finger travels sideways before the pages start to slide
 const SWIPE_SLANT = 1.5;       // ...and it must go this many times further sideways than up or down
 const SLIDE_SHARE = 0.3;       // let go past this share of the screen's width and the page turns
-const SWIPE_DISTANCE = 40;     // or a quick flick of at least this many pixels
-const FLICK_TIME = 250;        // milliseconds a flick may take
+const FLICK_SPEED = 0.5;       // or let go moving at least this fast (pixels per millisecond): a flick
+const SPEED_PER_PAGE = 0.6;    // a flick turns one page for every this-much speed (1.8 px/ms: three pages)
+const MOST_PAGES_PER_FLICK = 12;
+const SPEED_WINDOW = 100;      // milliseconds of the finger's last moves that tell its speed
+const SLIDE_TIMES = [90, 260]; // milliseconds a page takes to slide in: the first of a flick, the last
+const SETTLE_SPARE = 120;      // added to a slide's time before it is finished anyway
+const SHARP_AFTER = 300;       // milliseconds a page stays before its sharper copy is asked for
 const EDGE_GIVE = 0.3;         // past the first or last page the track gives only this much
-const SETTLE_LONGEST = 600;    // milliseconds after which a slide is finished even if the browser never said
 const PHOTO_LONG_SIDE = 2400;  // a photo turned upright for the screen is drawn this large at most
 
 function chevron(direction) {
@@ -105,12 +109,22 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   bar.append(done, turning);
   root.append(tabs, stage, bar);
 
-  async function pictureFromFile(key) {
-    const blob = key ? await host.files.get(key).catch(() => null) : null;
-    if (!blob) return null;
-    const made = URL.createObjectURL(blob);
-    pictureAddresses.push(made);
-    return made;
+  // Each file's picture is read once and kept while the screen shows, so flicking through many
+  // pages never waits on the device's storage. ready holds the ones already read.
+  const fileAddresses = new Map();   // file key → promise of its picture address
+  const ready = new Map();           // file key → picture address
+  function pictureFromFile(key) {
+    if (!key) return Promise.resolve(null);
+    if (!fileAddresses.has(key)) {
+      fileAddresses.set(key, host.files.get(key).catch(() => null).then((blob) => {
+        if (!blob) return null;
+        const made = URL.createObjectURL(blob);
+        pictureAddresses.push(made);
+        ready.set(key, made);
+        return made;
+      }));
+    }
+    return fileAddresses.get(key);
   }
 
   // The photo turned the way the music reads, as the cleaner found it (page.rotation, clockwise),
@@ -176,7 +190,10 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     if (thisDraw !== drawing || signal.aborted) return;
     if (first) picture.src = first;
     if (!showClean) return;
-    // The sharper copy, drawn by the worker; kept for this page while the screen shows.
+    // The sharper copy, drawn by the worker, only for a page that stays on screen a moment
+    // (flicking past ten pages must not ask the worker for ten large drawings).
+    await new Promise((resolve) => setTimeout(resolve, SHARP_AFTER));
+    if (thisDraw !== drawing || signal.aborted) return;
     try {
       const sharp = await cleaner.pagePicture(piece, page);
       if (thisDraw !== drawing || signal.aborted) return;
@@ -194,6 +211,10 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     image.hidden = !page;
     if (!page) return;
     const clean = shownKind === 'clean' && page.previewKey && !page.failed && !isWaiting(page);
+    if (clean && ready.has(page.previewKey)) {
+      image.src = ready.get(page.previewKey);
+      return;
+    }
     const made = clean ? await pictureFromFile(page.previewKey) : await uprightPhoto(page);
     if (thisDraw === drawing && made && !signal.aborted) image.src = made;
   }
@@ -215,34 +236,70 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   }
 
   // Finishes a slide toward the page before (direction -1) or after (1), or back (0).
+  // pages: how many pages a flick carries on through; each later one slides a little slower,
+  // so the flick runs out like a spun wheel.
   let settling = false;
-  function settle(direction) {
-    const pages = (piece && piece.pages) || [];
-    const wanted = number + direction;
-    if (direction !== 0 && (wanted < 1 || wanted > pages.length)) direction = 0;
+  async function settle(direction, pages = 1) {
+    const all = (piece && piece.pages) || [];
+    if (direction !== 0) pages = Math.max(0, Math.min(pages, direction > 0 ? all.length - number : number - 1));
+    if (direction === 0 || pages === 0) {
+      await slide(0, 0, SLIDE_TIMES[SLIDE_TIMES.length - 1], 'ease-out');
+      return;
+    }
     if (reducedMotion()) {
       placeTrack(0);
-      if (direction) turnTo(number + direction);
+      turnTo(number + direction * pages);
       return;
     }
     settling = true;
-    track.classList.add('scanner-viewer-track-settling');
-    placeTrack(direction === 0 ? 0 : -direction * stage.clientWidth);
-    const done = () => {
-      track.removeEventListener('transitionend', done);
-      clearTimeout(safety);
-      track.classList.remove('scanner-viewer-track-settling');
-      if (direction) {
-        // The page beside becomes this page before the track jumps back, so nothing flickers.
-        const beside = direction > 0 ? after : before;
-        if (beside.src) picture.src = beside.src;
-        turnTo(number + direction);
+    for (let step = 0; step < pages && !signal.aborted; step += 1) {
+      const last = step === pages - 1;
+      // From fast to slow: the first steps take the shortest time, the last the longest.
+      const share = pages === 1 ? 1 : step / (pages - 1);
+      const time = SLIDE_TIMES[0] + share * (SLIDE_TIMES[SLIDE_TIMES.length - 1] - SLIDE_TIMES[0]);
+      await slide(direction, -direction * stage.clientWidth, time, last ? 'ease-out' : 'linear');
+    }
+    settling = false;
+  }
+
+  // One slide of the track to `to` pixels over `time` milliseconds; with a direction, the page
+  // beside then becomes this page and the track jumps back to the middle.
+  function slide(direction, to, time, easing) {
+    return new Promise((resolve) => {
+      if (reducedMotion()) {
+        placeTrack(0);
+        if (direction) turnTo(number + direction);
+        resolve();
+        return;
       }
-      placeTrack(0);
-      settling = false;
-    };
-    const safety = setTimeout(done, SETTLE_LONGEST);
-    track.addEventListener('transitionend', done);
+      // How long this slide takes changes from step to step of a flick, so it is set here.
+      track.style.transitionDuration = `${Math.round(time)}ms`;
+      track.style.transitionTimingFunction = easing;
+      track.classList.add('scanner-viewer-track-settling');
+      placeTrack(to);
+      let finished = false;
+      const done = () => {
+        if (finished) return;
+        finished = true;
+        track.removeEventListener('transitionend', done);
+        clearTimeout(safety);
+        track.classList.remove('scanner-viewer-track-settling');
+        track.style.transitionDuration = '';
+        track.style.transitionTimingFunction = '';
+        if (direction) {
+          // The page beside becomes this page before the track jumps back, so nothing flickers.
+          const beside = direction > 0 ? after : before;
+          if (beside.src) picture.src = beside.src;
+          turnTo(number + direction);
+        }
+        placeTrack(0);
+        // One frame for the new pages beside to be put in place before the next step starts.
+        requestAnimationFrame(() => resolve());
+      };
+      // A track already where it is sent never fires transitionend: the safety finishes it.
+      const safety = setTimeout(done, time + SETTLE_SPARE);
+      track.addEventListener('transitionend', done);
+    });
   }
 
   function reducedMotion() {
@@ -268,7 +325,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
       return;
     }
     const touch = event.touches[0];
-    swipe = { x: touch.clientX, y: touch.clientY, time: event.timeStamp, sliding: false, across: 0 };
+    swipe = { x: touch.clientX, y: touch.clientY, time: event.timeStamp, sliding: false, across: 0, recent: [] };
   }, { signal, passive: true });
   stage.addEventListener('touchmove', (event) => {
     if (!swipe) return;
@@ -292,15 +349,30 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     const atEnd = (across > 0 && number === 1) || (across < 0 && number === pages.length);
     swipe.across = atEnd ? across * EDGE_GIVE : across;
     placeTrack(swipe.across);
+    // The finger's last moves, to tell how fast it was going when it let go.
+    swipe.recent.push({ x: touch.clientX, time: event.timeStamp });
+    while (swipe.recent.length > 2 && event.timeStamp - swipe.recent[0].time > SPEED_WINDOW) swipe.recent.shift();
   }, { signal, passive: false });
   const letGo = (event) => {
     if (!swipe) return;
-    const { sliding, across, time } = swipe;
+    const { sliding, across, recent } = swipe;
     swipe = null;
     if (!sliding) return;
-    const quick = Math.abs(across) > SWIPE_DISTANCE && event.timeStamp - time < FLICK_TIME;
+    // Speed in pixels per millisecond over the finger's last moves.
+    let speed = 0;
+    if (recent.length >= 2) {
+      const first = recent[0], last = recent[recent.length - 1];
+      if (last.time > first.time && event.timeStamp - last.time < SPEED_WINDOW) speed = (last.x - first.x) / (last.time - first.time);
+    }
+    const flicked = Math.abs(speed) >= FLICK_SPEED && Math.sign(speed) === Math.sign(across);
     const far = Math.abs(across) > stage.clientWidth * SLIDE_SHARE;
-    settle(quick || far ? (across < 0 ? 1 : -1) : 0);
+    if (!flicked && !far) {
+      settle(0);
+      return;
+    }
+    // A flick carries on through more pages the faster it was; a slow drag turns one page.
+    const pages = flicked ? Math.max(1, Math.round(Math.abs(speed) / SPEED_PER_PAGE)) : 1;
+    settle(across < 0 ? 1 : -1, Math.min(pages, MOST_PAGES_PER_FLICK));
   };
   stage.addEventListener('touchend', letGo, { signal });
   stage.addEventListener('touchcancel', () => { swipe = null; settle(0); }, { signal });
