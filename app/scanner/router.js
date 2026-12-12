@@ -11,7 +11,7 @@
 //   #/piece/<id>                                             a piece's page
 //   #/piece/<id>/camera                                      its camera, photos one after another
 //   #/piece/<id>/details                                     Edit details
-//   #/piece/<id>/pages, /view/<page number>                   its other screens (to come)
+//   #/piece/<id>/view/<page number>                         one page, large (the viewer)
 
 export function readAddress() {
   const hash = window.location.hash.replace(/^#/, '') || '/library';

@@ -10,9 +10,13 @@
 // frame 3c: Send to an app…, Save to Downloads, Print, then the kind of
 // pages (Grayscale or Black and white), which stays chosen while the app is open.
 //
-// Still to come (docs/BUILD.md): renaming by tapping the title, Edit
-// details and ⋯ Delete piece (5.2); opening a page in the viewer (6.1);
-// Edit pages (6.2).
+// Tapping a page opens it large in the viewer (screens/viewer.js). Putting
+// pages in order happens here, not on a screen of its own (Sean, Dec 11,
+// 2026; Doop frame 3h): Reorder beside "Pages", or holding a page, starts
+// it; then pages are dragged to their places (or moved with the arrow keys)
+// and Done ends it. Each move is saved as it is made.
+//
+// Still to come (docs/BUILD.md): ⋯ Delete piece (5.2).
 
 import { element, button, icon } from '../dom.js';
 import { isWaiting } from '../cleaner.js';
@@ -71,9 +75,16 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   const editDetails = element('a', 'button-link scanner-edit-details', 'Edit details');
   editDetails.href = `#/piece/${encodeURIComponent(pieceId)}/details`;
   const pagesHeading = element('div', 'scanner-pages-heading');
-  pagesHeading.append(element('h2', '', 'Pages'));
+  const reorderButton = element('button', 'button-link scanner-reorder-button', 'Reorder');
+  reorderButton.type = 'button';
+  pagesHeading.append(element('h2', '', 'Pages'), reorderButton);
+  const reorderNote = element('p', 'muted scanner-reorder-note', 'Drag a page to its place.');
+  reorderNote.hidden = true;
   const grid = element('ol', 'scanner-page-grid');
   grid.setAttribute('aria-label', 'Pages');
+  // Said aloud by screen readers when a page moves with the arrow keys.
+  const moveNews = element('p', 'visually-hidden');
+  moveNews.setAttribute('aria-live', 'polite');
 
   // --- The bar at the bottom -----------------------------------------------------
   const bar = element('div', 'scanner-bottom-bar');
@@ -155,9 +166,12 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     addList.append(row);
   }
   addMenu.append(addList);
-  bar.append(exportButton, exportMenu, addPages, addMenu);
+  const reorderDone = button('filled', 'Done');
+  reorderDone.classList.add('scanner-reorder-done');
+  reorderDone.hidden = true;
+  bar.append(exportButton, exportMenu, addPages, addMenu, reorderDone);
 
-  root.append(heading, details, editDetails, pagesHeading, grid, bar);
+  root.append(heading, details, editDetails, pagesHeading, reorderNote, grid, moveNews, bar);
 
   // --- Drawing ---------------------------------------------------------------------
   async function pictureFor(key) {
@@ -219,7 +233,11 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   // One page: its picture (the clean page, or the photo until then) and its number.
   function pageTile(page, number, status) {
     const tile = element('li', 'scanner-page-tile');
-    const frame = element('span', 'scanner-page-picture');
+    tile.dataset.pageId = page.id;
+    // The page is a link to the viewer; while reordering it is what is dragged instead.
+    const frame = element('a', 'scanner-page-picture');
+    frame.href = `#/piece/${encodeURIComponent(pieceId)}/view/${number}`;
+    frame.draggable = false;
     const cleaning = status && status.activePageId === page.id;
     const waiting = isWaiting(page) && !cleaning;
     let caption = String(number);
@@ -232,6 +250,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
       const picture = element('img');
       picture.alt = '';
       picture.decoding = 'async';
+      picture.draggable = false;
       frame.append(picture);
       pictureFor(key).then((pictureAddress) => {
         if (pictureAddress) picture.src = pictureAddress;
@@ -244,11 +263,12 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     }
     const label = element('span', waiting || page.failed ? 'scanner-page-number muted' : 'scanner-page-number', caption);
     tile.setAttribute('aria-label', cleaning ? `Page ${number}, cleaning` : `Page ${number}${waiting ? ', waiting' : ''}${page.failed ? ', couldn’t be cleaned' : ''}`);
+    frame.setAttribute('aria-label', reordering ? `Page ${number}. Use the arrow keys to move it.` : `Open page ${number}`);
     tile.append(frame, label);
     // × takes a page out of the piece (after the "Are you sure?" question). It is offered once the
     // piece's pages are all done, so nothing is removed from under the cleaner. Sean, Dec 7, 2026:
     // a quick way out for a bad page until Edit pages (step 6.2) is built.
-    if (!status && !isWaiting(page)) {
+    if (!status && !isWaiting(page) && !reordering) {
       const remove = element('button', 'scanner-page-remove', '×');
       remove.type = 'button';
       remove.setAttribute('aria-label', `Delete page ${number}`);
@@ -274,13 +294,208 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     await reload();
   }
 
+  // --- Putting pages in order ------------------------------------------------------
+  let reordering = false;
+  let dragging = null;           // { tile, ghost, pointerId, offsetX, offsetY } while a page is dragged
+  let holdTimer = null;
+  const HOLD_FOR = 450;          // milliseconds a finger rests on a page before it is picked up
+  const HOLD_WOBBLE = 10;        // pixels a resting finger may wander and still count as resting
+  const EDGE_SCROLL = 60;        // pixels from the window's top or bottom where a dragged page scrolls the page
+  const EDGE_STEP = 12;          // pixels scrolled each time the finger moves there
+
+  function startReordering() {
+    if (reordering || !canReorder()) return;
+    reordering = true;
+    root.classList.add('scanner-reordering');
+    reorderNote.hidden = false;
+    for (const item of [exportButton, addPages]) item.hidden = true;
+    reorderDone.hidden = false;
+    drawPages();
+  }
+
+  function stopReordering() {
+    if (!reordering) return;
+    reordering = false;
+    root.classList.remove('scanner-reordering');
+    reorderNote.hidden = true;
+    for (const item of [exportButton, addPages]) item.hidden = false;
+    reorderDone.hidden = true;
+    drawPages();
+  }
+
+  // Saves the order the tiles are in now.
+  async function saveOrder() {
+    const order = [...grid.children].map((tile) => tile.dataset.pageId);
+    const current = await host.library.get(pieceId);
+    if (!current) return;
+    const byId = new Map((current.pages || []).map((page) => [page.id, page]));
+    const moved = order.map((id) => byId.get(id)).filter(Boolean);
+    // Any page the screen didn't know about (none, unless added elsewhere) keeps its place at the end.
+    for (const page of current.pages || []) if (!order.includes(page.id)) moved.push(page);
+    try {
+      piece = await host.library.save({ ...current, pages: moved });
+    } catch {
+      host.toast({ kind: 'error', text: 'The new order couldn’t be saved.' });
+      piece = current;
+    }
+    drawPages();
+  }
+
+  // Renumbers the captions while a page is dragged, before anything is saved.
+  function renumber() {
+    [...grid.children].forEach((tile, index) => {
+      const label = tile.querySelector('.scanner-page-number');
+      if (label && !tile.classList.contains('scanner-page-dragging')) label.textContent = String(index + 1);
+    });
+  }
+
+  function pickUp(tile, event) {
+    const box = tile.querySelector('.scanner-page-picture').getBoundingClientRect();
+    const ghost = tile.querySelector('.scanner-page-picture').cloneNode(true);
+    ghost.classList.add('scanner-page-ghost');
+    ghost.removeAttribute('href');
+    ghost.setAttribute('aria-hidden', 'true');
+    // A page picked up by holding was just drawn again, its picture maybe not in place yet.
+    const ghostPicture = ghost.querySelector('img');
+    const page = ((piece && piece.pages) || []).find((candidate) => candidate.id === tile.dataset.pageId);
+    const key = page && (page.previewKey || page.photoKey);
+    if (ghostPicture && key) pictureFor(key).then((pictureAddress) => { if (pictureAddress) ghostPicture.src = pictureAddress; }, () => {});
+    // The ghost's size and place follow the finger, so they are set here; its look is in the CSS.
+    ghost.style.width = `${box.width}px`;
+    ghost.style.height = `${box.height}px`;
+    // Inside the module's own root, so it gets the scanner's look; position: fixed keeps it on the finger.
+    (root.closest('.score-scanner') || document.body).append(ghost);
+    tile.classList.add('scanner-page-dragging');
+    dragging = { tile, ghost, pointerId: event.pointerId, offsetX: event.clientX - box.left, offsetY: event.clientY - box.top };
+    moveGhost(event);
+    try { tile.setPointerCapture(event.pointerId); } catch { /* the finger already lifted */ }
+  }
+
+  function moveGhost(event) {
+    dragging.ghost.style.left = `${event.clientX - dragging.offsetX}px`;
+    dragging.ghost.style.top = `${event.clientY - dragging.offsetY}px`;
+  }
+
+  function dragTo(event) {
+    moveGhost(event);
+    if (event.clientY < EDGE_SCROLL) window.scrollBy(0, -EDGE_STEP);
+    else if (event.clientY > window.innerHeight - EDGE_SCROLL) window.scrollBy(0, EDGE_STEP);
+    const under = document.elementFromPoint(event.clientX, event.clientY);
+    const target = under && under.closest('.scanner-page-tile');
+    if (!target || target === dragging.tile || target.parentNode !== grid) return;
+    const tiles = [...grid.children];
+    const from = tiles.indexOf(dragging.tile), to = tiles.indexOf(target);
+    grid.insertBefore(dragging.tile, from < to ? target.nextSibling : target);
+    renumber();
+  }
+
+  async function putDown() {
+    const { tile, ghost } = dragging;
+    ghost.remove();
+    tile.classList.remove('scanner-page-dragging');
+    dragging = null;
+    await saveOrder();
+  }
+
+  grid.addEventListener('pointerdown', (event) => {
+    const tile = event.target.closest('.scanner-page-tile');
+    if (!tile || event.target.closest('.scanner-page-remove') || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (reordering) {
+      event.preventDefault();
+      pickUp(tile, event);
+      return;
+    }
+    // Not reordering: a finger (or mouse button) resting on a page picks it up after a moment.
+    const start = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+    clearTimeout(holdTimer);
+    holdTimer = setTimeout(() => {
+      holdTimer = null;
+      if (!canReorder()) return;
+      startReordering();
+      const same = grid.querySelector(`[data-page-id="${CSS.escape(tile.dataset.pageId)}"]`);
+      if (same) pickUp(same, { clientX: start.x, clientY: start.y, pointerId: start.pointerId });
+      // The tap that started this must not also open the page.
+      held = true;
+    }, HOLD_FOR);
+    holdFrom = start;
+  }, { signal });
+
+  let holdFrom = null;
+  let held = false;
+  document.addEventListener('pointermove', (event) => {
+    if (holdTimer && holdFrom && Math.hypot(event.clientX - holdFrom.x, event.clientY - holdFrom.y) > HOLD_WOBBLE) {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+    }
+    if (dragging && event.pointerId === dragging.pointerId) {
+      event.preventDefault();
+      dragTo(event);
+    }
+  }, { signal, passive: false });
+  // A page picked up by holding: the finger's next moves drag it instead of scrolling the page.
+  document.addEventListener('touchmove', (event) => {
+    if (dragging && event.cancelable) event.preventDefault();
+  }, { signal, passive: false });
+  for (const kind of ['pointerup', 'pointercancel']) {
+    document.addEventListener(kind, (event) => {
+      clearTimeout(holdTimer);
+      holdTimer = null;
+      if (dragging && event.pointerId === dragging.pointerId) putDown();
+    }, { signal });
+  }
+  // Opening a page: not while reordering, and not after a hold picked it up.
+  grid.addEventListener('click', (event) => {
+    if (!event.target.closest('.scanner-page-picture')) return;
+    if (reordering || held) {
+      event.preventDefault();
+      held = false;
+    }
+  }, { signal });
+  // A long press on a link would otherwise open the phone's own menu (Open in new tab…).
+  grid.addEventListener('contextmenu', (event) => {
+    if (event.target.closest('.scanner-page-tile')) event.preventDefault();
+  }, { signal });
+
+  // The keyboard: while reordering, the arrow keys move the page that has the focus.
+  grid.addEventListener('keydown', async (event) => {
+    if (!reordering) return;
+    const tile = event.target.closest('.scanner-page-tile');
+    if (!tile) return;
+    const tiles = [...grid.children];
+    const from = tiles.indexOf(tile);
+    const across = Math.max(1, Math.round(grid.clientWidth / tile.getBoundingClientRect().width));
+    const steps = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -across, ArrowDown: across };
+    if (!(event.key in steps)) return;
+    event.preventDefault();
+    const to = Math.min(tiles.length - 1, Math.max(0, from + steps[event.key]));
+    if (to === from) return;
+    grid.insertBefore(tile, to > from ? tiles[to].nextSibling : tiles[to]);
+    const id = tile.dataset.pageId;
+    await saveOrder();
+    moveNews.textContent = `Page moved to place ${to + 1} of ${tiles.length}.`;
+    const again = grid.querySelector(`[data-page-id="${CSS.escape(id)}"] .scanner-page-picture`);
+    if (again) again.focus();
+  }, { signal });
+
+  reorderButton.addEventListener('click', startReordering, { signal });
+  reorderDone.addEventListener('click', stopReordering, { signal });
+
   function statusForPiece() {
     return cleaner.status().find((entry) => entry.pieceId === pieceId && entry.kind !== 'ended') || null;
   }
 
+  // Pages can be put in order once none is being cleaned (the cleaner saves the piece as it goes).
+  function canReorder() {
+    const pages = (piece && piece.pages) || [];
+    return pages.length > 1 && !statusForPiece() && !pages.some(isWaiting);
+  }
+
   function drawPages() {
+    if (dragging) return;          // a page in the middle of being dragged is never redrawn under the finger
     const status = statusForPiece();
     const pages = piece.pages || [];
+    if (reordering && !canReorder()) stopReordering();
+    reorderButton.hidden = reordering || !canReorder();
     grid.replaceChildren(...pages.map((page, index) => pageTile(page, index + 1, status)));
     const stillCleaning = pages.some(isWaiting);
     if (stillCleaning) exportButton.setAttribute('aria-disabled', 'true');
@@ -414,6 +629,8 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     back: { label: 'Library', address: '#/library' },
     pieceId,
     destroy() {
+      if (dragging) dragging.ghost.remove();
+      clearTimeout(holdTimer);
       for (const pictureAddress of pictureAddresses.values()) URL.revokeObjectURL(pictureAddress);
     },
   };

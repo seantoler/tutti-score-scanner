@@ -20,9 +20,10 @@
 //   { type: 'pdf', job, pages, mode }
 //       pages: every cleaned page's data, in order; mode 'gray' or 'bw'.
 //       Answer: { type: 'pdf', job, pdf (a Blob) }, with 'progress' messages on the way.
-//   { type: 'preview', job, page, staffWidths }
+//   { type: 'preview', job, page, staffWidths, shrink }
 //       → { type: 'previewed', job, preview }   the page drawn again when the
-//         piece's other pages change the shared staff width.
+//         piece's other pages change the shared staff width, or larger for the
+//         viewer (shrink 2: 1350 × 1800 instead of 675 × 900).
 //
 // Every failure answers { type: 'failed', job, message }.
 //
@@ -148,10 +149,10 @@ function pageData(page) {
 }
 
 // The page as it will look in the PDF, small, as a PNG.
-async function previewOf(data, staffWidth) {
+async function previewOf(data, staffWidth, shrink = PREVIEW_SHRINK) {
   const page = { ...data, buf: new Uint8Array(data.pixels) };
   const full = compose(page, PAGE_WIDTH, PAGE_HEIGHT, staffWidth);
-  const small = downscale(full, PAGE_WIDTH, PAGE_HEIGHT, PREVIEW_SHRINK);
+  const small = downscale(full, PAGE_WIDTH, PAGE_HEIGHT, shrink);
   const canvas = new OffscreenCanvas(small.w, small.h);
   canvas.getContext('2d').putImageData(new ImageData(small.data, small.w, small.h), 0, 0);
   return canvas.convertToBlob({ type: 'image/png' });
@@ -215,7 +216,7 @@ async function clean(message) {
 }
 
 async function redraw(message) {
-  const preview = await previewOf(message.page, sharedStaffWidth(message.staffWidths));
+  const preview = await previewOf(message.page, sharedStaffWidth(message.staffWidths), message.shrink || PREVIEW_SHRINK);
   postMessage({ type: 'previewed', job: message.job, preview });
 }
 
