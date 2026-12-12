@@ -85,3 +85,9 @@ Sean, Dec 11: a separate Edit pages screen felt unnecessary; the two things that
 ## Sean's in-app camera photos (Dec 11, 2026)
 
 Most of the in-app camera's photos were out of focus (16 of 25), against none of 14 taken with the phone's own camera app; a blurred photo is what makes thick blobs and broken staff lines. Sean used Auto for all of them. Plan (Sean): the viewer and page order first, then the native Android app with Google's ML Kit document scanner for taking photos. Sean is taking the same three songs with vFlat to compare (folders named with "vFlat").
+
+## The Android app (Dec 11, 2026)
+
+Sean's vFlat photos of the same pages, in the same light, came out sharp; the in-app camera's did not. So the scanner gets an Android app (Capacitor 9, `android/`, docs/ANDROID.md) where Take photos opens Google's ML Kit document scanner. First build and test on the Pixel 6 are Sean's. Then: measure the scanner's photos (size, sharpness) and the cleaned pages against vFlat's.
+
+Sean, Dec 11: the viewer's flick works but "doesn't feel super responsive". A later fix: a native sideways scroller (scroll snapping) instead of steps, so the browser's own momentum carries the pages.
