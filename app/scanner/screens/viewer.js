@@ -6,10 +6,14 @@
 // arrow keys. Each page has its own address (moving between pages replaces
 // it, so Back goes straight to the piece). Done goes back to the piece.
 //
+// ⋯ at the right of the bar (Doop frame 4c) holds Retake this page (the camera for one photo,
+// frame 7c) and Delete page (asks first). A page being retaken keeps showing its old clean
+// page, with a note, until the new photo is cleaned; the screen follows the cleaner.
+//
 // The clean page first shows its small preview, then a sharper copy drawn
 // by the cleaning worker (cleaner.pagePicture) once it is ready.
 
-import { element, button } from '../dom.js';
+import { element, button, icon } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 
@@ -106,7 +110,31 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   count.setAttribute('aria-live', 'polite');
   const turning = element('div', 'scanner-viewer-turning');
   turning.append(previous, count, next);
-  bar.append(done, turning);
+  const moreButton = element('button', 'button-quiet more-button scanner-viewer-more', '⋯');
+  moreButton.type = 'button';
+  moreButton.setAttribute('aria-label', 'More for this page');
+  moreButton.title = 'More';
+  moreButton.setAttribute('popovertarget', 'scanner-viewer-menu');
+  const pageMenu = element('div', 'chip-menu scanner-viewer-menu');
+  pageMenu.id = 'scanner-viewer-menu';
+  pageMenu.setAttribute('popover', 'auto');
+  function menuEntry(iconName, words, noteWords, danger) {
+    const entry = element('button', `menu-item scanner-export-item${danger ? ' danger-link' : ''}`);
+    entry.type = 'button';
+    entry.setAttribute('role', 'menuitem');
+    const text = element('span', 'scanner-export-words', words);
+    if (noteWords) text.append(element('span', 'scanner-export-note', noteWords));
+    entry.append(icon(iconName), text);
+    const row = element('li');
+    row.append(entry);
+    return { entry, row };
+  }
+  const retakeEntry = menuEntry('camera', 'Retake this page', 'A new photo takes its place.');
+  const deleteEntry = menuEntry('trash', 'Delete page', '', true);
+  const pageMenuList = element('ul', 'menu-list');
+  pageMenuList.append(retakeEntry.row, deleteEntry.row);
+  pageMenu.append(pageMenuList);
+  bar.append(done, turning, moreButton, pageMenu);
   root.append(tabs, stage, bar);
 
   // Each file's picture is read once and kept while the screen shows, so flicking through many
@@ -180,9 +208,12 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     const thisDraw = ++drawing;
     fillSide(before, pages[number - 2], thisDraw);
     fillSide(after, pages[number], thisDraw);
-    const showClean = shownKind === 'clean' && !page.failed && !isWaiting(page);
+    // A page being retaken still has its old clean page: that is shown until the new one is ready.
+    const retaking = Boolean(page.retakeKey) && Boolean(page.cleanKey) && !page.failed;
+    const showClean = shownKind === 'clean' && !page.failed && (!isWaiting(page) || retaking);
     note.textContent = '';
-    if (shownKind === 'clean' && isWaiting(page)) note.textContent = 'This page is still being cleaned. Its photo is shown.';
+    if (page.retakeKey) note.textContent = 'The new photo is being cleaned. This page is replaced once it’s ready.';
+    else if (shownKind === 'clean' && isWaiting(page)) note.textContent = 'This page is still being cleaned. Its photo is shown.';
     if (shownKind === 'clean' && page.failed) note.textContent = 'This page couldn’t be cleaned. Its photo is shown.';
     stage.dataset.shows = showClean ? 'clean' : 'photo';
     picture.alt = showClean ? `Page ${number}, cleaned` : `Page ${number}, photo`;
@@ -210,7 +241,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     image.removeAttribute('src');
     image.hidden = !page;
     if (!page) return;
-    const clean = shownKind === 'clean' && page.previewKey && !page.failed && !isWaiting(page);
+    const clean = shownKind === 'clean' && page.previewKey && !page.failed && (!isWaiting(page) || Boolean(page.retakeKey && page.cleanKey));
     if (clean && ready.has(page.previewKey)) {
       image.src = ready.get(page.previewKey);
       return;
@@ -376,6 +407,50 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   };
   stage.addEventListener('touchend', letGo, { signal });
   stage.addEventListener('touchcancel', () => { swipe = null; settle(0); }, { signal });
+
+  // --- The page's ⋯: Retake this page, Delete page -------------------------------------
+  retakeEntry.entry.addEventListener('click', () => {
+    pageMenu.hidePopover();
+    const page = piece && (piece.pages || [])[number - 1];
+    if (!page) return;
+    // The camera takes this screen's place in the history, and gives it back after the photo.
+    goTo(`/piece/${encodeURIComponent(pieceId)}/camera`, new URLSearchParams({ retake: page.id }), { replace: true });
+  }, { signal });
+
+  deleteEntry.entry.addEventListener('click', async () => {
+    pageMenu.hidePopover();
+    const page = piece && (piece.pages || [])[number - 1];
+    if (!page) return;
+    const sure = await host.ask({ title: `Delete page ${number}?`, text: 'Its photo and its cleaned page are removed from this device.', action: 'Delete page', danger: true });
+    if (!sure || signal.aborted) return;
+    const fresh = await host.library.get(pieceId);
+    if (!fresh) return;
+    fresh.pages = (fresh.pages || []).filter((other) => other.id !== page.id);
+    await host.library.save(fresh);
+    // A photo of an open book is shared by its two pages: it goes only when neither is left.
+    const stillUsed = new Set(fresh.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey]));
+    for (const key of [page.photoKey, page.cleanKey, page.previewKey, page.retakeKey]) {
+      if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
+    }
+    host.toast({ kind: 'success', text: `Page ${number} deleted.` });
+    piece = fresh;
+    if (fresh.pages.length > 0) {
+      number = Math.min(number, fresh.pages.length);
+      goTo(`/piece/${encodeURIComponent(pieceId)}/view/${number}`, null, { replace: true });
+    }
+    draw();
+  }, { signal });
+
+  // A page finished cleaning (a retake taking over): show the piece as it is now.
+  const stopListening = cleaner.subscribe((status, change) => {
+    if (signal.aborted || change.pieceId !== pieceId || !change.pageChanged) return;
+    host.library.get(pieceId).then((found) => {
+      if (!found || signal.aborted) return;
+      piece = found;
+      draw();
+    });
+  });
+  signal.addEventListener('abort', stopListening);
 
   // The address changed to another page of the same piece (Back, a link): show it here.
   function update(newAddress) {

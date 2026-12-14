@@ -323,7 +323,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     try {
       const fresh = (await host.library.get(pieceId)) || piece;
       await host.library.remove(pieceId);
-      const keys = new Set((fresh.pages || []).flatMap((page) => [page.photoKey, page.cleanKey, page.previewKey]).filter(Boolean));
+      const keys = new Set((fresh.pages || []).flatMap((page) => [page.photoKey, page.cleanKey, page.previewKey, page.retakeKey]).filter(Boolean));
       for (const key of keys) await host.files.remove(key).catch(() => {});
       host.toast({ kind: 'success', text: `“${fresh.title}” deleted.` });
       goTo('/library', null, { replace: true });
@@ -341,8 +341,8 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     fresh.pages = (fresh.pages || []).filter((other) => other.id !== page.id);
     await host.library.save(fresh);
     // A photo of an open book is shared by its two pages: it goes only when neither is left.
-    const stillUsed = new Set(fresh.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey]));
-    for (const key of [page.photoKey, page.cleanKey, page.previewKey]) {
+    const stillUsed = new Set(fresh.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey]));
+    for (const key of [page.photoKey, page.cleanKey, page.previewKey, page.retakeKey]) {
       if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
     }
     host.toast({ kind: 'success', text: `Page ${number} deleted.` });

@@ -117,3 +117,10 @@ Messages on a phone: a success message under the finger never faded (Android kee
 "I Know Things Now 3": photos at the camera's full 3024 × 4032, sharp; staves straight and fingers gone (one small mark in page 3's left margin). Scorecard: staff wobble 3.2% against vFlat's 10%; the PDF scores like the engine with the model step, so the Flattener model ran on the phone. Sean still sees some warping toward the sides; where exactly is to be pointed out.
 
 Delete piece (frame 3e): ⋯ beside the title, then Tutti's question ("Delete “…”? Its 5 pages and their photos are removed from this device. This can't be undone."), then the piece and its files go and the Library opens with "“…” deleted." Retake (a page's ⋯ in the viewer, most likely) still needs a mockup.
+
+## Retake (Dec 14, 2026; Doop frames 4c and 7c, approved)
+
+- The viewer's ⋯ (bar, right) holds Retake this page and Delete page (asks first).
+- Retake opens the camera for one photo (#/piece/<id>/camera?retake=<page id>): the page being replaced, faded, at the lower left ("Page 3 / to replace"), Cancel in place of Done. The photo waits on its page as `retakeKey`; the old page stays (and is shown, with a note) until the new photo is cleaned, then the new one takes over and the old files go. If the new photo can't be cleaned, the old page is kept and a message says so. A second retake while the first is being cleaned replaces it.
+- Router fix: replacing the address (goTo with replace) now tells the module, so a change of screen made that way shows (it didn't: Delete piece would have stayed on the deleted piece).
+- Tried in a phone-sized Chrome with real photos and real cleaning: retake, take-over, old files removed, Delete page.

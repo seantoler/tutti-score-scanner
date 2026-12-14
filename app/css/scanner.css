@@ -49,6 +49,7 @@
   --scanner-shutter-gap: 0.3125rem;           /* between the ring and the filled middle: 5px */
   --scanner-camera-last: 3rem;                /* the last page taken, at the bar's left: 48px wide */
   --scanner-camera-flash: 0.35;               /* how far the view dims for a moment as a photo is taken */
+  --scanner-camera-replaced: 0.55;            /* how faded the page being retaken is at the lower left (Doop frame 7c) */
   --scanner-outline: #3fc5a6;                 /* the outline round the page the camera found: a clear green on any photo */
   --scanner-outline-problem: #e2b04a;         /* the outline while something needs fixing: brass, lightened to show on a photo */
   --scanner-outline-fill: rgb(63 197 166 / 0.35);  /* the wash that rises up the page before a photo takes itself */
@@ -974,6 +975,35 @@
   justify-self: start;
 }
 
+/* ⋯ at the bar's right (Doop frame 4c); its menu opens above it, at the right. */
+.score-scanner .scanner-viewer-more {
+  justify-self: end;
+  width: var(--tap-target);
+  height: var(--tap-target);
+  padding: 0;
+}
+
+.scanner-viewer-more { anchor-name: --scanner-viewer-more; }
+
+@supports (anchor-name: --a) {
+  .score-scanner .scanner-viewer-menu {
+    position-anchor: --scanner-viewer-more;
+    bottom: anchor(top);
+    right: anchor(right);
+    position-try-fallbacks: none;
+  }
+}
+
+.score-scanner .scanner-viewer-menu {
+  width: var(--scanner-export-menu-width);
+  max-width: calc(100vw - 2 * var(--space));
+}
+
+.score-scanner .scanner-export-item.danger-link,
+.score-scanner .scanner-export-item.danger-link .icon {
+  color: var(--color-error);
+}
+
 .score-scanner .scanner-viewer-turning {
   display: flex;
   align-items: center;
@@ -1364,6 +1394,11 @@
 .score-scanner .scanner-camera-last-page:empty {
   background: none;
   border-style: dashed;
+}
+
+/* Retake (Doop frame 7c): the page being replaced is shown faded. */
+.score-scanner .scanner-camera-last-page img.scanner-camera-replaced {
+  opacity: var(--scanner-camera-replaced);
 }
 
 .score-scanner .scanner-camera-last-page img {
