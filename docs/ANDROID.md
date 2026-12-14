@@ -1,18 +1,19 @@
 # The Android app
 
 The same scanner, wrapped as an Android app with Capacitor, so that photos are taken with
-Google's own document scanner (ML Kit) instead of the browser's camera. Everything else
-(the engine, the library, the PDFs) is the web app in `app/`, unchanged. Photos still never
-leave the phone: Google's scanner runs on the phone too.
+the phone's native camera (Android's CameraX, through @capgo/camera-preview) instead of the
+browser's, which focused badly. Everything else (the engine, the library, the PDFs) is the
+web app in `app/`, unchanged. Photos still never leave the phone.
 
 What is different inside the Android app (`app/js/standalone-host.js`, `inAndroidApp`):
 
-- **Take photos** opens Google's scanner: its own camera screen, page finding, auto capture
-  and clean-up, up to 40 pages in one go. The pages come back to the piece and are cleaned as usual.
-  The in-app camera (frames 7 and 7b) is not used.
-- **Export** (all three choices) and **Save the original photos** open Android's Share menu,
-  because the app's web view has no downloads or printing of its own. From there: Files
-  ("Save to this device"), Drive, forScore, MobileSheets, or a print app.
+- **Take photos** opens the app's camera screen (Doop frame 7) with the native camera drawn
+  behind it: real autofocus, tap to focus, photos at the camera's full resolution. No live
+  outline or Auto in the app yet. (Google's ML Kit scanner was tried first and dropped,
+  Dec 14, 2026: its photos were about a third of the resolution.)
+- **Export**: Save to Downloads writes into the phone's Download folder; Send to an app… and
+  Print open Android's Share menu (Files, Drive, forScore, MobileSheets or a print app).
+  **Save the photos** (for testing) puts the piece's photos in Downloads.
 - The library is the app's own, separate from the one in Chrome.
 
 ## Setting up the PC (once)
@@ -63,13 +64,13 @@ Android project. Then:
 3. At the top, pick the **Pixel 6** in the device list, then press the green **Run** ▶ button.
 
 The app appears on the phone as **Tutti Score Scanner** and opens. The first time Take photos is
-pressed, Google's scanner may need a moment to download ("Getting Google's scanner ready").
+pressed, Android asks to allow the camera.
 
 After a change: `git pull`, `npm run android`, and **Run** ▶ again.
 
 ## Notes
 
-- Google's scanner does not work in Android Studio's emulator: test on the Pixel.
+- Test the camera on the Pixel, not in Android Studio's emulator.
 - `android/` is the Android project (committed); `native-www/` and
   `android/app/src/main/assets/public/` are copies made by `npm run android` (git-ignored).
 - The Capacitor command line needs Node.js 24 or newer.
