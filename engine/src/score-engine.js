@@ -344,6 +344,33 @@ function findStaves(hl, w, h) {
   }
   return { staves, d };
 }
+// Lining up a preflattened page's staff ends (flattenPage): a staff follows the fitted ends when within
+// END_FIT_NEAR px of them; END_AGREE of the staves must, on both sides; the most any row is stretched or
+// squeezed is between END_DRIFT_MIN (less is left alone) and END_DRIFT_MAX (more is not trusted) of the width.
+const END_FIT_NEAR = 10, END_AGREE = 0.6, END_DRIFT_MIN = 0.003, END_DRIFT_MAX = 0.08;
+
+// The staff ends down one side of a preflattened page, as a gentle curve (at most a cubic): the staff
+// farthest from the curve is set aside, again and again, until every one left is within END_FIT_NEAR px.
+// null when fewer than `enough` staves are left (the ends are too ragged to trust). Above the first staff
+// and below the last the curve keeps its end value (no running on past the music).
+function endsBend(yv, xv, enough) {
+  const keep = new Uint8Array(yv.length).fill(1);
+  let count = yv.length;
+  while (count >= enough) {
+    const fit = polyfit(yv, xv, keep, count >= 6 ? 3 : count >= 4 ? 2 : 1);
+    let worst = -1, worstOff = 0, lo = Infinity, hi = -Infinity;
+    for (let k = 0; k < yv.length; k++) {
+      if (!keep[k]) continue;
+      lo = Math.min(lo, yv[k]); hi = Math.max(hi, yv[k]);
+      const off = Math.abs(fit.f(yv[k]) - xv[k]);
+      if (off > worstOff) { worstOff = off; worst = k; }
+    }
+    if (worstOff <= END_FIT_NEAR) return y => fit.f(y < lo ? lo : y > hi ? hi : y);
+    keep[worst] = 0; count--;
+  }
+  return null;
+}
+
 function endFit(yv, xv) {
   let best = null, bestN = -1;
   for (let i = 0; i < yv.length; i++) for (let j = i + 1; j < yv.length; j++) {
@@ -407,6 +434,25 @@ function flattenPage(src, opt, log) {
   const fL = noStaves ? () => 0.1 * w : endFit(sYM, sXL), fR = noStaves ? () => 0.9 * w : endFit(sYM, sXR);
   const XL = ym.map(fL), XR = ym.map(fR);
   const staffSrc = median(XR.map((v, i) => v - XL[i]));
+  // A preflattened page whose staff ends still drift (a photo taken a little sideways, so the systems
+  // narrow toward one edge, Sean's photos Dec 14, 2026): printed systems all end at the same margins,
+  // so each row is stretched until its staff ends meet the page's usual ones. The ends are the fitted
+  // lines above (fL, fR: a short last system or an indented first one doesn't follow them and is left
+  // as printed). Only when most staves agree with the fit, and only by a little.
+  // The ends may bend (a corner curling away) rather than slant, so they get their own fit here, one
+  // that follows a gentle curve; fL and fR stay as they are for everything else.
+  let lineUp = false, endL = null, endR = null, midL = 0, midR = 0;
+  if (pre && staves.length >= 3) {
+    const enough = Math.max(3, Math.ceil(END_AGREE * staves.length));
+    endL = endsBend(sYM, sXL, enough);
+    endR = endsBend(sYM, sXR, enough);
+    if (endL && endR) {
+      const lefts = ym.map(endL), rights = ym.map(endR);
+      midL = median(lefts); midR = median(rights);
+      const most = Math.max(...lefts.map((l, i) => Math.abs((rights[i] - l) - (midR - midL)))) / (midR - midL);
+      lineUp = most > END_DRIFT_MIN && most < END_DRIFT_MAX;
+    }
+  }
   const edges = {};
   for (const which of pre ? [] : ['top', 'bot']) {
     const c0 = which === 'top' ? curves[0] : curves[curves.length - 1], ex = [], ey = [];
@@ -459,8 +505,10 @@ function flattenPage(src, opt, log) {
   // a preflattened sheet is sized to fill the page, whichever of its width or height gets there first
   if (pre) { sy = Math.min(opt.pageW * DPI / w, pageH / h); how = noStaves ? 'model' : 'staff'; }
   const guides = curves.slice(), GL = XL.slice(), GR = XR.slice(), Yk = ym.map(v => (v - ym[0]) * sy);
-  if (edges.top) { guides.unshift(edges.top.f); GL.unshift(fL(edges.top.y)); GR.unshift(fR(edges.top.y)); Yk.unshift(-edges.top.dist * sy); }
-  if (edges.bot) { guides.push(edges.bot.f); GL.push(fL(edges.bot.y)); GR.push(fR(edges.bot.y)); Yk.push(Yk[Yk.length - 1] + edges.bot.dist * sy); }
+  // Each guide's own staff ends for lining up (endL, endR), at the guide's height in the photo.
+  const LL = lineUp ? ym.map(endL) : null, LR = lineUp ? ym.map(endR) : null;
+  if (edges.top) { guides.unshift(edges.top.f); GL.unshift(fL(edges.top.y)); GR.unshift(fR(edges.top.y)); Yk.unshift(-edges.top.dist * sy); if (lineUp) { LL.unshift(endL(edges.top.y)); LR.unshift(endR(edges.top.y)); } }
+  if (edges.bot) { guides.push(edges.bot.f); GL.push(fL(edges.bot.y)); GR.push(fR(edges.bot.y)); Yk.push(Yk[Yk.length - 1] + edges.bot.dist * sy); if (lineUp) { LL.push(endL(edges.bot.y)); LR.push(endR(edges.bot.y)); } }
   const y0k = Yk[0]; for (let i = 0; i < Yk.length; i++) Yk[i] -= y0k;
   const K = guides.length;
   log('Flattening');
@@ -476,14 +524,21 @@ function flattenPage(src, opt, log) {
     const bw = Math.min(BW, OW - jb);
     for (let c = 0; c < bw; c++) {
       const j = jb + c, u = (j - X0) / Wr;
-      for (let k = 0; k < K; k++) { xk[k] = pre ? j / sy : GL[k] + u * (GR[k] - GL[k]); yk[k] = guides[k](xk[k]); }
+      for (let k = 0; k < K; k++) {
+        if (!pre) xk[k] = GL[k] + u * (GR[k] - GL[k]);
+        else if (lineUp) xk[k] = LL[k] + ((j / sy - midL) / (midR - midL)) * (LR[k] - LL[k]);
+        else xk[k] = j / sy;
+        yk[k] = guides[k](xk[k]);
+      }
       let p = 0;
       for (let r = 0; r < HT; r++) {
         const Y = r - PADT; let a, b;
         if (Y <= Yk[0]) { a = 0; b = K > 1 ? 1 : 0; } else if (Y >= Yk[K - 1]) { a = K > 1 ? K - 2 : 0; b = K - 1; }
         else { while (p < K - 2 && Yk[p + 1] < Y) p++; a = p; b = p + 1; }
         const t = (Y - Yk[a]) / ((Yk[b] - Yk[a]) || 1);
-        mx[r * BW + c] = xk[a] + t * (xk[b] - xk[a]);
+        // A lined-up page keeps the nearest staff's stretch above the first staff and below the last
+        // (the title moves with the top system), instead of carrying the change on past it.
+        mx[r * BW + c] = lineUp && Y <= Yk[0] ? xk[0] : lineUp && Y >= Yk[K - 1] ? xk[K - 1] : xk[a] + t * (xk[b] - xk[a]);
         // above the first staff and below the last, a preflattened page keeps the nearest staff line's
         // shape (a parallel copy) instead of stretching the tiny difference between two lines a space apart
         my[r * BW + c] = pre && Y <= Yk[0] ? yk[0] + (Y - Yk[0]) / sy : pre && Y >= Yk[K - 1] ? yk[K - 1] + (Y - Yk[K - 1]) / sy : yk[a] + t * (yk[b] - yk[a]);
