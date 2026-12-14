@@ -19,6 +19,10 @@
 //   previewKey    a small PNG of the page as it will look in the PDF
 //   previewWidth  the staff width that preview was drawn with
 //   failed        instead, when it couldn't be cleaned: the engine's reason
+//   retakeKey     a new photo of this page waiting to be cleaned (Retake, Doop frames 4c and 7c).
+//                 The page keeps its old photo and clean copy until the new one is clean;
+//                 then the new one takes over and the old files go. If the new photo can't
+//                 be cleaned, the old page stays and retakeKey is dropped.
 
 import { sharedStaffWidth } from './staff-width.js';
 import { pdfProperties } from './pieces.js';
@@ -42,7 +46,7 @@ const SHOW_TIMING = ADDRESS_OPTIONS.has('timing');
 const ONE_PASS = ADDRESS_OPTIONS.has('onepass');
 
 export function isWaiting(page) {
-  return Boolean(page.photoKey) && !page.cleanKey && !page.failed;
+  return Boolean(page.retakeKey) || (Boolean(page.photoKey) && !page.cleanKey && !page.failed);
 }
 
 export function createCleaner(host) {
@@ -175,6 +179,13 @@ export function createCleaner(host) {
     return saved;
   }
 
+  // Puts a page back in the queue when it is still waiting after its turn (a newer photo came).
+  function waitAgainIfNeeded(pieceId, page) {
+    if (!page || !isWaiting(page)) return;
+    if (waiting.some((item) => item.pageId === page.id)) return;
+    waiting.push({ pieceId, pageId: page.id });
+  }
+
   async function cleanOne({ pieceId, pageId }) {
     let piece = await host.library.get(pieceId);
     if (!piece) return;
@@ -185,7 +196,8 @@ export function createCleaner(host) {
     current = { pieceId, pageId, fraction: 0 };
     tell({ pieceId });
 
-    const photo = await host.files.get(page.photoKey);
+    const retaking = Boolean(page.retakeKey);
+    const photo = await host.files.get(retaking ? page.retakeKey : page.photoKey);
     const otherWidths = (piece.pages || []).filter((other) => other.clean && other.id !== pageId).map((other) => sizeOf(other.clean));
     let answer = null;
     let failure = null;
@@ -234,8 +246,45 @@ export function createCleaner(host) {
       return;
     }
     const before = pages[index];
+
+    // Another retake came while this photo was cleaned: this result is out of date. It is let
+    // go, and the page waits for its newest photo.
+    if (retaking && before.retakeKey !== page.retakeKey) {
+      for (const made of madePages) {
+        if (made.cleanKey) await host.files.remove(made.cleanKey);
+        if (made.previewKey) await host.files.remove(made.previewKey);
+      }
+      await host.files.remove(page.retakeKey).catch(() => {});
+      waitAgainIfNeeded(pieceId, before);
+      tell({ pieceId, pageChanged: true });
+      return;
+    }
+
+    // A retake whose new photo couldn't be cleaned: the old page stays as it was.
+    if (retaking && madePages.every((made) => made.failed)) {
+      const { retakeKey, ...kept } = before;
+      pages.splice(index, 1, kept);
+      piece = await savePiece({ ...piece, pages });
+      await host.files.remove(retakeKey).catch(() => {});
+      current.fraction = 1;
+      host.toast({ kind: 'error', text: `The new photo of page ${index + 1} couldn’t be cleaned, so the old page is kept. ${madePages[0].failed}` });
+      tell({ pieceId, pageChanged: true });
+      return;
+    }
+
+    // A retake that worked: the new photo stands in for the old one, which is let go below.
+    const base = { ...before };
+    if (retaking) {
+      delete base.retakeKey;
+      delete base.failed;
+      delete base.cleanKey;
+      delete base.clean;
+      delete base.previewKey;
+      delete base.previewWidth;
+      base.photoKey = page.retakeKey;
+    }
     const replacements = madePages.map((made, part) => ({
-      ...before,
+      ...base,
       ...made,
       // The first keeps the photo's page id; a second page from the same photo gets its own.
       id: part === 0 ? before.id : newId(),
@@ -243,6 +292,15 @@ export function createCleaner(host) {
     }));
     pages.splice(index, 1, ...replacements);
     piece = await savePiece({ ...piece, pages });
+    // A page retaken while its first photo was cleaned still waits for the new one.
+    waitAgainIfNeeded(pieceId, replacements[0]);
+    if (retaking) {
+      // The old photo goes only when no other page still uses it (a photo of an open book is shared).
+      const stillUsed = new Set(pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey]));
+      for (const key of [before.photoKey, before.cleanKey, before.previewKey]) {
+        if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
+      }
+    }
     // current stays on this page until the next one starts, so the status
     // line goes straight from "Cleaning 1 of 3" to "Cleaning 2 of 3".
     current.fraction = 1;

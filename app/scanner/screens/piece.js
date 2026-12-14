@@ -16,7 +16,9 @@
 // it; then pages are dragged to their places (or moved with the arrow keys)
 // and Done ends it. Each move is saved as it is made.
 //
-// Still to come (docs/BUILD.md): ⋯ Delete piece (5.2).
+// ⋯ beside the title (Doop frame 3e) holds Delete piece: it asks first, then takes the
+// piece and every file of it off the device and goes back to the Library (Sean, Dec 14,
+// 2026: a warning question, not the Undo and Trash first planned).
 
 import { element, button, icon } from '../dom.js';
 import { isWaiting } from '../cleaner.js';
@@ -71,6 +73,25 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   titleButton.type = 'button';
   titleButton.title = 'Rename';
   heading.append(titleButton);
+  const moreButton = element('button', 'button-quiet more-button scanner-piece-more', '⋯');
+  moreButton.type = 'button';
+  moreButton.setAttribute('aria-label', 'More for this piece');
+  moreButton.title = 'More';
+  moreButton.setAttribute('popovertarget', 'scanner-piece-menu');
+  const pieceMenu = element('div', 'chip-menu scanner-piece-menu');
+  pieceMenu.id = 'scanner-piece-menu';
+  pieceMenu.setAttribute('popover', 'auto');
+  const deleteEntry = element('button', 'menu-item danger-link');
+  deleteEntry.type = 'button';
+  deleteEntry.setAttribute('role', 'menuitem');
+  deleteEntry.append(icon('trash'), element('span', '', 'Delete piece'));
+  const pieceMenuList = element('ul', 'menu-list');
+  const deleteRow = element('li');
+  deleteRow.append(deleteEntry);
+  pieceMenuList.append(deleteRow);
+  pieceMenu.append(pieceMenuList);
+  const titleRow = element('div', 'scanner-title-row');
+  titleRow.append(heading, moreButton, pieceMenu);
   const details = element('dl', 'scanner-details');
   const editDetails = element('a', 'button-link scanner-edit-details', 'Edit details');
   editDetails.href = `#/piece/${encodeURIComponent(pieceId)}/details`;
@@ -179,7 +200,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   reorderDone.hidden = true;
   bar.append(exportButton, exportMenu, addPages, addMenu, reorderDone);
 
-  root.append(heading, details, editDetails, pagesHeading, reorderNote, grid, moveNews, bar);
+  root.append(titleRow, details, editDetails, pagesHeading, reorderNote, grid, moveNews, bar);
 
   // --- Drawing ---------------------------------------------------------------------
   async function pictureFor(key) {
@@ -286,6 +307,32 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     return tile;
   }
 
+  async function deletePiece() {
+    pieceMenu.hidePopover();
+    if (!piece) return;
+    const count = (piece.pages || []).length;
+    const sure = await host.ask({
+      title: `Delete “${piece.title}”?`,
+      text: count === 0
+        ? 'It is removed from this device. This can’t be undone.'
+        : `Its ${count === 1 ? 'page and photo are' : `${count} pages and their photos are`} removed from this device. This can’t be undone.`,
+      action: 'Delete piece',
+      danger: true,
+    });
+    if (!sure) return;
+    try {
+      const fresh = (await host.library.get(pieceId)) || piece;
+      await host.library.remove(pieceId);
+      const keys = new Set((fresh.pages || []).flatMap((page) => [page.photoKey, page.cleanKey, page.previewKey, page.retakeKey]).filter(Boolean));
+      for (const key of keys) await host.files.remove(key).catch(() => {});
+      host.toast({ kind: 'success', text: `“${fresh.title}” deleted.` });
+      goTo('/library', null, { replace: true });
+    } catch {
+      host.toast({ kind: 'error', text: 'The piece couldn’t be deleted. Try again.' });
+    }
+  }
+  deleteEntry.addEventListener('click', deletePiece, { signal });
+
   async function deletePage(page, number) {
     const sure = await host.ask({ title: `Delete page ${number}?`, text: 'Its photo and its cleaned page are removed from this device.', action: 'Delete page', danger: true });
     if (!sure) return;
@@ -294,8 +341,8 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     fresh.pages = (fresh.pages || []).filter((other) => other.id !== page.id);
     await host.library.save(fresh);
     // A photo of an open book is shared by its two pages: it goes only when neither is left.
-    const stillUsed = new Set(fresh.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey]));
-    for (const key of [page.photoKey, page.cleanKey, page.previewKey]) {
+    const stillUsed = new Set(fresh.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey]));
+    for (const key of [page.photoKey, page.cleanKey, page.previewKey, page.retakeKey]) {
       if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
     }
     host.toast({ kind: 'success', text: `Page ${number} deleted.` });
