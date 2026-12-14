@@ -103,3 +103,5 @@ Changes from Sean's list:
 - **Save to Downloads** in the Android app writes into the phone's Download folder (" (2)" when the name is taken) instead of opening the Share menu.
 - **Save the photos** (testing only) shows in the Android app's Export menu, to look into pages that came out badly.
 - **Typing on a phone**: while a box is typed in, the bar pinned at the foot (Take photos, Save) steps aside, and the box moves to the top of the window so its suggestions show under it.
+
+Sean's saved photos from Google's scanner (Dec 14): each is the whole spread (about 2,500 px across, so roughly 1,300 px per page, a third of a full phone photo), and Google's Auto filter had bleached the hand almost to white (71% of the back of the hand near-white, color nearly gone), so the engine could not tell finger from paper; the engine on these photos gives the same pages as the app. The scanner now runs in its BASE mode (crop and turn only, no filters). Still to see: whether the plain photos clean better, and whether ~1,300 px per page is enough against vFlat.

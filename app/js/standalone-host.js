@@ -193,7 +193,9 @@ async function scanWithGoogle() {
       galleryImportAllowed: false,
       pageLimit: SCANNER_PAGE_LIMIT,
       resultFormats: 'JPEG',
-      scannerMode: 'FULL',
+      // BASE: cropping and turning only, no filters. FULL's Auto filter bleached skin almost to
+      // paper white, so the engine couldn't find fingers to erase (Sean's photos, Dec 14, 2026).
+      scannerMode: 'BASE',
     });
     const photos = [];
     for (const [index, address] of (result.scannedImages || []).entries()) {
