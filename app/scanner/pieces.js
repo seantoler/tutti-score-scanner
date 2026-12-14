@@ -7,7 +7,9 @@
 //   {
 //     id, title,
 //     work,          the musical, opera, sonata or set it comes from ("The Little Mermaid")
-//     composer,
+//     composers,     ["Noel Regney", "Gloria Shayne"], one name each
+//     composer,      the same names as one line ("Noel Regney and Gloria Shayne"), kept for
+//                    searching and for pieces saved before Composers held several names
 //     book,          the book it was scanned from ("Singer's Musical Theatre Anthology, Soprano Vol. 5")
 //     bookPages,     its page numbers in that book ("112–117")
 //     key,           "F major"
@@ -79,7 +81,7 @@ export function matchesSearch(piece, search) {
   const words = plain(search).split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
   const haystack = plain([
-    piece.title, piece.work, piece.composer, piece.book, piece.arrangement,
+    piece.title, piece.work, ...composersOf(piece), piece.book, piece.arrangement,
     piece.key, piece.voiceType, ...(piece.instruments || []),
   ].join(' '));
   return words.every((word) => haystack.includes(word));
@@ -118,6 +120,72 @@ export function sortPieces(pieces, sort) {
   return sorted;
 }
 
+// A piece's composers, one name each. Pieces saved before Composers held several
+// names have only the one line in composer; it becomes one name.
+export function composersOf(piece) {
+  if (Array.isArray(piece.composers)) return piece.composers.map(clean).filter(Boolean);
+  const line = clean(piece.composer);
+  return line ? [line] : [];
+}
+
+// Names as one line: "A", "A and B", "A, B and C".
+export function namesAsLine(names) {
+  const kept = names.map(clean).filter(Boolean);
+  if (kept.length <= 1) return kept.join('');
+  return `${kept.slice(0, -1).join(', ')} and ${kept[kept.length - 1]}`;
+}
+
+// A key as a file name shows it: "F major" → "F", "F minor" → "Fm", "Bb major" → "Bb".
+// Anything else ("Original key") is left out of the name: returns ''.
+export function keyForFileName(key) {
+  const match = clean(key).replace(/♭/g, 'b').replace(/♯/g, '#')
+    .match(/^([A-Ga-g])\s*([b#]?)\s*(major|maj|minor|min|m)?$/i);
+  if (!match) return '';
+  const note = match[1].toUpperCase() + match[2];
+  const quality = (match[3] || 'major').toLowerCase();
+  return quality.startsWith('maj') ? note : `${note}m`;
+}
+
+// The name a piece's PDF is saved and shared under (Sean, Dec 14, 2026):
+//   Title (Key) - Work - Book, with the composers in place of Work and Book when it has neither.
+//   "Maybe (Bb) - Annie - The Singer's Musical Theatre Anthology - Children's Edition.pdf"
+// The marks file systems refuse are taken out.
+export function exportFileName(piece, extension = 'pdf') {
+  const safe = (text) => clean(text).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const key = keyForFileName(piece.key);
+  const title = safe(piece.title) || 'Sheet music';
+  const parts = [key ? `${title} (${key})` : title];
+  const work = safe(piece.work);
+  const book = safe(piece.book);
+  if (work) parts.push(work);
+  if (book) parts.push(book);
+  if (!work && !book) {
+    const composers = safe(namesAsLine(composersOf(piece)));
+    if (composers) parts.push(composers);
+  }
+  return `${parts.join(' - ')}.${extension}`;
+}
+
+// The details written into the PDF itself, as its document properties (Sean, Dec 14,
+// 2026): apps that show a PDF's properties list them, as a music player shows an MP3's tags.
+//   Title: the title. Author: the composers. Subject: the work.
+//   Keywords: book and its pages, key, voice type, instruments, arrangement.
+export function pdfProperties(piece) {
+  const book = clean(piece.book);
+  const bookPages = clean(piece.bookPages);
+  const keywords = [
+    book && bookPages ? `${book}, pp. ${bookPages}` : book || (bookPages ? `pp. ${bookPages}` : ''),
+    piece.key, piece.voiceType, ...(piece.instruments || []), piece.arrangement,
+  ].map(clean).filter(Boolean);
+  return {
+    title: clean(piece.title),
+    author: namesAsLine(composersOf(piece)),
+    subject: clean(piece.work),
+    keywords: keywords.join('; '),
+    creator: 'Tutti Score Scanner',
+  };
+}
+
 function joined(parts) {
   return parts.map(clean).filter(Boolean).join(' · ');
 }
@@ -128,7 +196,7 @@ export function rowLines(piece) {
   // A page with its photo but no clean copy yet (and no failure) is still being cleaned.
   const waiting = (piece.pages || []).filter((page) => page.photoKey && !page.cleanKey && !page.failed).length;
   return {
-    workLine: joined([piece.work, piece.composer]),
+    workLine: joined([piece.work, namesAsLine(composersOf(piece))]),
     bookLine: clean(piece.book),
     factsLine: joined([
       piece.key,

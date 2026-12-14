@@ -21,15 +21,15 @@
 import { element, button, icon } from '../dom.js';
 import { isWaiting } from '../cleaner.js';
 import { goTo } from '../router.js';
+import { exportFileName, composersOf, namesAsLine } from '../pieces.js';
 
 // The kind of pages last chosen in Export's menu, kept while the app is open
 // (Settings, step 8, will keep it for good).
 let exportMode = 'gray';
 
-// A name a file may have on any device: the piece's title without the marks file systems refuse.
+// The PDF's name: Title (Key) - Work - Book (pieces.js says the rule).
 function fileNameFor(piece) {
-  const name = (piece.title || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-  return `${name || 'Sheet music'}.pdf`;
+  return exportFileName(piece);
 }
 
 function newId() {
@@ -49,7 +49,7 @@ function detailRows(piece) {
   const instruments = (piece.instruments || []).map(clean).filter(Boolean).join(', ');
   const rows = [
     ['Work', clean(piece.work)],
-    ['Composer', clean(piece.composer)],
+    [composersOf(piece).length > 1 ? 'Composers' : 'Composer', namesAsLine(composersOf(piece))],
     ['Book', book && bookPages ? `${book} · pp. ${bookPages}` : book || (bookPages ? `pp. ${bookPages}` : '')],
     key ? ['Key', voiceType ? `${key} · ${voiceType}` : key] : ['Voice type', voiceType],
     ['Instruments', instruments],
@@ -118,11 +118,13 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   for (const entry of [grayEntry, blackEntry]) { const row = element('li'); row.append(entry); exportKinds.append(row); }
   const kindsHeading = element('p', 'scanner-export-heading', 'Pages');
   exportMenu.append(exportWays, element('hr', 'scanner-export-line'), kindsHeading, exportKinds);
-  // For testing only (add ?originals to the app's address): the photos as they were taken, so a
-  // page that came out badly can be looked into. Not part of the designed menu.
-  const wantsOriginals = new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('originals') && typeof host.saveFile === 'function';
+  // For testing only (add ?originals to the app's address, and always in the Android app while it
+  // is being tried out, Sean, Dec 14, 2026): the photos as they were taken, so a page that came
+  // out badly can be looked into. Not part of the designed menu.
+  const wantsOriginals = typeof host.saveFile === 'function'
+    && (host.inAndroidApp || new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('originals'));
   if (wantsOriginals) {
-    const originalsEntry = exportEntry(icon('download'), 'Save the original photos', 'For testing: every photo of this piece, to Downloads.');
+    const originalsEntry = exportEntry(icon('download'), 'Save the photos', 'For testing: every photo of this piece, to Downloads.');
     originalsEntry.setAttribute('role', 'menuitem');
     const row = element('li');
     row.append(originalsEntry);
@@ -130,14 +132,20 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     originalsEntry.addEventListener('click', async () => {
       exportMenu.hidePopover();
       const keys = [...new Set((piece.pages || []).map((page) => page.photoKey).filter(Boolean))];
-      const title = fileNameFor(piece).replace(/\.pdf$/, '');
+      const title = (piece.title || 'Sheet music').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Sheet music';
       let saved = 0;
-      for (const key of keys) {
-        const photo = await host.files.get(key);
-        if (!photo) continue;
-        saved += 1;
-        await host.saveFile(photo, `${title} photo ${saved}.jpg`);
-        await new Promise((resolve) => setTimeout(resolve, 600)); // browsers drop downloads fired all at once
+      try {
+        for (const key of keys) {
+          const photo = await host.files.get(key);
+          if (!photo) continue;
+          await host.saveFile(photo, `${title} photo ${saved + 1}.jpg`);
+          saved += 1;
+          await new Promise((resolve) => setTimeout(resolve, 600)); // browsers drop downloads fired all at once
+        }
+      } catch (error) {
+        console.error('A photo couldn’t be saved:', error);
+        host.toast({ kind: 'error', text: 'The photos couldn’t be saved to Downloads.' });
+        return;
       }
       host.toast({ kind: 'success', text: saved === 1 ? '1 photo is in your Downloads folder.' : `${saved} photos are in your Downloads folder.` });
     }, { signal });

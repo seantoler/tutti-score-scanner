@@ -98,7 +98,21 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
     }
   }
 
+  // On a phone the keyboard takes the bottom half of the screen: once it is up, the box
+  // moves to the top of the window so its list shows under it (Sean, Dec 14, 2026).
+  const touchScreen = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  let lifted = false;
+  function liftBox() {
+    if (!touchScreen || lifted) return;
+    lifted = true;
+    setTimeout(() => {
+      if (document.activeElement === input) input.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }, 350);
+  }
+  input.addEventListener('blur', () => { lifted = false; }, { signal });
+
   function open() {
+    liftBox();
     const typed = input.value.trim();
     const all = choices();
     const matching = all.filter((choice) => !typed || plain(choice.value).includes(plain(typed)));
