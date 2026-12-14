@@ -1370,6 +1370,40 @@
   min-height: var(--scanner-bar-button);
 }
 
+/* The Android app's camera (standalone-host.js): Android draws the camera's picture behind
+   the page, so while it is open (data-native-camera) the page is clear and its background
+   is painted by the picture box's shadows instead: the page's own color all round the
+   view, the camera ground in the view round the picture, and nothing over the picture. */
+:root[data-native-camera],
+:root[data-native-camera] body {
+  background: transparent;
+}
+
+:root[data-native-camera] .score-scanner .scanner-camera {
+  isolation: isolate;
+}
+
+:root[data-native-camera] .score-scanner .scanner-camera-view {
+  position: relative;
+  z-index: -1;
+  background: transparent;
+  box-shadow: 0 0 0 200vmax var(--color-background);
+}
+
+:root[data-native-camera] .score-scanner .scanner-camera-frame {
+  box-shadow: 0 0 0 100vmax var(--scanner-camera-ground);
+}
+
+/* An empty box has no size of its own (a video has the camera's): the picture box is
+   made the largest 3:4 shape the view holds. */
+.score-scanner .scanner-camera-view:has(.scanner-camera-native) {
+  container-type: size;
+}
+
+.score-scanner .scanner-camera-frame:has(.scanner-camera-native) {
+  width: min(100cqw, 75cqh);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .score-scanner .scanner-camera-view,
   .score-scanner .scanner-viewer-track-settling {
