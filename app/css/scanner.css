@@ -564,6 +564,44 @@
   margin-top: auto;
 }
 
+/* The title with ⋯ at its right (Doop frame 3e); ⋯'s menu opens under it, at the right. */
+.score-scanner .scanner-title-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-small);
+}
+
+.score-scanner .scanner-title-row .scanner-piece-heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.score-scanner .scanner-piece-more {
+  flex: none;
+  width: var(--tap-target);
+  height: var(--tap-target);
+  padding: 0;
+}
+
+.scanner-piece-more { anchor-name: --scanner-piece-more; }
+
+@supports (anchor-name: --a) {
+  .score-scanner .scanner-piece-menu {
+    position-anchor: --scanner-piece-more;
+    top: anchor(bottom);
+    right: anchor(right);
+  }
+}
+
+.score-scanner .scanner-piece-menu .menu-item.danger-link {
+  color: var(--color-error);
+}
+
+.score-scanner .scanner-piece-menu .menu-item .icon svg {
+  width: var(--scanner-export-lead);
+  height: var(--scanner-export-lead);
+}
+
 .score-scanner h1.scanner-piece-heading {
   margin-bottom: var(--space-small);
   overflow-wrap: anywhere;

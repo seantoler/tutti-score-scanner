@@ -7,7 +7,7 @@ The screens approved on the Doop canvas "Tutti Score Scanner" (page "Phone scree
 | 4.1 | App shell: screens with their own addresses, offline, the Library (search; Sort, Work, Book and Instrument filters with chips and Clear all; rows; empty states); `?samples` for trying it | 1, 1b | Done (Nov 30, 2026) |
 | 4.2 | New piece: only the title required (red *), every box suggesting as you type with "Add … as new", Instruments as chips, the photo bar pinned at the bottom with ⓘ | 2, 2b, 2c | Done (Nov 30, 2026) |
 | 5.1 | Photos in (camera and gallery), cleaning in a Web Worker, the piece's page while cleaning, the status line in the top bar (tap: go to the piece, or its panel on the piece's own page; "+1" for two pieces) | 3, 1c, 3g | Done (Nov 30, 2026) |
-| 5.2 | The piece's page: rename by tapping the title (dotted underline), details rows, Edit details link, pages box that scrolls on its own, ⋯ with Delete piece (Undo, then the Trash for 30 days) | 3b, 3e, 3f | Next |
+| 5.2 | The piece's page: rename by tapping the title (dotted underline), details rows, Edit details link, pages box that scrolls on its own, ⋯ with Delete piece (asks first; Sean, Dec 14, 2026: a warning, not Undo and a Trash) | 3b, 3e, 3f | ⋯ Delete piece done Dec 14 |
 | 6.1 | Viewer: Cleaned and Photo tabs, swipe, pinch to zoom; Done and Edit pages on the left | 4 | |
 | 6.2 | Edit details; Edit pages (reorder, turn, touch up, ⋯ Retake and Delete page with Undo, + Add pages menu, settings, long lists scrolling above them) | 6, 5, 5b, 5c | |
 | 7 | Export ▾: Send to an app…, Save to Downloads (a toast says where), Print, Grayscale or Black and white (the menu stays open) | 3c | Done early (Dec 7, 2026), so pages can be judged as PDFs |
@@ -111,3 +111,9 @@ Sean: Google's photos are too small to bother testing further; go to the native 
 Sean's "I Know Things Now" from the Android app (Dec 14): built before the native camera was merged, so still Google's scanner, now in BASE mode. The fingers are gone from every page and the pages are upright; small dark marks remain at some page edges. Its saved photos are each cut to one page (about 2,400 × 3,200), turned as the phone happened to sense it (upside down or sideways when held flat over the book; the engine turns them).
 
 Messages on a phone: a success message under the finger never faded (Android keeps the last spot touched as "hovered", and Tutti's rule pauses a hovered message): on touch screens it now always fades. In the Android app the message card also rises clear of the bar's buttons (the gesture bar's inset was missing).
+
+## The native camera's first piece (Dec 14, 2026)
+
+"I Know Things Now 3": photos at the camera's full 3024 × 4032, sharp; staves straight and fingers gone (one small mark in page 3's left margin). Scorecard: staff wobble 3.2% against vFlat's 10%; the PDF scores like the engine with the model step, so the Flattener model ran on the phone. Sean still sees some warping toward the sides; where exactly is to be pointed out.
+
+Delete piece (frame 3e): ⋯ beside the title, then Tutti's question ("Delete “…”? Its 5 pages and their photos are removed from this device. This can't be undone."), then the piece and its files go and the Library opens with "“…” deleted." Retake (a page's ⋯ in the viewer, most likely) still needs a mockup.
