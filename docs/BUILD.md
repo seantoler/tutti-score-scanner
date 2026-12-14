@@ -91,3 +91,15 @@ Most of the in-app camera's photos were out of focus (16 of 25), against none of
 Sean's vFlat photos of the same pages, in the same light, came out sharp; the in-app camera's did not. So the scanner gets an Android app (Capacitor 9, `android/`, docs/ANDROID.md) where Take photos opens Google's ML Kit document scanner. First build and test on the Pixel 6 are Sean's. Then: measure the scanner's photos (size, sharpness) and the cleaned pages against vFlat's.
 
 Sean, Dec 11: the viewer's flick works but "doesn't feel super responsive". A later fix: a native sideways scroller (scroll snapping) instead of steps, so the browser's own momentum carries the pages.
+
+## First scans in the Android app (Dec 14, 2026)
+
+Sean's first piece from the Android app ("Do You Hear What I Hear", Google's scanner, Auto on): the staves are straight, but fingers at the page edges (pages 2 and 3) and slivers of the next page stay in. Google's scanner hands back each page already cut out, never the whole photo, so the engine sees less of what's around the page. Its screen is Google's own and can't be styled to match the app. Next: look at the photos it gives (Save the photos), then decide between tuning the engine for its pages and the app's own native camera screen (Doop frame 7b, with Android's real autofocus) in its place.
+
+Changes from Sean's list:
+- **File names**: Title (Key) - Work - Book, the composers in place of Work and Book when a piece has neither (`exportFileName` in pieces.js). Keys: "F major" → F, "F minor" → Fm; a key that isn't a note ("Original key") is left out.
+- **Composers** hold several names, as chips like Instruments (`composers` on a piece; `composer` keeps the same names as one line, "A and B", for searching and older pieces).
+- **The PDF's own details**: title, composers (Author), work (Subject), book, key, voice type, instruments and arrangement (Keywords) are written into each PDF as its document properties. `buildPdf` takes them as an optional fourth argument; without it the file is exactly as before.
+- **Save to Downloads** in the Android app writes into the phone's Download folder (" (2)" when the name is taken) instead of opening the Share menu.
+- **Save the photos** (testing only) shows in the Android app's Export menu, to look into pages that came out badly.
+- **Typing on a phone**: while a box is typed in, the bar pinned at the foot (Take photos, Save) steps aside, and the box moves to the top of the window so its suggestions show under it.

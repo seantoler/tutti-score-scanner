@@ -223,7 +223,7 @@ async function redraw(message) {
 // The piece's PDF: every page drawn at its full size, the staves the same width on each.
 //   mode 'gray': 300 dpi with soft shading kept. mode 'bw': 600 dpi, pure black and white.
 async function makePdf(message) {
-  const { job, pages, mode } = message;
+  const { job, pages, mode, properties } = message;
   const staffWidth = sharedStaffWidth(pages);
   const images = [];
   for (let index = 0; index < pages.length; index += 1) {
@@ -237,7 +237,9 @@ async function makePdf(message) {
     }
     postMessage({ type: 'progress', job, fraction: (index + 1) / pages.length });
   }
-  const bytes = await buildPdf(images, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES);
+  // The piece's details go into the file as its document properties (title, composers, …).
+  const info = properties ? { ...properties, created: new Date() } : undefined;
+  const bytes = await buildPdf(images, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES, info);
   postMessage({ type: 'pdf', job, pdf: new Blob([bytes], { type: 'application/pdf' }) });
 }
 

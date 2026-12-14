@@ -945,7 +945,30 @@ function toBits600(page, PW, PH) {
   }
   return { data: out, w: W2, h: H2 };
 }
-async function buildPdf(images, pageWin, pageHin) { // images: [{data (deflated), w, h, bpc}]
+// A PDF text string: plain ASCII in (parentheses), anything else as UTF-16 in <hex> with its byte-order mark.
+function pdfText(text) {
+  const value = String(text);
+  if (/^[\x20-\x7e]*$/.test(value)) return `(${value.replace(/[\\()]/g, (mark) => `\\${mark}`)})`;
+  let hex = 'FEFF';
+  for (let i = 0; i < value.length; i++) hex += value.charCodeAt(i).toString(16).padStart(4, '0').toUpperCase();
+  return `<${hex}>`;
+}
+
+// The PDF's document properties, as other apps show them (title, author, subject, keywords).
+// info: { title, author, subject, keywords, creator, created (Date) }; empty ones are left out.
+function pdfInfo(info) {
+  const rows = [];
+  const add = (name, value) => { if (value) rows.push(`/${name} ${pdfText(value)}`); };
+  add('Title', info.title); add('Author', info.author); add('Subject', info.subject);
+  add('Keywords', info.keywords); add('Creator', info.creator);
+  if (info.created instanceof Date && !isNaN(info.created)) {
+    const d = info.created, two = (n) => String(n).padStart(2, '0');
+    rows.push(`/CreationDate (D:${d.getUTCFullYear()}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}${two(d.getUTCHours())}${two(d.getUTCMinutes())}${two(d.getUTCSeconds())}Z)`);
+  }
+  return `<< ${rows.join(' ')} >>`;
+}
+
+async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (deflated), w, h, bpc}]; info optional (pdfInfo)
   const enc = new TextEncoder(), parts = [], offs = [];
   let len = 0;
   const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
@@ -962,10 +985,13 @@ async function buildPdf(images, pageWin, pageHin) { // images: [{data (deflated)
     obj(p + 1, `<< /Length ${content.length} >>`, content);
     obj(p + 2, `<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceGray /BitsPerComponent ${im.bpc} /Filter /FlateDecode /Length ${im.data.length} >>`, im.data);
   }
-  const xref = len, total = 3 + n * 3;
+  // Without info the file is exactly as before; with it, one more object, named in the trailer.
+  let total = 3 + n * 3, infoRef = '';
+  if (info) { obj(total, pdfInfo(info)); infoRef = ` /Info ${total} 0 R`; total += 1; }
+  const xref = len;
   let x = `xref\n0 ${total}\n0000000000 65535 f \n`;
   for (let i = 1; i < total; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n';
-  put(x + `trailer\n<< /Size ${total} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  put(x + `trailer\n<< /Size ${total} /Root 1 0 R${infoRef} >>\nstartxref\n${xref}\n%%EOF\n`);
   const outB = new Uint8Array(len); let o = 0; for (const p of parts) { outB.set(p, o); o += p.length; }
   return outB;
 }

@@ -3,18 +3,20 @@
 // Doop frames 2 and 6:
 //   Title*                         (New piece only; the piece's page renames by tapping its title)
 //   Work                           "The musical, opera, sonata or set it comes from."
-//   Composer
+//   Composers                      [Noel Regney ×] [Gloria Shayne ×] Add a composer
 //   Book
 //   Pages in the book | Key
 //   Voice type
 //   Instruments                    [Voice ×] [Piano ×] Add an instrument
 //   Arrangement                    "Such as Sax quartet or Jazz ensemble"
 // Only the title is required (the red asterisk). Every box suggests as you
-// type (suggest.js); Instruments holds several, as small chips with ×.
+// type (suggest.js); Composers and Instruments hold several, as small chips
+// with × (Composers since Sean, Dec 14, 2026: one name each, so each can be
+// suggested and found on its own).
 
 import { element } from './dom.js';
 import { attachSuggestions } from './suggest.js';
-import { choicesFor, compareWords } from './pieces.js';
+import { choicesFor, compareWords, composersOf, namesAsLine } from './pieces.js';
 import { COMMON_KEYS, COMMON_VOICE_TYPES, COMMON_INSTRUMENTS, withCommon } from './common-choices.js';
 
 let formCount = 0;
@@ -58,17 +60,17 @@ function field(id, labelText, { required = false, help = '' } = {}) {
   return { holder, input };
 }
 
-// Instruments: chips with × inside one box, and a text box to add another.
-function instrumentsField(id, startWith, suggestionsFor, signal) {
+// Several names (Composers, Instruments): chips with × inside one box, and a text box to add another.
+function chipsField({ id, labelText, placeholder, heading, startWith, suggestionsFor, signal }) {
   const holder = element('div', 'scanner-field');
-  const label = element('label', '', 'Instruments');
+  const label = element('label', '', labelText);
   label.htmlFor = id;
   const box = element('div', 'scanner-chip-box');
   const chips = element('span', 'scanner-chip-list');
   const input = element('input');
   input.id = id;
   input.type = 'text';
-  input.placeholder = 'Add an instrument';
+  input.placeholder = placeholder;
   input.autocapitalize = 'words';
   const inputHolder = element('span', 'scanner-chip-input');
   inputHolder.append(input);
@@ -105,7 +107,7 @@ function instrumentsField(id, startWith, suggestionsFor, signal) {
 
   attachSuggestions({
     input,
-    heading: 'Instruments',
+    heading,
     choices: () => suggestionsFor().filter((choice) => !chosen.includes(choice.value)),
     onPick: (value) => {
       add(value);
@@ -162,7 +164,6 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
   }
 
   const work = field(id('work'), 'Work', { help: 'The musical, opera, sonata or set it comes from.' });
-  const composer = field(id('composer'), 'Composer');
   const book = field(id('book'), 'Book');
   const bookPages = field(id('book-pages'), 'Pages in the book');
   bookPages.input.autocapitalize = 'off';
@@ -173,7 +174,6 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
   arrangement.input.placeholder = 'Such as Sax quartet or Jazz ensemble';
 
   work.input.value = piece.work || '';
-  composer.input.value = piece.composer || '';
   book.input.value = piece.book || '';
   bookPages.input.value = piece.bookPages || '';
   key.input.value = piece.key || '';
@@ -183,18 +183,29 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
   const pair = element('div', 'scanner-field-pair');
   pair.append(bookPages.holder, key.holder);
 
-  const instruments = instrumentsField(
-    id('instruments'),
-    piece.instruments || [],
-    () => withCommon(choicesFor(pieces, 'instrument'), COMMON_INSTRUMENTS),
+  const composers = chipsField({
+    id: id('composers'),
+    labelText: 'Composers',
+    placeholder: 'Add a composer',
+    heading: 'Composers in your library',
+    startWith: composersOf(piece),
+    suggestionsFor: () => choicesFor(pieces, 'composer'),
     signal,
-  );
+  });
+  const instruments = chipsField({
+    id: id('instruments'),
+    labelText: 'Instruments',
+    placeholder: 'Add an instrument',
+    heading: 'Instruments',
+    startWith: piece.instruments || [],
+    suggestionsFor: () => withCommon(choicesFor(pieces, 'instrument'), COMMON_INSTRUMENTS),
+    signal,
+  });
 
-  form.append(work.holder, composer.holder, book.holder, pair, voiceType.holder, instruments.holder, arrangement.holder);
+  form.append(work.holder, composers.holder, book.holder, pair, voiceType.holder, instruments.holder, arrangement.holder);
 
   const suggest = (target, heading, noun, choices) => attachSuggestions({ input: target.input, heading, choices, signal });
   suggest(work, 'Works in your library', 'work', () => libraryValues(pieces, 'work'));
-  suggest(composer, 'Composers in your library', 'composer', () => libraryValues(pieces, 'composer'));
   suggest(book, 'Books in your library', 'book', () => libraryValues(pieces, 'book'));
   suggest(key, 'Keys', 'key', () => withCommon(libraryValues(pieces, 'key'), COMMON_KEYS));
   suggest(voiceType, 'Voice types', 'voice type', () => withCommon(libraryValues(pieces, 'voiceType'), COMMON_VOICE_TYPES));
@@ -204,7 +215,8 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
     const read = (target) => target.input.value.trim();
     const result = {
       work: read(work),
-      composer: read(composer),
+      composers: composers.values(),
+      composer: namesAsLine(composers.values()),
       book: read(book),
       bookPages: read(bookPages),
       key: read(key),

@@ -130,19 +130,26 @@ const documentScanner = inAndroidApp ? {
   installGoogleDocumentScannerModule: () => callPlugin('DocumentScanner', 'installGoogleDocumentScannerModule'),
   scanDocument: (options) => callPlugin('DocumentScanner', 'scanDocument', options),
 } : null;
-const nativeFiles = inAndroidApp ? { writeFile: (options) => callPlugin('Filesystem', 'writeFile', options) } : null;
+const nativeFiles = inAndroidApp ? {
+  writeFile: (options) => callPlugin('Filesystem', 'writeFile', options),
+  stat: (options) => callPlugin('Filesystem', 'stat', options),
+} : null;
 const nativeShare = inAndroidApp ? { share: (options) => callPlugin('Share', 'share', options) } : null;
 
 // The Android app's web view has no Share menu, downloads or printing of its own, so a file
 // leaving the app is written to the app's cache and handed to Android's Share menu, where
 // Drive, Files ("Save to this device"), forScore, MobileSheets or a printer app can take it.
-async function shareFromAndroidApp(blob, name) {
-  const data = await new Promise((resolve, reject) => {
+function asBase64(blob) {
+  return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(',')[1]);
     reader.onerror = () => reject(reader.error);
     reader.readAsDataURL(blob);
   });
+}
+
+async function shareFromAndroidApp(blob, name) {
+  const data = await asBase64(blob);
   const written = await nativeFiles.writeFile({ path: name, data, directory: 'CACHE' });
   try {
     await nativeShare.share({ title: name, files: [written.uri], dialogTitle: name });
@@ -151,6 +158,25 @@ async function shareFromAndroidApp(blob, name) {
     if (/cancel/i.test(String((error && error.message) || error))) return 'cancelled';
     throw error;
   }
+}
+
+// Save to Downloads in the Android app: the file goes straight into the phone's Download
+// folder (Files › Downloads), with no Share menu. A name already there gets " (2)", " (3)", …
+// as a browser's downloads do. Android 11 and later need no permission for this.
+async function saveToAndroidDownloads(blob, name) {
+  const data = await asBase64(blob);
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const extension = dot > 0 ? name.slice(dot) : '';
+  for (let copy = 1; copy <= 50; copy += 1) {
+    const tryName = copy === 1 ? name : `${stem} (${copy})${extension}`;
+    const path = `Download/${tryName}`;
+    const taken = await nativeFiles.stat({ path, directory: 'EXTERNAL_STORAGE' }).then(() => true, () => false);
+    if (taken) continue;
+    await nativeFiles.writeFile({ path, data, directory: 'EXTERNAL_STORAGE', recursive: true });
+    return 'downloaded';
+  }
+  throw new Error('Too many files with this name in Downloads.');
 }
 
 // The most pages one round of Google's scanner takes before it hands them back.
@@ -387,13 +413,15 @@ function printPdf(blob) {
 
 // Saves any file to the Downloads folder (used for the original photos, when testing).
 function saveFile(blob, name) {
-  if (inAndroidApp) return shareFromAndroidApp(blob, name);
+  if (inAndroidApp) return saveToAndroidDownloads(blob, name);
   return downloadPdf(blob, name);
 }
 
 async function exportPdf(blob, fileName, way = 'share') {
   const name = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
-  if (inAndroidApp) return shareFromAndroidApp(blob, name);
+  // In the Android app Save to Downloads writes the file there; Send to an app… and Print
+  // open Android's Share menu (its printer apps, or Drive's Print, take it from there).
+  if (inAndroidApp) return way === 'save' ? saveToAndroidDownloads(blob, name) : shareFromAndroidApp(blob, name);
   if (way === 'print') return printPdf(blob);
   if (way === 'save') return downloadPdf(blob, name);
 

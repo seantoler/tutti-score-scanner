@@ -473,6 +473,20 @@
   cursor: not-allowed;
 }
 
+/* On a touch screen, while a box of the form is being typed in, the bar pinned at the
+   window's foot steps aside: the keyboard pushes it up over the box and its suggestions,
+   where a tap meant for a suggestion landed on Take photos (Sean, Dec 14, 2026). It comes
+   back as soon as the box is left. A box lifted to the window's top stops below the top bar. */
+@media (pointer: coarse) {
+  .score-scanner:has(.scanner-piece-form input:focus) .scanner-bottom-bar {
+    display: none;
+  }
+
+  .score-scanner .scanner-piece-form input {
+    scroll-margin-top: calc(var(--top-bar-height) + env(safe-area-inset-top, 0px) + var(--space-large));
+  }
+}
+
 /* On a phone the message card sits at the window's foot: while a bar is
    pinned there it rises above the bar, as Tutti's rises above the recorder. */
 @media (max-width: 39.99rem) {

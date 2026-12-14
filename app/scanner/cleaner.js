@@ -21,6 +21,7 @@
 //   failed        instead, when it couldn't be cleaned: the engine's reason
 
 import { sharedStaffWidth } from './staff-width.js';
+import { pdfProperties } from './pieces.js';
 
 const ENDED_SHOWS_FOR = 5000; // "3 pages cleaned" stays in the status line about 5 seconds, as in Tutti Studio
 
@@ -342,7 +343,7 @@ export function createCleaner(host) {
       handOver.push(pixels);
     }
     if (pages.length === 0) throw new Error('This piece has no cleaned pages yet.');
-    const answer = await ask({ type: 'pdf', pages, mode }, onProgress, handOver);
+    const answer = await ask({ type: 'pdf', pages, mode, properties: pdfProperties(piece) }, onProgress, handOver);
     return answer.pdf;
   }
 
