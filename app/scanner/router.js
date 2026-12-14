@@ -33,13 +33,21 @@ export function goTo(path, query, { replace = false } = {}) {
   const address = `#${text}`;
   if (window.location.hash === address) return;
   if (replace) {
+    // Replacing the address fires no hashchange, so the module is told here: a screen that
+    // can follow its own new address (the viewer's page, the Library's filters) updates
+    // itself, and any other change of screen (Delete piece → the Library, Retake → the
+    // camera and back) shows the new screen.
     window.history.replaceState(null, '', address);
+    window.dispatchEvent(new Event(ADDRESS_REPLACED));
   } else {
     window.location.hash = text;
   }
 }
 
 // Calls onChange whenever the address changes (a link, Back or Forward).
+const ADDRESS_REPLACED = 'scanner-address-replaced';
+
 export function watchAddress(onChange, signal) {
   window.addEventListener('hashchange', () => onChange(readAddress()), { signal });
+  window.addEventListener(ADDRESS_REPLACED, () => onChange(readAddress()), { signal });
 }

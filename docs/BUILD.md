@@ -7,7 +7,7 @@ The screens approved on the Doop canvas "Tutti Score Scanner" (page "Phone scree
 | 4.1 | App shell: screens with their own addresses, offline, the Library (search; Sort, Work, Book and Instrument filters with chips and Clear all; rows; empty states); `?samples` for trying it | 1, 1b | Done (Nov 30, 2026) |
 | 4.2 | New piece: only the title required (red *), every box suggesting as you type with "Add … as new", Instruments as chips, the photo bar pinned at the bottom with ⓘ | 2, 2b, 2c | Done (Nov 30, 2026) |
 | 5.1 | Photos in (camera and gallery), cleaning in a Web Worker, the piece's page while cleaning, the status line in the top bar (tap: go to the piece, or its panel on the piece's own page; "+1" for two pieces) | 3, 1c, 3g | Done (Nov 30, 2026) |
-| 5.2 | The piece's page: rename by tapping the title (dotted underline), details rows, Edit details link, pages box that scrolls on its own, ⋯ with Delete piece (Undo, then the Trash for 30 days) | 3b, 3e, 3f | Next |
+| 5.2 | The piece's page: rename by tapping the title (dotted underline), details rows, Edit details link, pages box that scrolls on its own, ⋯ with Delete piece (asks first; Sean, Dec 14, 2026: a warning, not Undo and a Trash) | 3b, 3e, 3f | ⋯ Delete piece done Dec 14 |
 | 6.1 | Viewer: Cleaned and Photo tabs, swipe, pinch to zoom; Done and Edit pages on the left | 4 | |
 | 6.2 | Edit details; Edit pages (reorder, turn, touch up, ⋯ Retake and Delete page with Undo, + Add pages menu, settings, long lists scrolling above them) | 6, 5, 5b, 5c | |
 | 7 | Export ▾: Send to an app…, Save to Downloads (a toast says where), Print, Grayscale or Black and white (the menu stays open) | 3c | Done early (Dec 7, 2026), so pages can be judged as PDFs |
@@ -112,6 +112,18 @@ Sean's "I Know Things Now" from the Android app (Dec 14): built before the nativ
 
 Messages on a phone: a success message under the finger never faded (Android keeps the last spot touched as "hovered", and Tutti's rule pauses a hovered message): on touch screens it now always fades. In the Android app the message card also rises clear of the bar's buttons (the gesture bar's inset was missing).
 
+## The native camera's first piece (Dec 14, 2026)
+
+"I Know Things Now 3": photos at the camera's full 3024 × 4032, sharp; staves straight and fingers gone (one small mark in page 3's left margin). Scorecard: staff wobble 3.2% against vFlat's 10%; the PDF scores like the engine with the model step, so the Flattener model ran on the phone. Sean still sees some warping toward the sides; where exactly is to be pointed out.
+
+Delete piece (frame 3e): ⋯ beside the title, then Tutti's question ("Delete “…”? Its 5 pages and their photos are removed from this device. This can't be undone."), then the piece and its files go and the Library opens with "“…” deleted." Retake (a page's ⋯ in the viewer, most likely) still needs a mockup.
+
+## Retake (Dec 14, 2026; Doop frames 4c and 7c, approved)
+
+- The viewer's ⋯ (bar, right) holds Retake this page and Delete page (asks first).
+- Retake opens the camera for one photo (#/piece/<id>/camera?retake=<page id>): the page being replaced, faded, at the lower left ("Page 3 / to replace"), Cancel in place of Done. The photo waits on its page as `retakeKey`; the old page stays (and is shown, with a note) until the new photo is cleaned, then the new one takes over and the old files go. If the new photo can't be cleaned, the old page is kept and a message says so. A second retake while the first is being cleaned replaces it.
+- Router fix: replacing the address (goTo with replace) now tells the module, so a change of screen made that way shows (it didn't: Delete piece would have stayed on the deleted piece).
+- Tried in a phone-sized Chrome with real photos and real cleaning: retake, take-over, old files removed, Delete page.
 ## Lining up the staff ends (Dec 14, 2026; engine)
 
 Sean: the right ends of the staves drift inward on some pages (85: the lower systems narrower; 86: the middle ones), most likely from a photo taken a little to the side. Printed systems end at the same margins, so on a preflattened page (the model step) the engine now stretches each row until its staff ends meet the page's usual left and right ends (`lineUp` in flattenPage). The ends get their own fit, `endsBend`, which can follow a gentle bend (up to a cubic), setting aside the staff farthest from it until all the rest are within 10 px; a short last system or an indented first one is set aside and stays as printed. Only when at least 60% of the staves agree on both sides, and only when the most any row changes is between 0.3% and 8% of the width. Above the first staff and below the last, the nearest staff's stretch is kept (the title moves with the top system). The old path (no model) is unchanged: it already lined up the ends.

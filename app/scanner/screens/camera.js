@@ -27,6 +27,11 @@
 // Tapping the picture focuses the camera there, where the camera can
 // (host.openCamera's focusAt); a ring shows the spot.
 //
+// Retake (Doop frame 7c; #/piece/<id>/camera?retake=<page id>, from the viewer's ⋯): one
+// photo of one page. The lower left shows the page being replaced ("Page 3 / to replace"),
+// Cancel takes Done's place, and once the photo is kept the viewer opens on that page. The
+// new photo replaces the old page only once it is cleaned (cleaner.js, retakeKey).
+//
 // Still to come: the last page opens the viewer (step 6.1; for now it goes
 // to the piece's page). Choose from gallery stays on the piece's page (Sean,
 // Dec 7, 2026).
@@ -74,6 +79,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   let camera = null;
   let closed = false;
   let lastPicture = null;        // { key, address } of the picture shown at the lower left
+  const retakeId = address.query ? address.query.get('retake') : null;   // the page being retaken, if any
 
   // --- The view ---------------------------------------------------------------------
   // The frame is exactly as large as the camera's picture is shown, so the outline,
@@ -111,7 +117,9 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     auto.setAttribute('aria-pressed', autoCapture ? 'true' : 'false');
   }
   showAuto();
-  const tip = element('p', 'muted scanner-camera-tip', 'Fit the whole page in the picture. Fingers on the edges are fine.');
+  const tip = element('p', 'muted scanner-camera-tip', retakeId
+    ? 'The new photo replaces the old one once it is cleaned.'
+    : 'Fit the whole page in the picture. Fingers on the edges are fine.');
   // --- The bar: the last page, the round button, Done ---------------------------------
   const bar = element('div', 'scanner-camera-bar');
   const last = element('a', 'scanner-camera-last');
@@ -130,18 +138,37 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   shutter.append(element('span', 'scanner-shutter-middle'));
   shutter.setAttribute('aria-disabled', 'true');
 
-  const done = button('filled', 'Done');
+  const done = button(retakeId ? 'outlined' : 'filled', retakeId ? 'Cancel' : 'Done');
   done.classList.add('scanner-camera-done');
+  if (retakeId) {
+    // The page being replaced is shown, not opened: it isn't a link while retaking.
+    last.removeAttribute('href');
+    last.setAttribute('aria-label', 'The page being retaken');
+    shutter.setAttribute('aria-label', 'Take the new photo');
+  }
   bar.append(last, shutter, done);
   root.append(view, tip, bar);
 
   // --- The last page taken ----------------------------------------------------------
+  // Where the viewer opens after a retake, or Cancel goes: the page's own number.
+  function retakeAddress() {
+    const pages = (piece && piece.pages) || [];
+    const index = pages.findIndex((page) => page.id === retakeId);
+    return index >= 0 ? `/piece/${encodeURIComponent(pieceId)}/view/${index + 1}` : `/piece/${encodeURIComponent(pieceId)}`;
+  }
+
   async function drawLast() {
     const pages = (piece && piece.pages) || [];
+    const retakeIndex = retakeId ? pages.findIndex((page) => page.id === retakeId) : -1;
     const cleaning = pages.filter(isWaiting).length;
-    pagesLine.textContent = pages.length ? countOf(pages.length, 'page', 'pages') : 'No pages yet';
-    cleaningLine.textContent = cleaning ? `${cleaning} cleaning` : '';
-    const newest = pages[pages.length - 1];
+    if (retakeId) {
+      pagesLine.textContent = retakeIndex >= 0 ? `Page ${retakeIndex + 1}` : 'Page';
+      cleaningLine.textContent = 'to replace';
+    } else {
+      pagesLine.textContent = pages.length ? countOf(pages.length, 'page', 'pages') : 'No pages yet';
+      cleaningLine.textContent = cleaning ? `${cleaning} cleaning` : '';
+    }
+    const newest = retakeId ? pages[retakeIndex] : pages[pages.length - 1];
     // Its clean page once there is one; its photo until then.
     const key = newest ? newest.previewKey || newest.photoKey : null;
     if (lastPicture && lastPicture.key === key) return;
@@ -154,9 +181,9 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       return;
     }
     lastPicture = { key, address: URL.createObjectURL(blob) };
-    const picture = element('img', newest.previewKey ? '' : 'scanner-camera-last-photo');
+    const picture = element('img', newest.previewKey ? (retakeId ? 'scanner-camera-replaced' : '') : 'scanner-camera-last-photo');
     picture.src = lastPicture.address;
-    picture.alt = `Page ${pages.length}`;
+    picture.alt = retakeId ? `Page ${retakeIndex + 1}, to replace` : `Page ${pages.length}`;
     lastPage.replaceChildren(picture);
   }
 
@@ -175,6 +202,10 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   // --- Taking a photo -----------------------------------------------------------------
   let taking = false;
   async function keepPhoto(photo) {
+    if (retakeId) {
+      await keepRetake(photo);
+      return;
+    }
     const page = { id: newId(), photoKey: `photo-${newId()}` };
     await host.files.put(page.photoKey, photo);
     // The piece as it is now: cleaning may have changed it since the last photo.
@@ -183,6 +214,30 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     await host.library.save({ ...current, pages: [...(current.pages || []), page] });
     cleaner.add(pieceId);
     await reload();
+  }
+
+  // Retake: the new photo waits on its page (retakeKey) until it is cleaned; then the viewer opens.
+  async function keepRetake(photo) {
+    const retakeKey = `photo-${newId()}`;
+    await host.files.put(retakeKey, photo);
+    const current = await host.library.get(pieceId);
+    const pages = current ? [...(current.pages || [])] : [];
+    const index = pages.findIndex((page) => page.id === retakeId);
+    if (index === -1) {
+      // The page went meanwhile: the photo has nowhere to go.
+      await host.files.remove(retakeKey).catch(() => {});
+      goTo(`/piece/${encodeURIComponent(pieceId)}`, null, { replace: true });
+      return;
+    }
+    const older = pages[index].retakeKey;
+    pages[index] = { ...pages[index], retakeKey };
+    await host.library.save({ ...current, pages });
+    // A retake still waiting from before is replaced by this one (if it was being cleaned,
+    // cleaner.js sees its result is out of date and lets it go).
+    if (older) await host.files.remove(older).catch(() => {});
+    cleaner.add(pieceId);
+    piece = { ...current, pages };
+    goTo(retakeAddress(), null, { replace: true });
   }
 
   async function takePhoto() {
@@ -330,7 +385,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   ring.addEventListener('animationend', () => { ring.hidden = true; }, { signal });
 
   shutter.addEventListener('click', takePhoto, { signal });
-  done.addEventListener('click', () => goTo(`/piece/${encodeURIComponent(pieceId)}`), { signal });
+  done.addEventListener('click', () => goTo(retakeId ? retakeAddress() : `/piece/${encodeURIComponent(pieceId)}`, null, { replace: Boolean(retakeId) }), { signal });
 
   // --- Opening the camera -------------------------------------------------------------
   async function open() {
