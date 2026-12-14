@@ -103,3 +103,7 @@ Changes from Sean's list:
 - **Save to Downloads** in the Android app writes into the phone's Download folder (" (2)" when the name is taken) instead of opening the Share menu.
 - **Save the photos** (testing only) shows in the Android app's Export menu, to look into pages that came out badly.
 - **Typing on a phone**: while a box is typed in, the bar pinned at the foot (Take photos, Save) steps aside, and the box moves to the top of the window so its suggestions show under it.
+
+## The native camera in the Android app (Dec 14, 2026)
+
+Sean: Google's photos are too small to bother testing further; go to the native camera. Take photos in the Android app now opens the app's own camera screen (Doop frame 7) with Android's camera behind it (@capgo/camera-preview 9.0.1, MPL-2.0, CameraX; checked: no network calls). Its preview is drawn behind the page, which stays painted everywhere but over the picture (`data-native-camera`, scanner.css). Tapping focuses there; the round button takes a photo at the camera's largest 4:3 size (4080 × 3072 asked for on a Pixel 6). No outline or Auto in the app for now: the plugin's quick look is a full photo each time, too slow for several looks a second (a small plugin of our own could give them later). The microphone permission and the plugin's barcode model are taken out. Google's ML Kit scanner is removed. Tried in a phone-sized Chrome with a pretend Android bridge (placement, start, focus, a photo saved, stop); the real camera needs the Pixel.

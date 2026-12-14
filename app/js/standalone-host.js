@@ -107,11 +107,12 @@ export async function askToKeepStorage() {
 
 // --- Inside the Android app ---------------------------------------------------------
 //
-// When the scanner runs inside the Android app (Capacitor, android/), photos are taken
-// with Google's own document scanner (ML Kit, through @capacitor-mlkit/document-scanner):
-// the phone's full camera, its focus and its own page finding, entirely on the phone.
-// It hands back JPEG files, which are read here into the same Blobs the browser's
-// camera gives. In a browser, window.Capacitor is missing and none of this runs.
+// When the scanner runs inside the Android app (Capacitor, android/), Take photos opens the
+// app's own camera screen with the phone's native camera behind it (@capgo/camera-preview,
+// Android's CameraX): its real autofocus and full-resolution photos, entirely on the phone.
+// (Google's ML Kit scanner was tried first and dropped, Sean, Dec 14, 2026: its photos were
+// about a third of the camera's resolution, and its Auto filter bleached fingers to white.)
+// In a browser, window.Capacitor is missing and none of this runs.
 
 const capacitor = typeof window !== 'undefined' ? window.Capacitor : undefined;
 const inAndroidApp = Boolean(capacitor && typeof capacitor.isNativePlatform === 'function' && capacitor.isNativePlatform()
@@ -125,11 +126,6 @@ function callPlugin(plugin, method, options = {}) {
   return capacitor.nativePromise(plugin, method, options);
 }
 
-const documentScanner = inAndroidApp ? {
-  isGoogleDocumentScannerModuleAvailable: () => callPlugin('DocumentScanner', 'isGoogleDocumentScannerModuleAvailable'),
-  installGoogleDocumentScannerModule: () => callPlugin('DocumentScanner', 'installGoogleDocumentScannerModule'),
-  scanDocument: (options) => callPlugin('DocumentScanner', 'scanDocument', options),
-} : null;
 const nativeFiles = inAndroidApp ? {
   writeFile: (options) => callPlugin('Filesystem', 'writeFile', options),
   stat: (options) => callPlugin('Filesystem', 'stat', options),
@@ -179,42 +175,7 @@ async function saveToAndroidDownloads(blob, name) {
   throw new Error('Too many files with this name in Downloads.');
 }
 
-// The most pages one round of Google's scanner takes before it hands them back.
-const SCANNER_PAGE_LIMIT = 40;
-
-async function scanWithGoogle() {
-  try {
-    const available = await documentScanner.isGoogleDocumentScannerModuleAvailable();
-    if (!available.available) {
-      toast({ kind: 'info', text: 'Getting Google’s scanner ready. This happens once.' });
-      await documentScanner.installGoogleDocumentScannerModule();
-    }
-    const result = await documentScanner.scanDocument({
-      galleryImportAllowed: false,
-      pageLimit: SCANNER_PAGE_LIMIT,
-      resultFormats: 'JPEG',
-      scannerMode: 'FULL',
-    });
-    const photos = [];
-    for (const [index, address] of (result.scannedImages || []).entries()) {
-      const answer = await fetch(capacitor.convertFileSrc(address));
-      const blob = await answer.blob();
-      photos.push(new File([blob], `scan-${Date.now()}-${index + 1}.jpg`, { type: 'image/jpeg' }));
-    }
-    return photos;
-  } catch (error) {
-    // Closing the scanner without pages also lands here: say nothing then.
-    const words = String((error && error.message) || error);
-    if (!/cancel/i.test(words)) {
-      console.error('Google’s scanner failed:', error);
-      toast({ kind: 'error', text: `The scanner couldn’t take photos: ${words}` });
-    }
-    return [];
-  }
-}
-
 function pickPhotos({ camera } = {}) {
-  if (camera && documentScanner) return scanWithGoogle();
   return new Promise((resolve) => {
     const box = document.createElement('input');
     box.type = 'file';
@@ -244,6 +205,129 @@ function pickPhotos({ camera } = {}) {
 // scanner falls back on pickPhotos. A photo is taken at the camera's full
 // size where the browser can (ImageCapture, on Android); otherwise it is the
 // frame the video shows, at the largest size the camera streams.
+
+// --- The Android app's native camera ----------------------------------------------
+//
+// The camera's picture is drawn by Android behind the page (the plugin's toBack), and the
+// page leaves a window open where the camera screen's picture box is: `view` is an empty
+// box, and while the camera is open the root carries data-native-camera, so scanner.css
+// makes the page clear there and nowhere else. The box's place on the screen is handed to
+// the plugin, and handed again whenever the box moves or changes size.
+//
+// The plugin's quick look at the picture is a full photo each time, too slow for the live
+// outline and Auto (several looks a second), so this camera has no frame(): the screen then
+// leaves the outline and Auto out. Tapping still focuses, and the round button takes a
+// photo at the camera's full resolution.
+
+const cameraPlugin = inAndroidApp ? {
+  call: (method, options) => callPlugin('CameraPreview', method, options),
+} : null;
+
+// The camera's largest picture size in the 4:3 shape of its sensor, or null to leave it to the plugin.
+async function largestPictureSize() {
+  try {
+    const answer = await cameraPlugin.call('getSupportedPictureSizes');
+    const rear = (answer.supportedPictureSizes || []).find((camera) => camera.facing === 'rear');
+    const sizes = (rear ? rear.supportedPictureSizes : []).filter((size) => {
+      const long = Math.max(size.width, size.height), short = Math.min(size.width, size.height);
+      return Math.abs(long / short - 4 / 3) < 0.02;
+    });
+    sizes.sort((first, second) => second.width * second.height - first.width * first.height);
+    return sizes[0] ? { width: Math.max(sizes[0].width, sizes[0].height), height: Math.min(sizes[0].width, sizes[0].height) } : null;
+  } catch {
+    return null;
+  }
+}
+
+async function openNativeCamera() {
+  try {
+    const permission = await cameraPlugin.call('requestPermissions', { disableAudio: true });
+    if (permission.camera !== 'granted') return { problem: 'refused' };
+  } catch {
+    return { problem: 'unavailable' };
+  }
+  const pictureSize = await largestPictureSize();
+
+  // The camera screen sizes its box from these, as it does from a <video>: the picture is 3:4 upright.
+  const view = document.createElement('div');
+  view.className = 'scanner-camera-native';
+  view.videoWidth = 3;
+  view.videoHeight = 4;
+  setTimeout(() => view.dispatchEvent(new Event('loadedmetadata')), 0);
+
+  let started = null;
+  let closed = false;
+  let lastPlace = '';
+
+  function placeOf() {
+    const box = view.getBoundingClientRect();
+    return { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) };
+  }
+
+  // Starts the preview once the box is on the page with a size, then keeps it in place.
+  function follow() {
+    if (closed || !view.isConnected) return;
+    const place = placeOf();
+    if (place.width < 10 || place.height < 10) return;
+    const key = `${place.x},${place.y},${place.width},${place.height}`;
+    if (key === lastPlace) return;
+    lastPlace = key;
+    if (!started) {
+      document.documentElement.setAttribute('data-native-camera', '');
+      started = cameraPlugin.call('start', {
+        position: 'rear',
+        toBack: true,
+        storeToFile: true,
+        disableAudio: true,
+        lockAndroidOrientation: true,
+        ...place,
+        ...(pictureSize ? { captureResolution: pictureSize } : {}),
+      }).catch((error) => {
+        console.error('The camera couldn’t start:', error);
+        document.documentElement.removeAttribute('data-native-camera');
+        toast({ kind: 'error', text: 'The camera couldn’t start. Close the screen and try again.' });
+        throw error;
+      });
+    } else {
+      started.then(() => cameraPlugin.call('setPreviewSize', place)).catch(() => {});
+    }
+  }
+  const watcher = new ResizeObserver(follow);
+  watcher.observe(view);
+  window.addEventListener('scroll', follow, { passive: true });
+  window.addEventListener('resize', follow);
+  const settle = setInterval(follow, 500); // a box moved by the page around it (the bar's words) is caught too
+
+  async function takePhoto() {
+    await started;
+    const answer = await cameraPlugin.call('capture', { quality: 92, photoQualityPrioritization: 'quality' });
+    const path = answer.value;
+    const blob = await (await fetch(capacitor.convertFileSrc(path))).blob();
+    cameraPlugin.call('deleteFile', { path }).catch(() => {});
+    return new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
+  }
+
+  function focusAt(x, y) {
+    if (!started) return Promise.resolve(false);
+    return started.then(() => cameraPlugin.call('setFocus', { x, y })).then(() => true, () => false);
+  }
+
+  return {
+    view,
+    takePhoto,
+    focusAt,
+    canFocusAt: true,
+    close() {
+      closed = true;
+      watcher.disconnect();
+      clearInterval(settle);
+      window.removeEventListener('scroll', follow);
+      window.removeEventListener('resize', follow);
+      document.documentElement.removeAttribute('data-native-camera');
+      if (started) started.then(() => cameraPlugin.call('stop')).catch(() => {});
+    },
+  };
+}
 
 async function openCamera() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return { problem: 'unavailable' };
@@ -766,7 +850,7 @@ export function makeStandaloneHost() {
     files,
     pickPhotos,
     // In the Android app, Take photos opens Google's scanner (pickPhotos) instead of the in-app camera.
-    openCamera: inAndroidApp ? undefined : openCamera,
+    openCamera: inAndroidApp ? openNativeCamera : openCamera,
     inAndroidApp,
     exportPdf,
     saveFile,
