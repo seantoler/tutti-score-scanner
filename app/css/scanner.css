@@ -491,7 +491,17 @@
    pinned there it rises above the bar, as Tutti's rises above the recorder. */
 @media (max-width: 39.99rem) {
   :root:has(.score-scanner .scanner-bottom-bar) .toast-stack:not([data-place="line"]) {
-    bottom: calc(var(--tap-target) + var(--space) + var(--space-small));
+    bottom: calc(var(--tap-target) + var(--space) + var(--space-small) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+/* A message pauses its fade while the pointer rests on it (Tutti's rule). A touch screen
+   has no pointer to rest, but Android keeps the last spot touched as "hovered", so a message
+   that appeared under the finger never faded (Sean, Dec 14, 2026): there it always fades.
+   Keyboard focus inside it still holds it. */
+@media (hover: none) {
+  .toast-stack .toasts .toast:hover:not(:focus-within) {
+    animation-play-state: running;
   }
 }
 
