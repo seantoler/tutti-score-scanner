@@ -349,6 +349,175 @@ function findStaves(hl, w, h) {
 // squeezed is between END_DRIFT_MIN (less is left alone) and END_DRIFT_MAX (more is not trusted) of the width.
 const END_FIT_NEAR = 10, END_AGREE = 0.6, END_DRIFT_MIN = 0.003, END_DRIFT_MAX = 0.08;
 
+// Barlines stand upright (Sean, Dec 15, 2026). A barline is straight up and down, and in one system every
+// staff has its barlines at the same places across the page. Where a photo has left them leaning, inside
+// a staff or from one staff to the next, each staff's rows are moved sideways until they stand upright.
+//   - A barline is a thin line dark through a whole staff (thinner than BAR_THIN staff spaces), upright or
+//     leaning by up to BAR_LEAN of the staff's height; its place is taken at the staff's middle.
+//   - A system's staves are the ones joined by the line at its left edge (its first barline runs on
+//     through the gaps between them); staves not joined that way are never pulled together.
+//   - Barlines are matched across a system's staves within BAR_NEAR staff spaces, and each matched barline
+//     belongs at the average of where its staves have it (a staff on its own keeps its barlines' places).
+//   - One smooth sideways move for the whole page is fitted to every barline at once (the grid and least
+//     squares below), so that each stands upright where its staves agree; being smooth, it never kinks a clef
+//     or a brace. Nothing moves by more than BAR_MOST spaces.
+// v (OW × HT, 0 = ink, 255 = paper) is changed in place. rowsOf: each staff's five line rows, top to bottom.
+// Returns how many barlines it stood upright (0: the page is left as it was).
+const BAR_DARK = 0.9, BAR_THIN = 0.5, BAR_NEAR = 1.6, BAR_LINK = 0.85, BAR_LEAN = 0.25;
+// The smooth move: BAR_GRID_X knots across the page, a knot row every BAR_GRID_ROWS_PER_SPACE staff spaces down
+// it; how strongly neighbouring knots must agree (BAR_SMOOTH) and stay small (BAR_SMALL); a point more than
+// BAR_OFF spaces off its line after the first fit is dropped; fewer than BAR_GROUPS_MIN barlines: no move.
+// BAR_MOST: the largest sideways move allowed anywhere (staff spaces); a system's start line can be that far off.
+const BAR_MOST = 3;
+const BAR_GRID_X = 16, BAR_GRID_ROWS_PER_SPACE = 3, BAR_SMOOTH = 0.1, BAR_SMALL = 0.01, BAR_OFF = 0.5, BAR_GROUPS_MIN = 4;
+function alignBarlines(v, OW, HT, rowsOf, sp) {
+  const n = rowsOf.length; if (n < 1 || !(sp > 2)) return 0;
+  // ink at (x, y), or a pixel either side: a line a hair off its path still counts
+  const dark = (x, y) => {
+    const o = y * OW + x;
+    return v[o] < 128 || (x > 0 && v[o - 1] < 128) || (x < OW - 1 && v[o + 1] < 128);
+  };
+  // how much of the line from (xa, y0) to (xb, y1) is ink, row by row
+  const lineShare = (xa, y0, xb, y1) => {
+    let k = 0;
+    for (let y = y0; y <= y1; y++) { const x = Math.round(xa + (xb - xa) * (y - y0) / Math.max(1, y1 - y0)); if (x >= 0 && x < OW && dark(x, y)) k++; }
+    return k / (y1 - y0 + 1);
+  };
+  // each staff's barlines: { x at the staff's middle, lean = x at the bottom line less x at the top line }
+  const bars = rowsOf.map(rows => {
+    const top = rows[0], bot = rows[4], most = Math.ceil(BAR_LEAN * (bot - top)), out = [];
+    // the best share of ink, and the lean: a thick line is covered as well by several slants, so the middle of those
+    const bestLean = x => {
+      let best = -Infinity, lo = 0, hi = 0;
+      for (let lean = -most; lean <= most; lean++) {
+        const sh = lineShare(x - lean / 2, top, x + lean / 2, bot);
+        if (sh > best + 1e-9) { best = sh; lo = hi = lean; } else if (sh > best - 1e-9) hi = lean;
+      }
+      return [best, (lo + hi) / 2];
+    };
+    let run = -1;
+    for (let x = 0; x <= OW; x++) {
+      const ok = x < OW && bestLean(x)[0] >= BAR_DARK;
+      if (ok && run < 0) run = x;
+      if (!ok && run >= 0) {
+        if (x - run <= Math.max(3, BAR_THIN * sp) + 2) { const c = (run + x - 1) / 2; out.push({ x: c, lean: bestLean(Math.round(c))[1] }); }
+        run = -1;
+      }
+    }
+    return out;
+  });
+  // systems: a staff joins the one above when their first barlines meet through the gap between them. The
+  // first barline is looked for among each staff's first three (a faint start, or a brace, can come first).
+  const systems = [[0]], sure = new Set();   // sure: the barlines seen to meet through a gap (a system's start line)
+  for (let s = 1; s < n; s++) {
+    let joined = false;
+    for (const a of bars[s - 1].slice(0, 3)) for (const b of bars[s].slice(0, 3)) {
+      if (joined || Math.abs(a.x - b.x) >= BAR_NEAR * sp) continue;
+      if (a.x > bars[s - 1][0].x + 4 * sp || b.x > bars[s][0].x + 4 * sp) continue;   // only near the system's start
+      // a lean found among a clef or a brace can be a little off, so the line through the gap is looked for a few
+      // pixels either side of where the two barlines end
+      const xa = Math.round(a.x + a.lean / 2), xb = Math.round(b.x - b.lean / 2), reach = Math.max(2, Math.round(0.25 * sp));
+      for (let da = -reach; da <= reach && !joined; da++) for (let db = -reach; db <= reach && !joined; db++)
+        joined = lineShare(xa + da, rowsOf[s - 1][4], xb + db, rowsOf[s][0]) >= BAR_LINK;
+      if (joined) { sure.add(a); sure.add(b); }
+    }
+    if (joined) systems[systems.length - 1].push(s); else systems.push([s]);
+  }
+  // Barlines matched across each system (the staff with the most barlines leads); a barline only one staff of
+  // a system has is not trusted, but a staff on its own still stands its barlines upright.
+  const obs = [];   // [x, y, group, sure]: points that belong in one upright line per group
+  let groupCount = 0;
+  for (const sys of systems) {
+    const ref = sys.reduce((m, s) => bars[s].length > bars[m].length ? s : m, sys[0]);
+    const groups = bars[ref].map(b => [[ref, b]]);
+    for (const s of sys) {
+      if (s === ref) continue;
+      for (const b of bars[s]) {
+        let best = -1, bestD = BAR_NEAR * sp;
+        // a system's start line goes with the start line, however far the two ends have drifted apart
+        const refStart = bars[ref].findIndex(r => sure.has(r));
+        if (sure.has(b) && refStart >= 0) best = refStart;
+        else bars[ref].forEach((r, i) => { const d = Math.abs(r.x - b.x); if (d < bestD && i !== refStart) { bestD = d; best = i; } });
+        if (best >= 0 && !groups[best].some(([t]) => t === s)) groups[best].push([s, b]);
+      }
+    }
+    for (const g of groups) {
+      if (sys.length > 1 && g.length < 2) continue;
+      for (const [s, b] of g) {
+        const r = rowsOf[s], mid = (r[0] + r[4]) / 2, slope = b.lean / Math.max(1, r[4] - r[0]);
+        for (const y of [r[0], r[2], r[4]]) obs.push([b.x + slope * (y - mid), y, groupCount, sure.has(b)]);
+      }
+      groupCount++;
+    }
+  }
+  if (groupCount < BAR_GROUPS_MIN) return 0;
+  // One smooth sideways move for the whole page, on a coarse grid of knots (blended in between), fitted so that
+  // each group's points land on one upright line: least squares, kept smooth by asking neighbouring knots to
+  // agree, and small. Points far off their line after a first fit (a barline matched wrongly) are dropped and
+  // the fit is made again.
+  const GX = BAR_GRID_X, GY = Math.max(4, Math.round(HT / (BAR_GRID_ROWS_PER_SPACE * sp))), N = GX * GY, U = N + groupCount;
+  const gx = x => Math.min(GX - 1.0001, Math.max(0, x / (OW - 1) * (GX - 1))), gy = y => Math.min(GY - 1.0001, Math.max(0, y / (HT - 1) * (GY - 1)));
+  const weights = (x, y) => {
+    const fx = gx(x), fy = gy(y), i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j;
+    return [[j * GX + i, (1 - a) * (1 - b)], [j * GX + i + 1, a * (1 - b)], [(j + 1) * GX + i, (1 - a) * b], [(j + 1) * GX + i + 1, a * b]];
+  };
+  let keep = obs.map(() => true), knotsMove = null;
+  for (let pass = 0; pass < 2; pass++) {
+    const A = new Float64Array(U * U), rhs = new Float64Array(U);
+    const addRow = (terms, value) => {   // one equation: sum of weight × unknown = value
+      for (const [p, wp] of terms) { rhs[p] += wp * value; for (const [q, wq] of terms) A[p * U + q] += wp * wq; }
+    };
+    obs.forEach(([x, y, g], k) => { if (keep[k]) addRow([...weights(x, y), [N + g, -1]], -x); });
+    const smooth = Math.sqrt(BAR_SMOOTH), small = Math.sqrt(BAR_SMALL);
+    for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+      const k = j * GX + i;
+      if (i + 1 < GX) addRow([[k, smooth], [k + 1, -smooth]], 0);
+      if (j + 1 < GY) addRow([[k, smooth], [k + GX, -smooth]], 0);
+      addRow([[k, small]], 0);
+    }
+    for (let g = 0; g < groupCount; g++) A[(N + g) * U + N + g] += 1e-9;
+    const solved = solveLinear(A, rhs, U);
+    if (!solved) return 0;
+    knotsMove = solved;
+    const at = (x, y) => weights(x, y).reduce((t, [p, wp]) => t + wp * knotsMove[p], 0);
+    // a system's start line is never dropped: it is the line most worth standing upright, and the one farthest off
+    keep = obs.map(([x, y, g, isSure]) => isSure || Math.abs(x + at(x, y) - knotsMove[N + g]) < BAR_OFF * sp);
+  }
+  let largest = 0; for (let k = 0; k < N; k++) largest = Math.max(largest, Math.abs(knotsMove[k]));
+  if (largest < 0.75 || largest > BAR_MOST * sp) return 0;
+  // redraw each row from the moved columns
+  const row = new Uint8Array(OW), move = new Float32Array(OW);
+  for (let y = 0; y < HT; y++) {
+    let biggest = 0;
+    for (let x = 0; x < OW; x++) { let d = 0; for (const [p, wp] of weights(x, y)) d += wp * knotsMove[p]; move[x] = d; if (Math.abs(d) > biggest) biggest = Math.abs(d); }
+    if (biggest < 0.05) continue;
+    const o = y * OW;
+    for (let x = 0; x < OW; x++) {
+      const src = x - move[x], i = Math.floor(src), f = src - i;
+      row[x] = i < 0 || i >= OW - 1 ? 255 : v[o + i] * (1 - f) + v[o + i + 1] * f;
+    }
+    v.set(row, o);
+  }
+  return groupCount;
+}
+
+// Solves A·u = b (A: n × n, row by row; changed in place) by elimination with the largest pivot; null if singular.
+function solveLinear(A, b, n) {
+  const u = Float64Array.from(b);
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r * n + c]) > Math.abs(A[p * n + c])) p = r;
+    if (Math.abs(A[p * n + c]) < 1e-12) return null;
+    if (p !== c) { for (let k = 0; k < n; k++) { const t = A[c * n + k]; A[c * n + k] = A[p * n + k]; A[p * n + k] = t; } const t = u[c]; u[c] = u[p]; u[p] = t; }
+    for (let r = c + 1; r < n; r++) {
+      const f = A[r * n + c] / A[c * n + c]; if (!f) continue;
+      for (let k = c; k < n; k++) A[r * n + k] -= f * A[c * n + k];
+      u[r] -= f * u[c];
+    }
+  }
+  for (let c = n - 1; c >= 0; c--) { let t = u[c]; for (let k = c + 1; k < n; k++) t -= A[c * n + k] * u[k]; u[c] = t / A[c * n + c]; }
+  return u;
+}
+
 // The staff ends down one side of a preflattened page, as a gentle curve (at most a cubic): the staff
 // farthest from the curve is set aside, again and again, until every one left is within END_FIT_NEAR px.
 // null when fewer than `enough` staves are left (the ends are too ragged to trust). Above the first staff
@@ -692,6 +861,16 @@ function flattenPage(src, opt, log) {
     const [bx0, by0, bx1, by1] = C.boxes[k];
     if (near[by0 * OW + bx0]) continue;
     for (let y = Math.max(0, by0 - 2); y <= Math.min(HT - 1, by1 + 2); y++) for (let x = Math.max(0, bx0 - 2); x <= Math.min(OW - 1, bx1 + 2); x++) v[y * OW + x] = 255;
+  }
+  // A preflattened page's barlines, put upright: each staff's five rows on the finished page, then alignBarlines.
+  if (pre && staves.length >= 1 && !opt.keepBarlines) {   // keepBarlines: for the tests, to see a page without this step
+    const first = edges.top ? 1 : 0, rowsOf = [];
+    for (let st = 0; st < staves.length; st++) {
+      const rows = []; for (let i = 0; i < 5; i++) rows.push(Math.round(Yk[first + st * 5 + i] + PADT));
+      if (rows[0] >= 0 && rows[4] < HT) rowsOf.push(rows);
+    }
+    const lined = alignBarlines(v, OW, HT, rowsOf, spacing * sy);
+    if (lined) log(`Barlines stood upright: ${lined}`);
   }
   let ct = HT, cb = 0;
   for (let i = 0; i < v.length; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) { const r = (i / OW) | 0; if (r < ct) ct = r; if (r > cb) cb = r; } }
