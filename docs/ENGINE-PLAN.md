@@ -70,8 +70,11 @@ the photo), then the engine's "fine pass", then three repair steps, then the pag
    every 95 px or so.
 4. **Sideways errors are patched afterwards** by three separate steps (stretch each row to the margins,
    stand barlines upright, lay out), each unaware of the others.
-5. **The picture is redrawn four or five times**, and each redraw softens the print. With a lighter,
-   softer top of the photo, that is where staff lines break up.
+5. **The picture is redrawn four or five times**, and each redraw softens the print a little. *Measured in
+   Milestone 1 (Dec 16): this is a small part of it.* Drawing the page once made staff lines 3 to 4% thinner;
+   they are still half again as heavy as the publisher's (18–19% of a staff space against 12%). The weight,
+   and the broken lines at the top of a pale photo, come mostly from the step that turns grey into black and
+   white, which is Milestone 6's job, not from the redrawing.
 
 No ready-made engine or model fixes this (section 9). vFlat itself describes the page with only two
 numbers for its curve, which is why it is decent and never exact.
@@ -110,7 +113,7 @@ the original photo its ink comes from. Steps refine the map; the renderer uses t
 | 2 | Find the lines | On a working copy drawn from the rough map: every staff line as a traced curve; every upright line (barlines, system start and end lines; stems with low trust) as one line through its whole system, with look-alikes (stems, slurs, letters) thrown out. All positions are then expressed in photo coordinates through the map | `engine/src/find-lines.js` (new; reuses today's tracer and barline finder) |
 | 3 | Page model (Milestone 4) | Fit "a sheet that curls only around lines parallel to the binding, seen by a camera" to the lines. On such a sheet, anything printed parallel to the binding comes out upright by construction | `engine/src/page-model.js` (new) |
 | 4 | Joint correction | One smooth mesh that may move points in **both** directions, fitted in one go so that: staff lines are level and evenly spaced; each upright line is exactly upright and is *one* line through its system; a system's staves share their left and right ends; systems share margins; stems upright (low weight); the mesh stays smooth and does not stretch print | `engine/src/solve-page.js` (new) |
-| 5 | Draw once | Final map × page layout, sampled from the **original photo** one time with a sharp method (bicubic); then lighting evened out, cleanup, greyscale and 600 dpi black-and-white | `engine/src/render.js` (new), cleanup reused |
+| 5 | Draw once | Final map × page layout, sampled from the upright photo one time with a sharp method (bicubic); then lighting evened out, cleanup, greyscale and 600 dpi black-and-white | `engine/src/render.js` (built in Milestone 1), cleanup reused |
 | 6 | Scorecard | Measures the finished page against the bar in section 1 | `engine/tools/ruler.py` (new; a computer tool, not in the app) |
 
 The public calls the app uses (`processImage`, `compose`, `buildPdf`, and `modelFlatten`) keep their shape,
@@ -181,6 +184,28 @@ lean as 0.50°, a 4 px step as 4.0 px, and a bowed staff line within the expecte
   the pages fewer (counted by the ruler); print visibly sharper side by side; time per page on the Pixel 6
   no more than today plus 2 s.
 - This fixes softness, not leaning. It is the foundation Milestone 2 stands on.
+- **Built Dec 16, 2026. It did not meet its pass numbers** (rule 5: said plainly):
+  - *What was built:* `engine/src/page-map.js` (the two maps) and `engine/src/render.js` (the one drawing).
+    The model's grid is joined with smooth curves. The engine still works things out on the model's flat
+    copy, then follows its straightening and the barline moves back to the upright photo and draws the page
+    from it once, bicubic, and sets it on the sheet without redrawing. Five redraws became two (the photo is
+    still enlarged about 6% on the way in, as before, so that staff finding sees what it always saw).
+  - *Geometry: unchanged.* Averages over each song, before → after: bend worst 9.2 → 8.2 px and
+    7.5 → 10.0 px; jog worst 22.9 → 23.8 px and 24.0 → 19.6 px; off the PDF 6.2 → 6.4 px and 7.1 → 7.3 px.
+    Staff-line wobble 9.9 → 10.3% and 11.5 → 12.3%, spacing 4.6 → 5.8% and 6.2 → 7.3%: slightly worse.
+    Page by page the numbers go both ways, so "no measure worse on any page" is not met.
+  - *Why page by page means little here:* the old fine pass and barline step are touchy. Changing nothing
+    but how the model's grid is joined moved single pages' worst jog from 30 px to 7 px and from 18 px to
+    6 px, and traced two more staves on one older page (which is why `check.mjs` now expects all 12 on
+    rubank-8 page 2). Comparisons of this build go by a song's average.
+  - *Sharper:* a little. Staff-line weight 19.5 → 18.8% of a space (Into the Woods) and 18.8 → 18.2%
+    (I Know Things Now); the publisher's is 12%.
+  - *Broken staff lines:* no change (0.2–0.4% of line length before and after); the faint top staff of
+    Into the Woods p. 89 is still not traced.
+  - *Time:* +0.9 s a page on the test computer (9.8 → 10.7 s). Not yet timed on the Pixel 6.
+  - *Checks:* `npm test` 48/48 (6 new), `npm run check` 10/10, `npm run check:model` 12/12.
+  - *What this means:* the maps and the single drawing are in place for Milestone 2, which is what they
+    were for. The sharper print and whole staff lines hoped for here move to Milestone 6.
 
 ### Milestone 2 — The joint correction (the main fix)
 
@@ -292,7 +317,7 @@ This is not legal advice; ask before any commercial launch.
 | Milestone | State | Date | Notes |
 | --- | --- | --- | --- |
 | 0 Ruler | **Done** (Sean agrees with the Into the Woods card) | Dec 16, 2026 | Reads the PDF at 0.00–0.01° and 0.3 px. Bar for wobble and spacing changed to 5% (section 1) |
-| 1 Draw once | Not started | | |
+| 1 Draw once | Built; **missed its pass numbers** (geometry unchanged, print only a little sharper); kept as groundwork for 2 | Dec 16, 2026 | Waiting for Sean's look and a timing on the Pixel 6 |
 | 2 Joint correction | Not started | | |
 | 3 Line finding | Not started | | |
 | 4 Page model | Not started | | |

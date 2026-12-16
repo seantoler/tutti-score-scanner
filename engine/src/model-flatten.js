@@ -8,12 +8,15 @@
  * onnxruntime-web in a browser worker. Nothing here uploads anything.
  *
  *   const flat = await modelFlatten(rgba, w, h, infer, { outH: 4272 });
- *   // flat: { data (RGBA), w, h }  -> processImage(flat.data, flat.w, flat.h, { preflattened: true, parts: [[0, 1]], ... })
+ *   // flat: { data (RGBA), w, h, map }  -> processImage(flat.data, flat.w, flat.h, { preflattened: true, parts: [[0, 1]],
+ *   //     source: { rgba, w, h, map: flat.map }, ... })   // source: the finished page is drawn once, from the photo itself
  *
  * infer(input) gets a Float32Array of 3 x 712 x 488 values (red, green, blue planes, 0..1) and
  * returns (a promise of) a Float32Array of 2 x 45 x 31 values: the x plane then the y plane, each
  * -1..1 across the photo, with -1 and 1 on the photo's outer edges.
  */
+import { gridMap, gridMapAt } from './page-map.js';
+
 const IN_W = 488, IN_H = 712, G_W = 31, G_H = 45;
 
 // Shrink by averaging (each small pixel is the mean of the photo pixels it covers).
@@ -60,18 +63,15 @@ function cubic(t, out) { // Catmull-Rom weights
 export async function modelFlatten(rgba, w, h, infer, opt = {}) {
   const { gx, gy } = await pageGrid(rgba, w, h, infer, opt.mirrorToo !== false);
   const oh = opt.outH || 4272, ow = Math.round(oh * pageShape(gx, gy, w, h));
-  const out = new Uint8Array(ow * oh * 4), wx = new Float32Array(4), wy = new Float32Array(4);
-  // grid column for every output column (grid points sit at the centres of 31 x 45 equal cells)
-  const c0 = new Int32Array(ow), ct = new Float32Array(ow);
-  for (let x = 0; x < ow; x++) { let f = (x + 0.5) * G_W / ow - 0.5; f = f < 0 ? 0 : f > G_W - 1 ? G_W - 1 : f; const i = Math.min(G_W - 2, Math.floor(f)); c0[x] = i; ct[x] = f - i; }
+  // The grid's points are joined with smooth curves (page-map.js). Joined with straight pieces, as they were
+  // until Dec 2026, every straight line on the page got a small corner at each of the grid's cells.
+  const map = gridMap(gx, gy, G_W, G_H, w, h, ow, oh);
+  const out = new Uint8Array(ow * oh * 4), wx = new Float32Array(4), wy = new Float32Array(4), place = new Float32Array(2);
   for (let y = 0; y < oh; y++) {
-    let f = (y + 0.5) * G_H / oh - 0.5; f = f < 0 ? 0 : f > G_H - 1 ? G_H - 1 : f;
-    const r = Math.min(G_H - 2, Math.floor(f)), rt = f - r, a = r * G_W, b = a + G_W; let o = y * ow * 4;
+    let o = y * ow * 4;
     for (let x = 0; x < ow; x++, o += 4) {
-      const i = c0[x], t = ct[x];
-      const nx = (gx[a + i] * (1 - t) + gx[a + i + 1] * t) * (1 - rt) + (gx[b + i] * (1 - t) + gx[b + i + 1] * t) * rt;
-      const ny = (gy[a + i] * (1 - t) + gy[a + i + 1] * t) * (1 - rt) + (gy[b + i] * (1 - t) + gy[b + i + 1] * t) * rt;
-      const sx = (nx + 1) / 2 * w - 0.5, sy = (ny + 1) / 2 * h - 0.5;
+      gridMapAt(map, x, y, place);
+      const sx = place[0], sy = place[1];
       out[o + 3] = 255;
       if (sx < 1 || sy < 1 || sx >= w - 2 || sy >= h - 2) continue; // outside the photo: left black, which the engine reads as "not paper"
       const ix = Math.floor(sx), iy = Math.floor(sy); cubic(sx - ix, wx); cubic(sy - iy, wy);
@@ -83,7 +83,9 @@ export async function modelFlatten(rgba, w, h, infer, opt = {}) {
       out[o] = R < 0 ? 0 : R > 255 ? 255 : R; out[o + 1] = G < 0 ? 0 : G > 255 ? 255 : G; out[o + 2] = B < 0 ? 0 : B > 255 ? 255 : B;
     }
   }
-  return { data: out, w: ow, h: oh };
+  // `map` says where each point of the flat picture is in the photo: handed on to the engine (processImage's
+  // `source`), it lets the finished page be drawn straight from the photo instead of from this flat copy.
+  return { data: out, w: ow, h: oh, map };
 }
 
 // One page cut out of the upright photo, with a little extra on each side so the model can see the paper's edges.

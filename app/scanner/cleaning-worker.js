@@ -144,7 +144,7 @@ function pageData(page) {
     pixels: page.buf.buffer,
     W: page.W, H: page.H, X0: page.X0, Wr: page.Wr,
     top: page.top, bot: page.bot, ct: page.ct, cb: page.cb,
-    how: page.how, staves: page.staves, pre: page.pre,
+    how: page.how, staves: page.staves, pre: page.pre, once: page.once,
   };
 }
 
@@ -183,7 +183,9 @@ async function clean(message) {
       const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: UPRIGHT_HEIGHT, mirrorToo: !message.onePass });
       modelTime += performance.now() - modelStarted;
       share(0.4);
-      const [page] = processImage(flat.data, flat.w, flat.h, { ...options, parts: [[0, 1]], preflattened: true });
+      // source: the engine works things out on the model's flat copy, then draws the page once from the upright photo
+      const source = { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map };
+      const [page] = processImage(flat.data, flat.w, flat.h, { ...options, parts: [[0, 1]], preflattened: true, source });
       pages.push({ ...page, side: parts.length === 1 ? 'single' : index === 0 ? 'left' : 'right' });
       share(1);
     }

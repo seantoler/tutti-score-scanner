@@ -6,6 +6,9 @@
  *   scanner - raw images from an overhead book scanner (CZUR): two-page spreads, darker lines
  * Both were tested blind against CZUR's and vFlat's own processing in Nov 2026 (see docs/TEST-RESULTS.md).
  */
+import { columnMap } from './page-map.js';
+import { drawOnce, grayOf } from './render.js';
+
 const DPI = 300;
 let INK_T = 215; // set per call from the profile: phone 215, scanner 140
 let PROFILE = 'phone';
@@ -370,7 +373,7 @@ const BAR_DARK = 0.9, BAR_THIN = 0.5, BAR_NEAR = 1.6, BAR_LINK = 0.85, BAR_LEAN 
 // BAR_MOST: the largest sideways move allowed anywhere (staff spaces); a system's start line can be that far off.
 const BAR_MOST = 3;
 const BAR_GRID_X = 16, BAR_GRID_ROWS_PER_SPACE = 3, BAR_SMOOTH = 0.1, BAR_SMALL = 0.01, BAR_OFF = 0.5, BAR_GROUPS_MIN = 4;
-function alignBarlines(v, OW, HT, rowsOf, sp) {
+function alignBarlines(v, OW, HT, rowsOf, sp, findOnly = false) {   // findOnly: returns { count, moveAt(x, y) } and leaves the page as it is
   const n = rowsOf.length; if (n < 1 || !(sp > 2)) return 0;
   // ink at (x, y), or a pixel either side: a line a hair off its path still counts
   const dark = (x, y) => {
@@ -485,6 +488,7 @@ function alignBarlines(v, OW, HT, rowsOf, sp) {
   }
   let largest = 0; for (let k = 0; k < N; k++) largest = Math.max(largest, Math.abs(knotsMove[k]));
   if (largest < 0.75 || largest > BAR_MOST * sp) return 0;
+  if (findOnly) return { count: groupCount, moveAt: (x, y) => { let d = 0; for (const [p, wp] of weights(x, y)) d += wp * knotsMove[p]; return d; } };
   // redraw each row from the moved columns
   const row = new Uint8Array(OW), move = new Float32Array(OW);
   for (let y = 0; y < HT; y++) {
@@ -689,6 +693,9 @@ function flattenPage(src, opt, log) {
   const clipOut = pre ? new Uint8Array(OW * HT) : null; // where a coloured thing (a thumb, a clip) was erased
   const xk = new Float64Array(K), yk = new Float64Array(K), bandPad = Math.round(0.35 * DPI);
   const BW = 64, mx = new Float32Array(BW * HT), my = new Float32Array(BW * HT);
+  // opt.source (the photo this flat picture was made from, and the map between them): the finished page is
+  // drawn once, from the photo itself (render.js). For that, where each page pixel lies in the flat picture is kept.
+  const toFlat = pre && opt.source ? columnMap(OW, HT) : null;
   for (let jb = 0; jb < OW; jb += BW) {
     const bw = Math.min(BW, OW - jb);
     for (let c = 0; c < bw; c++) {
@@ -712,6 +719,7 @@ function flattenPage(src, opt, log) {
         // shape (a parallel copy) instead of stretching the tiny difference between two lines a space apart
         my[r * BW + c] = pre && Y <= Yk[0] ? yk[0] + (Y - Yk[0]) / sy : pre && Y >= Yk[K - 1] ? yk[K - 1] + (Y - Yk[K - 1]) / sy : yk[a] + t * (yk[b] - yk[a]);
       }
+      if (toFlat && toFlat.wants(j)) toFlat.take(j, mx, my, BW, c);
     }
     for (let r = 0; r < HT; r++) {
       const Y = r - PADT, rowBad = (edges.top && Y < 12) || (edges.bot && Y > Yk[K - 1] - 12);
@@ -726,6 +734,9 @@ function flattenPage(src, opt, log) {
       }
     }
   }
+  // Everything from the drawn page to the clean one. It is a function so that it can be run again on the
+  // page drawn once from the photo (below); with no opt.source it runs once, as it always did.
+  const cleanUp = (out, bad, clipOut) => {
   log('Cleaning up');
   const tmp = new Uint8Array(OW * HT); for (let i = 0; i < tmp.length; i++) tmp[i] = bad[i] ? 0 : out[i];
   const P = paperModel(tmp, OW, HT, 8, 8), row = new Float32Array(OW);
@@ -862,19 +873,34 @@ function flattenPage(src, opt, log) {
     if (near[by0 * OW + bx0]) continue;
     for (let y = Math.max(0, by0 - 2); y <= Math.min(HT - 1, by1 + 2); y++) for (let x = Math.max(0, bx0 - 2); x <= Math.min(OW - 1, bx1 + 2); x++) v[y * OW + x] = 255;
   }
+  return v;
+  };
+  let v = cleanUp(out, bad, clipOut);
   // A preflattened page's barlines, put upright: each staff's five rows on the finished page, then alignBarlines.
+  let barlineMove = null;
   if (pre && staves.length >= 1 && !opt.keepBarlines) {   // keepBarlines: for the tests, to see a page without this step
     const first = edges.top ? 1 : 0, rowsOf = [];
     for (let st = 0; st < staves.length; st++) {
       const rows = []; for (let i = 0; i < 5; i++) rows.push(Math.round(Yk[first + st * 5 + i] + PADT));
       if (rows[0] >= 0 && rows[4] < HT) rowsOf.push(rows);
     }
-    const lined = alignBarlines(v, OW, HT, rowsOf, spacing * sy);
-    if (lined) log(`Barlines stood upright: ${lined}`);
+    // drawn once: the step only says how far to move what (it is done in the drawing below); else it redraws the page here
+    const lined = alignBarlines(v, OW, HT, rowsOf, spacing * sy, !!toFlat);
+    if (lined && toFlat) barlineMove = lined.moveAt;
+    if (lined) log(`Barlines stood upright: ${toFlat ? lined.count : lined}`);
+  }
+  // Drawn once (docs/ENGINE-PLAN.md, Milestone 1): what was worked out on the flat copy (the straightening
+  // above, the barline moves) is followed back to the photo, the page is drawn from the photo in one go, and
+  // cleaned again. The page drawn from the flat copy, above, was only for finding things.
+  if (toFlat) {
+    log('Drawing the page from the photo');
+    const photo = { gray: opt.source.gray || grayOf(opt.source.rgba, opt.source.w, opt.source.h), w: opt.source.w, h: opt.source.h };
+    const drawn = drawOnce({ photo, toPhoto: opt.source.map, toFlat, moveAt: barlineMove, flat: { w, h, junk, clips, cutTop, cutBot } });
+    v = cleanUp(drawn.out, drawn.bad, drawn.clipOut);
   }
   let ct = HT, cb = 0;
   for (let i = 0; i < v.length; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) { const r = (i / OW) | 0; if (r < ct) ct = r; if (r > cb) cb = r; } }
-  return { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre };
+  return { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre, once: !!toFlat };
 }
 
 
@@ -1130,6 +1156,16 @@ function compose(pg, PW, PH, staffPx) {
 function composeWhole(pg, PW, PH) {
   const k = Math.min(PW / pg.W, PH / pg.H), outL = (PW - pg.W * k) / 2 + pg.X0 * k, offY = (PH - pg.H * k) / 2;
   const out = new Uint8Array(PW * PH).fill(255), ix = new Int32Array(PW), fx = new Float32Array(PW);
+  // A page drawn once from the photo is already the finished size, give or take a pixel: it is set in the
+  // middle as it is (a pixel trimmed if need be), because redrawing it a fraction of a pixel aside would blur it.
+  if (pg.once && Math.abs(k - 1) < 0.003) {
+    const left = Math.round((PW - pg.W) / 2), top = Math.round((PH - pg.H) / 2);
+    for (let y = 0; y < PH; y++) {
+      const sy = y - top; if (sy < 0 || sy >= pg.H) continue;
+      for (let x = Math.max(0, left); x < Math.min(PW, left + pg.W); x++) out[y * PW + x] = pg.buf[sy * pg.W + x - left];
+    }
+    return out;
+  }
   for (let x = 0; x < PW; x++) { const s = pg.X0 + (x - outL) / k; ix[x] = Math.floor(s); fx[x] = s - ix[x]; }
   for (let y = 0; y < PH; y++) {
     const s = (y - offY) / k, iy = Math.floor(s), fy = s - iy; if (iy < 0 || iy >= pg.H - 1) continue;
