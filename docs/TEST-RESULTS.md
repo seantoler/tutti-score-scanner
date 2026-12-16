@@ -55,3 +55,25 @@ Sax exercises (no PDF to compare, one staff to a system, heavy old print): barli
 1.9° and 2.3° on the two pages. Without a second staff or a PDF to confirm each line, some of these are
 stems; treat the figure as rough.
 
+## Dec 16, 2026: Milestone 1, the page drawn once from the photo
+
+Before: main (with PR #21). After: branch `draw-once`. Same full-size photos (`test-photos/itw5`, `iktn5`),
+both run with `npm run scan -- --model …` on the test computer, measured with the ruler against the
+publisher's PDFs. Averages over each song's pages ("worst" is the average of the pages' worst lines).
+
+| | Lines | Tilt typ | Tilt worst | Bend typ | Bend worst | Jog worst | Wobble | Spacing | Off the PDF typ / 95% |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Into the Woods, before | 65 | 0.08° | 1.51° | 1.0 px | 9.2 px | 22.9 px | 9.9% | 4.6% | 6.2 / 12.5 px |
+| Into the Woods, after | 65 | 0.09° | 1.93° | 1.0 px | 8.2 px | 23.8 px | 10.3% | 5.8% | 6.4 / 13.3 px |
+| I Know Things Now, before | 74 | 0.10° | 2.12° | 0.9 px | 7.5 px | 24.0 px | 11.5% | 6.2% | 7.1 / 15.6 px |
+| I Know Things Now, after | 76 | 0.10° | 2.30° | 0.9 px | 10.0 px | 19.6 px | 12.3% | 7.3% | 7.3 / 16.3 px |
+
+Staff-line weight (darkness across a line, as a share of a staff space; the publisher's PDF reads 12%):
+Into the Woods 19.5% → 18.8%; I Know Things Now 18.8% → 18.2%. Staff line faded away: 0.2–0.4% of its
+length, before and after. Time: 9.8 → 10.7 s a page. `npm test` 48/48, `check` 10/10, `check:model` 12/12
+(rubank-8 page 2 now traces all 12 staves; its expected count was raised from 10).
+
+Two in-between runs on Into the Woods, to see which change does what (averages): smooth grid with the old
+drawing: wobble 10.3%, spacing 5.7%, jog worst 16.1 px; straight grid with the new drawing: wobble 9.6%,
+spacing 5.4%, jog worst 25.2 px. Single pages swing far more than these averages between any two runs.
+

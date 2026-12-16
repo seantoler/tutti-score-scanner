@@ -64,6 +64,9 @@ for (const f of files) {
     rot = lay.rot; parts = lay.parts;
   }
   const quarter = rot === 90 || rot === 270, Hu = quarter ? meta.width : meta.height;
+  // With the model, the finished page is drawn once from this upright photo (processImage's `source`).
+  // OLD_DRAW=1: the way it was before Milestone 1 (the page redrawn from the model's flat copy), to compare.
+  const once = infer && !process.env.OLD_DRAW;
   const s = Math.min(1.6, Math.max(0.6, 4272 / Hu));
   const full = await rgbaOf(base.clone().rotate(rot).resize(Math.round((quarter ? meta.height : meta.width) * s), Math.round(Hu * s), { kernel: 'lanczos3' }));
   let out;
@@ -74,7 +77,8 @@ for (const f of files) {
       // own guess can cut a page short beside a hand); two pages: each is cut out for it
       const crop = parts.length === 1 && !process.env.CROP1 ? cropPage(full.data, full.w, full.h, [0, 1], 0) : cropPage(full.data, full.w, full.h, parts[i]);
       const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272, mirrorToo: !process.env.ONE_PASS });
-      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true });
+      const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map } : undefined;
+      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source });
       out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });
     }
   } else out = processImage(full.data, full.w, full.h, { layout: 'auto', eraseColor: true, pageW, pageH, parts, profile: opt.profile, preflattened: opt.flat });
