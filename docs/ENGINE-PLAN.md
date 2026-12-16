@@ -236,12 +236,13 @@ never in the repository.
 
 | Piece | Photos | Truth to compare with |
 | --- | --- | --- |
-| I Know Things Now, pp. 83–87 | `test-photos/iktn4/`, and the Dec 15 set (full size, to come) | Publisher's PDF (Sean's book folder); vFlat's PDF |
-| Into the Woods, pp. 88–93 | Dec 15 set (full size, to come) | Publisher's PDF (Sean's book folder) |
-| Twenty-Seven Melodious & Rhythmical Exercises, pp. 8–9 (sax, one staff per system) | Dec 15 set (full size, to come) | None: judged on straightness alone |
+| I Know Things Now, pp. 83–87 | `test-photos/iktn5/` (Dec 15, full size); `test-photos/iktn4/` (shrunk) | Publisher's PDF (Sean's book folder); vFlat's PDF |
+| Into the Woods, pp. 88–93 | `test-photos/itw5/` (Dec 15, full size) | Publisher's PDF (Sean's book folder) |
+| Twenty-Seven Melodious & Rhythmical Exercises, pp. 8–9 (sax, one staff per system) | `test-photos/sax5/` (Dec 15, full size) | None: judged on straightness alone |
 | The 12 older phone sets (`npm run check:model`) | `test-photos/*-phone/` | None: must not get worse |
 
-Full-size photos (3024 × 4032) are needed: pictures attached in chat are shrunk to 1932 × 2576.
+Sean keeps each piece in its own folder under `D:\Documents\Tutti Score Scanner\` (photos, the app's PDF, and
+vFlat's where he made one). Photos must be full size (3024 × 4032): pictures attached in chat are shrunk.
 
 ## 8. What is realistic
 
