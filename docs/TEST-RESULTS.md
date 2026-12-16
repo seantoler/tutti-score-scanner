@@ -42,10 +42,14 @@ piece's pages; "typ" is the middle value of a page's lines.
 | Tutti, Into the Woods | 6 | 0.05–0.11° | 0.43–2.91° | 0.6–1.7 px | 6.9–13.7 px | 4.2–44.9 px | 5.0–15.5% | 3.5–7.7% | 4.4–9.7 / 9.7–19.7 px |
 | Tutti, I Know Things Now 5 | 5 | 0.06–0.20° | 0.76–4.23° | 0.6–1.5 px | 8.6–14.4 px | 8.9–28.3 px | 6.6–14.8% | 4.8–7.2% | 4.6–10.4 / 11.4–22.2 px |
 | vFlat, I Know Things Now | 5 | 0.30–0.34° | 0.75–1.38° | 0.5–0.7 px | 1.1–9.0 px | 1.3–9.8 px | 35–84% | 18–29% | 3.2–8.7 / 8.1–19.6 px |
+| vFlat, Into the Woods (added later the same day) | 6 | 0.38–0.82° | 0.79–1.66° | 0.4–0.9 px | 0.8–2.9 px | 1.8–2.6 px | 43–69% | 18–50% | 7.8–11.5 / 12.2–23.7 px |
 
 Lines over the limit (tilt 0.3°, bend 5 px or jog 2 px): Tutti start lines 35 of 37; Tutti inner barlines
 38 of 103; vFlat start lines 9 of 13, inner barlines 29 of 54. Not found: Tutti, one staff (Into the Woods
-p. 89, top, faint); vFlat, six staves over three pages (thin grey lines).
+p. 89, top, faint); vFlat, six staves over three pages of I Know Things Now and six over three pages of
+Into the Woods (thin grey lines).
+
+Sean checked the Into the Woods report card at full size on Dec 16 and agrees with every line marked green.
 
 Sax exercises (no PDF to compare, one staff to a system, heavy old print): barlines read a typical tilt of
 1.9° and 2.3° on the two pages. Without a second staff or a PDF to confirm each line, some of these are

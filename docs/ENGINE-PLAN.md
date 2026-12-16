@@ -41,14 +41,15 @@ Each cell is the range over the piece's pages. "Start lines" are the lines that 
 | Tutti, Into the Woods (6 pages) | 0.05–0.11° | 0.4–2.9° | 7–14 px | 4–45 px | 5–16% | 4–10 px / 10–20 px |
 | Tutti, I Know Things Now 5 (5 pages) | 0.06–0.20° | 0.8–4.2° | 9–14 px | 9–28 px | 7–15% | 5–10 px / 11–22 px |
 | vFlat, I Know Things Now (5 pages) | 0.30–0.34° | 0.8–1.4° | 1–9 px | 1–10 px | 35–84% | 3–9 px / 8–20 px |
+| vFlat, Into the Woods (6 pages) | 0.38–0.82° | 0.8–1.7° | 1–3 px | 2–3 px | 43–69% | 8–12 px / 12–24 px |
 
 What the ruler shows:
 
 - **The start lines are the worst of it.** 35 of Tutti's 37 start lines miss the bar: they zigzag from staff to
   staff by 10 to 45 px. This is the "never perfectly vertical" Sean sees.
 - **Inner barlines: 38 of 103 miss the bar** (most pass since PR #21, with a typical tilt under 0.2°).
-- **vFlat leans whole systems a little and evenly** (about 0.3° everywhere, rarely over 1.4°, steps under
-  2 px on four pages of five) while its staff lines bow far more than ours. Its uprights are more even than
+- **vFlat leans whole systems a little and evenly** (0.3° to 0.8° typical, up to 1.7°, steps of 1 to 3 px on
+  ten pages of eleven) while its staff lines bow far more than ours. Its uprights are more even than
   ours; its staff lines are much worse. That is why neither looks right.
 - One staff on Into the Woods p. 89 (the top one, printed faint in the scan) could not be traced at all.
 - Not measured yet: note stems, and how sharp the print is.
@@ -142,7 +143,8 @@ Pixel 6 where the app changes.
 
 ### Milestone 0 — An honest ruler (first)
 
-- **Built Dec 16, 2026** (see "How to use the ruler" below). Waiting for Sean's look at the report cards.
+- **Done Dec 16, 2026** (see "How to use the ruler" below). Sean checked the Into the Woods report card at
+  full size and agrees with every line it marks green. The bar in section 1 is still his to set.
 - **Build:** `engine/tools/ruler.py`. It finds every staff line and every upright line on a finished page to
   a fraction of a pixel, lays the page over the publisher's PDF page, pairs up the lines, and reports the
   measures in section 1. It also makes a **report card**: each page with its upright lines drawn green
@@ -289,7 +291,7 @@ This is not legal advice; ask before any commercial launch.
 
 | Milestone | State | Date | Notes |
 | --- | --- | --- | --- |
-| 0 Ruler | Built; waiting for Sean's look at the report cards | Dec 16, 2026 | Reads the PDF at 0.00–0.01° and 0.3 px. Bar for wobble and spacing changed to 5% (section 1) |
+| 0 Ruler | **Done** (Sean agrees with the Into the Woods card) | Dec 16, 2026 | Reads the PDF at 0.00–0.01° and 0.3 px. Bar for wobble and spacing changed to 5% (section 1) |
 | 1 Draw once | Not started | | |
 | 2 Joint correction | Not started | | |
 | 3 Line finding | Not started | | |
