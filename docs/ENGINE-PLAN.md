@@ -1,0 +1,264 @@
+# Engine plan: straight lines in both directions
+
+Written Dec 16, 2026, from the research report "Rebuilding Tutti's Page-Flattening Engine" (Dec 15) and
+measurements on Sean's scans. **This is the guiding document for all work on the engine that turns a phone
+photo into a flat page.** If another note disagrees with it, this file wins until Sean changes it here.
+Progress is recorded at the bottom ("Status"), one line per milestone.
+
+## 1. The goal
+
+A page from the app should look, at any zoom, as straight as the publisher's own PDF of the same page:
+staff lines level, and every barline and system line one straight upright line through all the staves it
+crosses. It must clearly beat vFlat Scan. Everything still runs on the device; photos never leave it.
+
+### The bar (measured at 300 dpi, against the publisher's PDF of the same page)
+
+| Measure | What it means | Pass |
+| --- | --- | --- |
+| Upright-line tilt | How far each barline or system line leans | typical 0.15° or less, worst 0.3° |
+| Upright-line bend | Farthest any point of the line sits from a straight line, over the whole system | typical 3 px or less, worst 5 px |
+| Jog between staves | Sideways step in one system line where it passes from staff to staff | 2 px or less |
+| Staff-line wobble | Farthest a staff line strays from straight | 3.5% of a staff space or less (today's level) |
+| Staff spacing | How even the four gaps in a staff are | within 3% of a staff space |
+| Whole page against the PDF | After laying the page over the PDF: how far print sits from where it should | typical 2 px or less, 95 in 100 points within 5 px |
+
+"Typical" is the middle value (median) over a page's lines. These numbers are proposals. Once the measuring
+tool exists (Milestone 0), Sean looks at pairs of pages at full size on a computer and says where he stops
+seeing a difference; the table is then set to that and changed here.
+
+### Where we are (Dec 15, 2026, build with PR #21)
+
+| | Tilt, typical per page | Tilt, worst | Bend, typical | Bend, worst |
+| --- | --- | --- | --- | --- |
+| Publisher's PDF | 0.00–0.01° | 0.01° | (the tool's floor: 3.5 px) | |
+| Into the Woods, 6 pages | 0.2–2.0° | 1.6–2.7° | 2–12 px | 15–21 px |
+| I Know Things Now 5, 5 pages | 0.5–1.3° | 2–4° | 5–11 px | 15–19 px |
+
+Measured with a first, rough tracer (its floor on the PDF is 3.5 px of bend, and one wild reading on Into
+the Woods p. 88 is left out). Milestone 0 replaces it with a precise one; these rows are then measured again.
+
+## 2. Why the lines wobble (the diagnosis)
+
+Today's phone path is: a general page-flattening model (Flattener, a 31 × 45 grid from a 488 × 712 copy of
+the photo), then the engine's "fine pass", then three repair steps, then the page is laid out.
+
+1. **One direction at a time.** The fine pass only slides pixels up and down until staff lines are level.
+   A patch of page that is still turned a little cannot be turned back that way: its staff lines become
+   level but everything upright in it keeps leaning (a shear). A 1° lean over a 2-inch system is about
+   10 px, which is what we measure.
+2. **Nothing says a system line is one line.** Each staff is corrected on its own, so a line through three
+   staves comes out as three pieces with a step between them.
+3. **The model's grid is coarse.** It sees 488 pixels across; one pixel of its error is about 6 on the
+   finished page. Our code also joins its grid points with straight segments, which puts a small corner
+   every 95 px or so.
+4. **Sideways errors are patched afterwards** by three separate steps (stretch each row to the margins,
+   stand barlines upright, lay out), each unaware of the others.
+5. **The picture is redrawn four or five times**, and each redraw softens the print. With a lighter,
+   softer top of the photo, that is where staff lines break up.
+
+No ready-made engine or model fixes this (section 9). vFlat itself describes the page with only two
+numbers for its curve, which is why it is decent and never exact.
+
+## 3. What stays and what goes
+
+| Part | Verdict |
+| --- | --- |
+| Flattener model as the first rough guess | **Stays**, as a starting point only (and a fallback) |
+| Staff finding and staff-line tracing (`findStaves`, `trace`, the line fits) | **Stays**: its lines become measurements for the new solver |
+| Paper/ink cleanup: white paper, finger and color erasing, margin cleanup | **Stays**, moved after the single redraw |
+| The fine pass's up-and-down-only straightening | **Goes** (Milestone 2) |
+| `lineUp`/`endsBend` (stretch rows to the margins), `alignBarlines` (PR #20, #21) | **Go** (Milestone 2); their line finding is reused |
+| Several redraws in a row | **Go** (Milestone 1): one redraw from the original photo |
+| The old engine with no model (`profile: 'scanner'`, flatbed and CZUR pictures) | **Untouched.** `npm run check` keeps passing 10/10 throughout |
+| Page layout to 9 × 12 in at 300 dpi, PDF writing, the app around the engine | **Stay** |
+
+## 4. The new design
+
+One idea runs through all of it: **no step draws pixels except the last one.** Every step before it only
+works out *where things are* and *where they should go*.
+
+```
+photo ──► 1 rough shape ──► 2 find the lines ──► 3 page model ──► 4 joint correction ──► 5 draw once ──► page
+              (model)        (staff, upright)     (curl + camera)   (both directions)      (from the photo)
+                                                                                                │
+                                                                                 6 scorecard ◄──┘
+```
+
+**The map.** The thing every step passes along is a *map*: for each point of the finished page, where in
+the original photo its ink comes from. Steps refine the map; the renderer uses the final map once.
+
+| # | Step | What it does | Where it lives |
+| --- | --- | --- | --- |
+| 1 | Rough shape | Flattener's grid, joined with smooth curves instead of straight segments, as the first map | `engine/src/model-flatten.js` (kept), `engine/src/page-map.js` (new: make, join and sample maps) |
+| 2 | Find the lines | On a working copy drawn from the rough map: every staff line as a traced curve; every upright line (barlines, system start and end lines; stems with low trust) as one line through its whole system, with look-alikes (stems, slurs, letters) thrown out. All positions are then expressed in photo coordinates through the map | `engine/src/find-lines.js` (new; reuses today's tracer and barline finder) |
+| 3 | Page model (Milestone 4) | Fit "a sheet that curls only around lines parallel to the binding, seen by a camera" to the lines. On such a sheet, anything printed parallel to the binding comes out upright by construction | `engine/src/page-model.js` (new) |
+| 4 | Joint correction | One smooth mesh that may move points in **both** directions, fitted in one go so that: staff lines are level and evenly spaced; each upright line is exactly upright and is *one* line through its system; a system's staves share their left and right ends; systems share margins; stems upright (low weight); the mesh stays smooth and does not stretch print | `engine/src/solve-page.js` (new) |
+| 5 | Draw once | Final map × page layout, sampled from the **original photo** one time with a sharp method (bicubic); then lighting evened out, cleanup, greyscale and 600 dpi black-and-white | `engine/src/render.js` (new), cleanup reused |
+| 6 | Scorecard | Measures the finished page against the bar in section 1 | `engine/tools/ruler.py` (new; a computer tool, not in the app) |
+
+The public calls the app uses (`processImage`, `compose`, `buildPdf`, and `modelFlatten`) keep their shape,
+so the app, the worker and the tests around them do not have to change when the inside does.
+
+## 5. Rules for engine work
+
+1. **No more repair steps on the old fine pass.** A problem with straightness is fixed in the solver
+   (step 4) or the line finding (step 2), not by another pass afterwards.
+2. **Measure before and after, every time**, with the ruler, on the fixed test set (section 7). The numbers
+   go in `docs/TEST-RESULTS.md` with the date and the commit.
+3. **A milestone is done only when** its pass numbers are met **and** Sean has looked at the pages at full
+   size on a computer (not on the phone) and agrees. Until then it is "in progress", whatever the numbers say.
+4. **Report the worst lines, not only the typical ones.** Averages hid this problem once.
+5. **If a milestone misses its numbers after an honest attempt, stop and say so** with the pages that fail
+   and why. No threshold nudging to squeak past.
+6. **One redraw.** Nothing between the photo and the finished page resamples the picture except step 5.
+7. **The old paths stay green.** `npm test`, `npm run check` (10/10) and, until Milestone 2 replaces it,
+   `npm run check:model` (12/12). The new phone path gets its own check (`npm run check:ruler`).
+8. **New engine code goes in new files** (section 4). `score-engine.js` is only touched to call them or to
+   lift out the parts being reused.
+9. **On the device, permissive licenses only** (MIT, Apache-2.0, BSD), no generative redrawing, model files
+   served by the app, scans never committed: as in CLAUDE.md.
+10. **One milestone per pull request** (a large one may be split), each with a build Sean can try.
+
+## 6. Milestones
+
+Each one ends with: the scorecard for the test set, a PDF of the same photos to look at, and a build for the
+Pixel 6 where the app changes.
+
+### Milestone 0 — An honest ruler (first)
+
+- **Build:** `engine/tools/ruler.py`. It finds every staff line and every upright line on a finished page to
+  a fraction of a pixel, lays the page over the publisher's PDF page, pairs up the lines, and reports the
+  measures in section 1. It also makes a **report card**: each page with its upright lines drawn green
+  (within the bar), amber or red, and a table of numbers, for our page, the PDF, and vFlat's page where we
+  have one.
+- **Pass:** on the publisher's PDF itself it reads bend 1 px or less and tilt 0.02° or less; on today's
+  pages it shows the same leaning lines Sean sees. Sean checks the report card for Into the Woods against
+  his own eyes: red where it looks bad.
+- **Then:** Sean sets the bar (section 1) from side-by-side pairs.
+
+### Milestone 1 — Draw once, smoothly
+
+- **Build:** `page-map.js` and `render.js`. The model's grid joined with smooth curves; today's steps
+  (fine pass, row stretch, barline step, layout) expressed as maps and multiplied together; the photo
+  sampled once, bicubic.
+- **Pass:** no measure in section 1 gets worse on any test page; broken staff lines on the top third of
+  the pages fewer (counted by the ruler); print visibly sharper side by side; time per page on the Pixel 6
+  no more than today plus 2 s.
+- This fixes softness, not leaning. It is the foundation Milestone 2 stands on.
+
+### Milestone 2 — The joint correction (the main fix)
+
+- **Build:** `find-lines.js` and `solve-page.js`; the fine pass's straightening, `lineUp`/`endsBend` and
+  `alignBarlines` are removed from the phone path.
+- **Pass, on Into the Woods and I Know Things Now:** tilt typical 0.15° or less and worst 0.3°; bend
+  typical 3 px or less and worst 5 px; jog 2 px or less; staff-line wobble 3.5% or less. No page of the
+  older test sets worse than today on staff lines.
+- **Sean:** scans both songs again with the new build and compares at full size.
+
+### Milestone 3 — Line finding you can trust
+
+- **Build:** upright-line finding that follows a line through its whole system and rejects stems, slurs and
+  letters; gregology's staff finder (MIT, 6 MB) to seed staves where today's tracer misses one.
+- **Pass:** at least 95 in 100 of the PDF's barlines found and paired; fewer than 1 in 100 false ones;
+  every staff found on every test page.
+
+### Milestone 4 — The page model
+
+- **Build:** `page-model.js`: the curled-sheet-and-camera fit (the method of Kil et al. 2017, as in the
+  MIT-licensed doc-dewarping project, with staff lines in place of text lines and barlines in place of line
+  segments), started from the model's grid. The joint correction then only tidies what the sheet model
+  cannot explain (a finger's dent, a sagging top). Per page, the better-scoring of "with" and "without"
+  is kept.
+- **Pass:** Milestone 2's numbers on at least 9 pages in 10 of all test sets; the joint correction's
+  largest move at least halved; 10 s or less per page on the Pixel 6.
+
+### Milestone 5 — Help at the camera
+
+- **Build, in this order:** a level guide ("hold flat", within about 3°); framing and distance hints; a
+  blur and glare check with an offer to retake; lens-bend correction and a short burst merged into one
+  photo (Android app only); a "flat under clear acrylic" mode.
+- **Pass:** over a 20-page session, more pages pass the bar on the first photo than before (recorded).
+- Screens are designed in Doop and approved before building, as always.
+
+### Milestone 6 — Print quality
+
+- **Build:** even out the lighting from the paper itself before deciding ink from paper; a local threshold
+  for the 600 dpi black-and-white page; an optional "repair faint staff lines" that only fills gaps along a
+  line the solver has already located and never removes ink; margin streaks and specks far from the music
+  blanked.
+- **Pass:** no broken staff lines in the top third of any test page; as much fine detail as today side by
+  side with the PDF; no streaks at page edges.
+
+### Milestone 7 — A line finder trained on music (later, optional)
+
+- Only for *finding* lines (staff lines, barlines, stems, braces), never for flattening. Trained on
+  rendered public-domain scores bent by a paper simulation; runs on the device. Only if Milestone 3's
+  numbers cannot be reached by hand-written finding on the hard pages.
+
+## 7. The test set
+
+Photos and scans are copyrighted music: they stay in `test-photos/` (git-ignored) and on Sean's computer,
+never in the repository.
+
+| Piece | Photos | Truth to compare with |
+| --- | --- | --- |
+| I Know Things Now, pp. 83–87 | `test-photos/iktn4/`, and the Dec 15 set (full size, to come) | Publisher's PDF (Sean's book folder); vFlat's PDF |
+| Into the Woods, pp. 88–93 | Dec 15 set (full size, to come) | Publisher's PDF (Sean's book folder) |
+| Twenty-Seven Melodious & Rhythmical Exercises, pp. 8–9 (sax, one staff per system) | Dec 15 set (full size, to come) | None: judged on straightness alone |
+| The 12 older phone sets (`npm run check:model`) | `test-photos/*-phone/` | None: must not get worse |
+
+Full-size photos (3024 × 4032) are needed: pictures attached in chat are shrunk to 1932 × 2576.
+
+## 8. What is realistic
+
+- **Straightness close to the PDF is reachable** from a handheld photo, because straightness is something
+  the solver enforces.
+- **Sharpness is limited by the photo.** A 4032-pixel photo of a 12-inch page is about 336 pixels per inch
+  at best, less where the page tilts away near the binding. A flatbed scan of a cut-apart book will stay
+  crisper there. A sheet of clear acrylic and a stand close most of that gap (Milestone 5).
+- Times on the Pixel 6 and the pass numbers are estimates until measured.
+
+## 9. Looked at and not adopted
+
+| What | Why not |
+| --- | --- |
+| A newer general flattening model (UVDoc, AADD, ArbDR, DocRes…) | Same family, same coarse grid; none promises exact uprights. DocRes is also far too large |
+| Leptonica's dewarp | Its sideways correction cannot change with height: the same one-direction limit |
+| oemer, muskew, smude | Music-specific and worth reading for method; weights or licenses unclear or tied to non-commercial data |
+| homr, Audiveris | GPL/AGPL |
+| StaffRect | Perspective only, no curl |
+| Training our own flattening model | Better on average, still not exact; the geometric fit would still be needed |
+| Phone depth sensing (ARCore) | Errors of centimeters at reading distance; page shape needs fractions of a millimeter |
+| Redrawing staff lines as perfect rules; generative "redraw the page" models | Risk changing ink that matters |
+
+A note on patents: vFlat's patents claim a trained model that outputs the page's curve. Fitting a
+sheet-and-camera model to detected lines by optimization is the older, published approach (2015–2017).
+This is not legal advice; ask before any commercial launch.
+
+## 10. Sources
+
+- Research report, Dec 15, 2026 (in the project chat), with these main references:
+- vFlat patent US10991081B1: https://patents.google.com/patent/US10991081
+- Kil, Seo, Koo, Cho, "Robust Document Image Dewarping Method Using Text-Lines and Line Segments" (ICDAR 2017): https://www.semanticscholar.org/paper/Robust-Document-Image-Dewarping-Method-Using-and-Kil-Seo/0051ee7ac39222ba7c5202957c1210821902f4ce
+- Kim, Koo, Cho, "Document dewarping via text-line based optimization" (2015): https://www.sciencedirect.com/science/article/abs/pii/S003132031500165X
+- PINTO0309/doc-dewarping (MIT), a full implementation of the 2017 method: https://github.com/PINTO0309/doc-dewarping
+- Matt Zucker, "Page dewarping" (2016): https://mzucker.github.io/2016/08/15/page-dewarping.html and lmmx/page-dewarp (MIT): https://github.com/lmmx/page-dewarp
+- UVDoc (grid of 45 × 31, joined bilinearly): https://igl.ethz.ch/projects/uvdoc/UVDoc-supplemental.pdf
+- AADD, axis-aligned dewarping: https://arxiv.org/html/2507.15000
+- Leptonica dewarping notes: https://tpgit.github.io/UnOfficialLeptDocs/leptonica/dewarping.html
+- smude: https://github.com/sonovice/smude · muskew: https://github.com/BreezeWhite/muskew · StaffRect: https://github.com/trungnq1999/camera-omr-staffrect
+- ARCore depth accuracy: https://developers.google.com/ar/reference/java/com/google/ar/core/Frame
+- PDMX (public-domain scores, for Milestone 7): https://arxiv.org/abs/2409.10831 · Verovio (rendering tool, used offline only): https://www.verovio.org/
+
+## Status
+
+| Milestone | State | Date | Notes |
+| --- | --- | --- | --- |
+| 0 Ruler | Not started | | |
+| 1 Draw once | Not started | | |
+| 2 Joint correction | Not started | | |
+| 3 Line finding | Not started | | |
+| 4 Page model | Not started | | |
+| 5 Camera help | Not started | | |
+| 6 Print quality | Not started | | |
+| 7 Trained line finder | Later, optional | | |

@@ -5,6 +5,7 @@ Read `docs/PLAN.md` first. Sean (the owner) is a private music teacher, not a de
 ## Ground rules
 
 - **The engine is tested; protect it.** `engine/src/score-engine.js` reproduces the tested outputs pixel for pixel. Any change to it must pass `npm run check` in `engine/` (all sets ✓) and you must look at the PDFs in `out/` before and after. Never "simplify" its thresholds by guesswork.
+- **Engine work follows `docs/ENGINE-PLAN.md`.** Read it before touching `engine/`: the goal and its pass numbers, the new design (one map, both directions solved together, the page drawn once), the rules (no more repair passes; measure before and after with the ruler; a milestone is done only when its numbers are met and Sean has looked at full size), and which milestone is next (its Status table).
 - **Automated tests.** `npm test` in `engine/` runs `engine/test/` on made-up pages (never real scans), and GitHub Actions runs it on every push and pull request (`.github/workflows/engine-tests.yml`). Keep it passing, and add a test for each new behavior. It does not replace `npm run check` on the real photos.
 - **No uploads.** Photos and pages never leave the device. No analytics, no external calls (fonts are served from `app/fonts/`).
 - **Never commit scans.** Test photos are copyrighted music: they live in `test-photos/` (git-ignored), even after the repo goes public. The repo starts private and goes public once Sean says it's ready; before that, check that no scans, personal data or keys are in the history.

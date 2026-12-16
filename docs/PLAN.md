@@ -31,7 +31,7 @@ This file is a copy for Claude Code; if they differ, the doc wins.
 
 1. Setup: repo, Doop page, plan (done).
 2. Design in Doop: phone screens (library, new piece and capture, processing, viewer, editor, export), light and dark, plus one tablet or computer layout. Sean reviews in Doop.
-3. Engine package: one engine, both tunings, automated check, speed on the Pixel 6.
+3. Engine package: one engine, both tunings, automated check, speed on the Pixel 6. **Reopened Dec 16, 2026:** the phone path is being rebuilt so barlines come out straight; the plan, pass numbers and milestones are in `docs/ENGINE-PLAN.md`.
 4. App shell and library: installable, offline, storage, library and New piece.
 5. Capture and processing: camera hand-off, gallery import, worker with progress.
 6. Viewer and editor.
