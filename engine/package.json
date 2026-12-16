@@ -8,6 +8,7 @@
     "scan": "node --max-old-space-size=8000 tools/scan.mjs",
     "check": "node tools/check.mjs",
     "check:model": "node tools/check.mjs --model",
+    "check:ruler": "node tools/check-ruler.mjs",
     "ruler": "python3 tools/ruler.py",
     "test:ruler": "python3 tools/ruler_selftest.py"
   },

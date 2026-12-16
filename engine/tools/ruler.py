@@ -284,12 +284,14 @@ def find_upright_segments(dark, ink, staves):
             if segment is not None: segments.append(segment)
         start = find_start_line(dark, ink, staff)
         if start is not None: segments.append(start)
-        # two candidates closer than a space (a thin and a thick final barline): keep the thinner
+        # two candidates closer than a space: of a thin and a thick line (a final barline, a repeat) keep the thin one;
+        # of two alike (a double barline) keep the left one, in every staff (changed Dec 16, 2026: it kept whichever
+        # read a little thinner, so a double barline could be read as its left line in one staff and its right in the next)
         segments.sort(key=lambda segment: segment['x'])
         kept = []
         for segment in segments:
             if kept and segment['x'] - kept[-1]['x'] < 0.9 * space:
-                if segment['thickness'] < kept[-1]['thickness'] - 0.5 and not kept[-1].get('starts_staff'): kept[-1] = segment
+                if segment['thickness'] < 0.7 * kept[-1]['thickness'] and not kept[-1].get('starts_staff'): kept[-1] = segment
                 continue
             kept.append(segment)
         staff['segments'] = kept

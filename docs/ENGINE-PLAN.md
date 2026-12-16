@@ -76,8 +76,31 @@ the photo), then the engine's "fine pass", then three repair steps, then the pag
    and the broken lines at the top of a pale photo, come mostly from the step that turns grey into black and
    white, which is Milestone 6's job, not from the redrawing.
 
+6. **Found in Milestone 2 (Dec 16): the zigzag system lines were made by our own repair steps, not by the
+   model.** With the row stretch (PR #20) and the barline step (PR #21) switched off, a system's start line
+   comes out in one piece (steps of 2 to 4 px, against 14 to 38 px with them on): it only leans, with the rest
+   of its system, by 0.2° to 0.8° (up to 3°), much as vFlat's pages do. The barline step moved each staff by
+   what it read from that staff's own barlines, and never threw a bad reading out.
+7. **Found in Milestone 2: the staff rows the fine pass hands on are sometimes wrong** (one of a staff's five
+   rows traced along a tie or a beam; a staff lost under a row of beams, sagging 10 px at one end), and a
+   staff it did not trace is not straightened at all. Anything built on those rows inherits that, so the line
+   finder now checks every staff against the page first.
+
 No ready-made engine or model fixes this (section 9). vFlat itself describes the page with only two
 numbers for its curve, which is why it is decent and never exact.
+
+### After Milestone 2 (Dec 16, 2026: the joint correction, same photos, same ruler)
+
+| | Tilt, typical | Tilt, worst | Bend, worst | Jog, worst | Wobble, worst | Spacing, worst | Off the PDF, typical / 95 in 100 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Tutti, Into the Woods (6 pages) | 0.00–0.01° | 0.02–0.06° | 0.4–0.8 px | 0.7–1.9 px | 1.8–4.1% | 2.2–3.4% | 4–11 px / 9–24 px |
+| Tutti, I Know Things Now 5 (5 pages) | 0.01° | 0.02–0.08° | 0.3–0.5 px | 0.5–0.9 px | 1.9–5.3% | 2.3–4.1% | 5–10 px / 15–19 px |
+
+All 145 barlines and system lines the ruler pairs with the PDF's are within the bar for tilt, bend and jog
+(before: 73 of 140 missed it). Staff lines: 8 pages of 11 are within 5%; on three pages of I Know Things Now
+one staff strays 0.84 to 0.88 px at one spot (5.1 to 5.3%, the bar being 0.83 px), one of them where a beam
+lies on the line. "Off the PDF" has not moved: where things sit along a staff between two barlines is
+Milestone 4's job. Details and the older sets: `docs/TEST-RESULTS.md`.
 
 ## 3. What stays and what goes
 
@@ -86,8 +109,8 @@ numbers for its curve, which is why it is decent and never exact.
 | Flattener model as the first rough guess | **Stays**, as a starting point only (and a fallback) |
 | Staff finding and staff-line tracing (`findStaves`, `trace`, the line fits) | **Stays**: its lines become measurements for the new solver |
 | Paper/ink cleanup: white paper, finger and color erasing, margin cleanup | **Stays**, moved after the single redraw |
-| The fine pass's up-and-down-only straightening | **Goes** (Milestone 2) |
-| `lineUp`/`endsBend` (stretch rows to the margins), `alignBarlines` (PR #20, #21) | **Go** (Milestone 2); their line finding is reused |
+| The fine pass's up-and-down-only straightening | **Stays as the first guess** (changed in Milestone 2, Dec 16): it makes the working page on which the lines are found; the joint correction then moves the page in both directions and the page is drawn once from the photo through both. Taking it out too would have meant a new staff tracer in the same step, with nothing gained on the ruler |
+| `lineUp`/`endsBend` (stretch rows to the margins), `alignBarlines` (PR #20, #21) | **Off on the phone path** since Milestone 2. The code is still in `score-engine.js` for a flat page handed in without its photo (the tests of that path, and `NO_JOINT=1` for comparing); to be deleted once Sean has confirmed Milestone 2 at full size |
 | Several redraws in a row | **Go** (Milestone 1): one redraw from the original photo |
 | The old engine with no model (`profile: 'scanner'`, flatbed and CZUR pictures) | **Untouched.** `npm run check` keeps passing 10/10 throughout |
 | Page layout to 9 × 12 in at 300 dpi, PDF writing, the app around the engine | **Stay** |
@@ -110,9 +133,9 @@ the original photo its ink comes from. Steps refine the map; the renderer uses t
 | # | Step | What it does | Where it lives |
 | --- | --- | --- | --- |
 | 1 | Rough shape | Flattener's grid, joined with smooth curves instead of straight segments, as the first map | `engine/src/model-flatten.js` (kept), `engine/src/page-map.js` (new: make, join and sample maps) |
-| 2 | Find the lines | On a working copy drawn from the rough map: every staff line as a traced curve; every upright line (barlines, system start and end lines; stems with low trust) as one line through its whole system, with look-alikes (stems, slurs, letters) thrown out. All positions are then expressed in photo coordinates through the map | `engine/src/find-lines.js` (new; reuses today's tracer and barline finder) |
+| 2 | Find the lines | On a working copy (the page as the fine pass leaves it, never shown): each staff checked against the page (its five rows read again, a missed staff looked for, a staff followed where it sags toward an end); every staff line read to a fraction of a pixel along its length; every upright line (barlines, the line that starts each system) as one line through its whole system, with look-alikes (stems, brackets, slurs) left out. *As built in Milestone 2:* the ruler's own method, in JavaScript; stems are not used | `engine/src/find-lines.js` |
 | 3 | Page model (Milestone 4) | Fit "a sheet that curls only around lines parallel to the binding, seen by a camera" to the lines. On such a sheet, anything printed parallel to the binding comes out upright by construction | `engine/src/page-model.js` (new) |
-| 4 | Joint correction | One smooth mesh that may move points in **both** directions, fitted in one go so that: staff lines are level and evenly spaced; each upright line is exactly upright and is *one* line through its system; a system's staves share their left and right ends; systems share margins; stems upright (low weight); the mesh stays smooth and does not stretch print | `engine/src/solve-page.js` (new) |
+| 4 | Joint correction | One smooth correction that moves points in **both** directions, found by least squares (solved exactly) so that: staff lines are level and evenly spaced; each upright line is exactly upright and is *one* line through its system; the correction stays smooth and no larger than it must be. *As built in Milestone 2:* sideways moves are one smooth surface over the page (cubic B-splines, knots 1.5 staff spaces apart down the page and 6 along the staves); up-and-down moves are each staff line's own, smooth along the line and in step with its staff's other lines, blended between lines and staves. *Not yet:* shared margins between systems, stems | `engine/src/solve-page.js` |
 | 5 | Draw once | Final map × page layout, sampled from the upright photo one time with a sharp method (bicubic); then lighting evened out, cleanup, greyscale and 600 dpi black-and-white | `engine/src/render.js` (built in Milestone 1), cleanup reused |
 | 6 | Scorecard | Measures the finished page against the bar in section 1 | `engine/tools/ruler.py` (new; a computer tool, not in the app) |
 
@@ -132,7 +155,9 @@ so the app, the worker and the tests around them do not have to change when the 
    and why. No threshold nudging to squeak past.
 6. **One redraw.** Nothing between the photo and the finished page resamples the picture except step 5.
 7. **The old paths stay green.** `npm test`, `npm run check` (10/10) and, until Milestone 2 replaces it,
-   `npm run check:model` (12/12). The new phone path gets its own check (`npm run check:ruler`).
+   `npm run check:model` (12/12). The new phone path has its own check since Milestone 2: `npm run check:ruler` runs the two test songs
+   against their PDFs and holds each page to Milestone 2's bar (known misses are written in the tool, with
+   their cause).
 8. **New engine code goes in new files** (section 4). `score-engine.js` is only touched to call them or to
    lift out the parts being reused.
 9. **On the device, permissive licenses only** (MIT, Apache-2.0, BSD), no generative redrawing, model files
@@ -215,6 +240,47 @@ lean as 0.50°, a 4 px step as 4.0 px, and a bowed staff line within the expecte
   typical 3 px or less and worst 5 px; jog 2 px or less; staff-line wobble 5% or less. No page of the
   older test sets worse than today on staff lines.
 - **Sean:** scans both songs again with the new build and compares at full size.
+- **Built Dec 16, 2026. Barlines and system lines meet the bar on every page; staff lines on 8 pages of 11**
+  (rule 5: the three that miss are named below). Waiting for Sean's look at full size.
+  - *What was built:* `engine/src/find-lines.js` (finds the lines on the page as the fine pass leaves it),
+    `engine/src/solve-page.js` (works out one correction in both directions; nothing is drawn there), and
+    `npm run check:ruler`. The page is still drawn once, from the photo, through the model's map, the fine
+    pass's map and the correction together. The row stretch and the barline step no longer run on the
+    phone path.
+  - *What differs from the plan, and why:* the fine pass is kept as the first guess (section 3). Stems are
+    not used: read to a fraction of a pixel, a stem with a note head on its end leans one way or the other
+    by half a degree. Three pieces of Milestone 3 came early because the correction could not be trusted
+    without them: each staff's rows are read again from the page (on I Know Things Now p. 1 the fine pass
+    had one staff's rows wrong by half a space, and the first version of the correction pulled that staff
+    apart); a staff the fine pass did not trace is looked for on the page (found on I Know Things Now
+    pp. 2 and 4, the sax page and White Christmas v2 p. 2; not on Let It Snow); and a staff is followed
+    where it sags toward an end (the sax page's tenth staff sagged 12 px under a row of beams).
+  - *Into the Woods (6 pages), before → after, ranges over the pages:* tilt typical 0.05–0.11° → 0.00–0.01°;
+    tilt worst 0.4–2.9° → 0.02–0.06°; bend worst 7–14 px → 0.4–0.8 px; jog worst 4–45 px → 0.7–1.9 px;
+    wobble 5–16% → 1.8–4.1%; spacing 2.2–3.4%. **Every page within the bar.**
+  - *I Know Things Now (5 pages):* tilt typical 0.06–0.20° → 0.01°; tilt worst 0.8–4.2° → 0.02–0.08°; bend
+    worst 9–14 px → 0.3–0.5 px; jog worst 9–28 px → 0.5–0.9 px; wobble 7–15% → 1.9–5.3%; spacing 2.3–4.1%.
+    **Tilt, bend and jog within the bar on every page. Wobble misses on three pages** (pp. 1, 4, 5: 5.2%,
+    5.1%, 5.3% against 5%): on each, one staff strays 0.84 to 0.88 px at one spot, and on p. 5 that spot is
+    a beam lying along the staff's top line, which the ruler reads. Every other staff on the eleven pages
+    reads 0.9 to 4.6%.
+  - *Not improved:* "off the PDF" (4–11 px typical, as before): the correction puts lines upright and level
+    but has nothing to say about where notes sit between two barlines. That is Milestone 4.
+  - *Older sets (the 12 of `check:model`, and the sax exercises: 28 pages), staff lines, today → now:* no
+    page is worse. Wobble (the page's worst staff) was 7 to 98%, typically 14%; it is now 5.5% or less on
+    23 pages and 9.5 to 11.5% on four. One page is unchanged at 27.5%: Let It Snow's last staff, which the
+    fine pass does not trace and the line finder cannot make out either. Spacing was 4 to 93%, typically
+    9%; now 1.9 to 5.7% on 26 pages and 11.5% on two. The table is in `docs/TEST-RESULTS.md`. (No PDF for
+    these, so their barlines are not scored; the sax exercises' typical lean went from 1.6° and 2.2° to
+    under 0.1°.)
+  - *The ruler was corrected once:* of the two lines of a double barline it kept whichever read thinner, so it
+    could follow the left line in one staff and the right in the next and report a 9 px step that is not on
+    the page (I Know Things Now p. 4). It now keeps the left one. The line finder had the same fault, fixed
+    the same way.
+  - *Time:* about 0.8 s a page for finding, solving and the new map; a page takes about as long as before on
+    the test computer (10 s), since the row stretch and barline step no longer run. Not yet timed on the Pixel 6.
+  - *Checks:* `npm test` 57/57 (9 new), `npm run check` 10/10, `npm run check:model` 12/12,
+    `npm run check:ruler` 8 pages within the bar and 3 with the known miss above, `npm run test:ruler` passes.
 
 ### Milestone 3 — Line finding you can trust
 
@@ -222,6 +288,11 @@ lean as 0.50°, a 4 px step as 4.0 px, and a bowed staff line within the expecte
   letters; gregology's staff finder (MIT, 6 MB) to seed staves where today's tracer misses one.
 - **Pass:** at least 95 in 100 of the PDF's barlines found and paired; fewer than 1 in 100 false ones;
   every staff found on every test page.
+- *Already in place since Milestone 2:* lines followed through their system with stems and brackets left out;
+  staff rows checked against the page; a missed staff found where its lines are level in the middle of the
+  page; a staff followed where it sags. *Still to do:* a staff that is missed and also tilted or faint
+  (Let It Snow's last staff, the faint top staff of Into the Woods p. 89); counting found and false barlines
+  against the PDF.
 
 ### Milestone 4 — The page model
 
@@ -318,8 +389,8 @@ This is not legal advice; ask before any commercial launch.
 | --- | --- | --- | --- |
 | 0 Ruler | **Done** (Sean agrees with the Into the Woods card) | Dec 16, 2026 | Reads the PDF at 0.00–0.01° and 0.3 px. Bar for wobble and spacing changed to 5% (section 1) |
 | 1 Draw once | Built; **missed its pass numbers** (geometry unchanged, print only a little sharper); kept as groundwork for 2 | Dec 16, 2026 | Waiting for Sean's look and a timing on the Pixel 6 |
-| 2 Joint correction | Not started | | |
-| 3 Line finding | Not started | | |
+| 2 Joint correction | Built. Barlines and system lines **within the bar on all 11 pages**; staff lines on 8 of 11 (three pages read 5.1–5.3% against 5%) | Dec 16, 2026 | Waiting for Sean's scans and his look at full size, and a timing on the Pixel 6 |
+| 3 Line finding | Partly in place (came early with Milestone 2) | | Left: staves that are missed and tilted or faint; the found/false count against the PDF |
 | 4 Page model | Not started | | |
 | 5 Camera help | Not started | | |
 | 6 Print quality | Not started | | |
