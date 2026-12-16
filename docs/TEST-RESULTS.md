@@ -163,7 +163,7 @@ line finder cannot make it out: unchanged), Happy Holiday p. 1, Do You Hear p. 2
 v2 p. 4 (one staff each, 9.5–11.5%). Without a PDF the ruler counts note stems among its "lines" on these
 sets, so their worst tilt, bend and jog are not listed.
 
-`npm test` 57/57 (9 new), `check` 10/10, `check:model` 12/12, `check:ruler` (new) 11/11 pages within the bar
-or a known miss. The ruler was corrected once on the way: of a double barline's two lines it now always keeps
+`npm test` 57/57 (9 new), `check` 10/10, `check:model` 12/12, `check:ruler` (new) 8 pages within the bar
+and 3 with the known miss above. The ruler was corrected once on the way: of a double barline's two lines it now always keeps
 the left one (it kept whichever read thinner, and so reported a 9 px step on I Know Things Now p. 4 that is
 not on the page); its self-test passes and its reading of the eleven publisher's pages is unchanged.

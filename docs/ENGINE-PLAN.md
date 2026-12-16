@@ -280,7 +280,7 @@ lean as 0.50°, a 4 px step as 4.0 px, and a bowed staff line within the expecte
   - *Time:* about 0.8 s a page for finding, solving and the new map; a page takes about as long as before on
     the test computer (10 s), since the row stretch and barline step no longer run. Not yet timed on the Pixel 6.
   - *Checks:* `npm test` 57/57 (9 new), `npm run check` 10/10, `npm run check:model` 12/12,
-    `npm run check:ruler` 11/11 pages within the bar or a known miss, `npm run test:ruler` passes.
+    `npm run check:ruler` 8 pages within the bar and 3 with the known miss above, `npm run test:ruler` passes.
 
 ### Milestone 3 — Line finding you can trust
 
