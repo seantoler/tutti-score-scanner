@@ -1,0 +1,280 @@
+/* The joint correction (docs/ENGINE-PLAN.md, Milestone 2).
+ *
+ * After the engine's fine pass the staff lines are nearly level, but whatever was still turned a little
+ * leans: barlines, the lines that start systems, stems. Here ONE smooth correction of the whole page is
+ * worked out, in both directions, from every line that was found (find-lines.js):
+ *
+ *   sideways     each upright line must come out exactly upright, and as one straight line through all the
+ *                staves of its system: every reading along it must land on the same column (which column is
+ *                left to the fit). The moves are one smooth surface over the page, held by a grid of knots
+ *                with smooth curves between them (cubic B-splines): close together down the page (one staff
+ *                may lean differently from the next) and far apart along the staves (between two barlines
+ *                nothing says where things belong, so they are moved evenly).
+ *   up and down  each staff line must come out on its row, and the five lines of a staff evenly spaced:
+ *                every reading along a line must land on that row. Each line gets its own small moves along
+ *                its length, which change smoothly and in step with the staff's other lines; between lines,
+ *                and between staves, the moves are blended.
+ *
+ * Both are found by least squares: all these wishes written as equations and solved together, exactly, with
+ * readings that turn out not to fit (a note or a slur read with a line, a stem taken for a barline) set aside
+ * and the rest solved again.
+ *
+ * Nothing is drawn here. The result is a new page -> flat-picture map (page-map.js), which render.js follows
+ * back to the photo. Plain JavaScript, no dependencies; safe in a worker.
+ */
+import { columnMap, columnMapAt } from './page-map.js';
+import { READING_STEP } from './find-lines.js';
+
+const KNOTS_ALONG = 6, KNOTS_DOWN = 1.5;   // the sideways surface's knots: this many staff spaces apart along the staves, and down the page
+// How much a bend in the sideways surface costs, against one reading being 1 px off its line: along the staves,
+// down the page, and for the twist between the two. (Chosen on the two test songs, docs/TEST-RESULTS.md, Dec 16, 2026:
+// looser and one staff's reading noise starts to show in its neighbors; stiffer and a barline that leans
+// differently in one staff, as at a page's edge, is not put fully upright.)
+const BEND_ALONG = 1, BEND_DOWN = 0.1, TWIST = 0.2;
+const LEVEL_BEND = 4;           // how much a bend along a staff line's moves costs, against one reading being 1 px off its row
+const LEVEL_TOGETHER = 4;       // how much it costs for a staff's neighboring lines to move differently
+const SMALL = 0.0005;           // how much moving anything at all costs (keeps the page where it is, where no line says otherwise)
+const OFF_UPRIGHT = 2.5;        // px: a reading this far off its line after the fit is set aside...
+const OFF_LEVEL = 1.0;          // ...and a staff-line reading this far off its row (a note or a slur was read with it)
+const MOST = 3;                 // staff spaces: no correction moves anything farther than this, or it is not used
+const LATTICE_ALONG = 8, LATTICE_DOWN = 2;   // the finished correction is stored every 8 pixels along and every 2 down
+
+// A smooth surface over the page, held by knots (numbered row by row) pitchX apart along and pitchY apart down.
+function surface(pageW, pageH, pitchX, pitchY) {
+  const nx = Math.ceil(pageW / pitchX) + 3, ny = Math.ceil(pageH / pitchY) + 3;
+  // the 16 knots that hold the surface at (x, y), and how much each counts: filled into `knots` and `weights`
+  const at = (x, y, knots, weights) => {
+    const u = Math.min(nx - 3.001, Math.max(0, x / pitchX)), v = Math.min(ny - 3.001, Math.max(0, y / pitchY)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
+    const wa = [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6];
+    const wb = [(1 - b) ** 3 / 6, (3 * b ** 3 - 6 * b * b + 4) / 6, (-3 * b ** 3 + 3 * b * b + 3 * b + 1) / 6, b ** 3 / 6];
+    let n = 0;
+    for (let q = 0; q < 4; q++) for (let p = 0; p < 4; p++) { knots[n] = (j + q) * nx + i + p; weights[n] = wa[p] * wb[q]; n++; }
+  };
+  return { nx, ny, count: nx * ny, at };
+}
+
+/* Least squares, solved exactly. Each wish is an equation: a few unknowns times factors should add up to a
+ * value. The main unknowns are each tied only to unknowns near them in number (within `halfBand`), so the sums
+ * that least squares needs form a narrow band, which is quick to solve (a banded Cholesky factorization). A few
+ * `extras` (one column per upright line) may each be tied to any of the main unknowns; those are worked out
+ * first, from the band's answer for each of them (a Schur complement). */
+export function leastSquares(count, halfBand, extraCount = 0) {
+  const width = halfBand + 1, band = new Float64Array(count * width), right = new Float64Array(count);
+  const ties = Array.from({ length: extraCount }, () => new Float64Array(count)), own = new Float64Array(extraCount), rightExtra = new Float64Array(extraCount);
+  return {
+    // terms: [unknown, factor, unknown, factor, ...]; extra: the number of an extra unknown (or -1) and its factor
+    add(terms, value, weight = 1, extra = -1, extraFactor = 0) {
+      const w2 = weight * weight;
+      for (let a = 0; a < terms.length; a += 2) {
+        const i = terms[a], fi = terms[a + 1] * w2;
+        right[i] += fi * value;
+        for (let b = 0; b < terms.length; b += 2) { const j = terms[b]; if (j <= i) band[i * width + j - i + halfBand] += fi * terms[b + 1]; }
+        if (extra >= 0) ties[extra][i] += fi * extraFactor;
+      }
+      if (extra >= 0) { own[extra] += w2 * extraFactor * extraFactor; rightExtra[extra] += w2 * extraFactor * value; }
+    },
+    solve() {   // -> { main, extras }
+      for (let i = 0; i < count; i++) {   // band = L Lt, in place
+        const first = Math.max(0, i - halfBand), rowI = i * width - i + halfBand;
+        for (let j = first; j <= i; j++) {
+          const rowJ = j * width - j + halfBand; let sum = band[rowI + j];
+          for (let k = Math.max(first, j - halfBand); k < j; k++) sum -= band[rowI + k] * band[rowJ + k];
+          band[rowI + j] = j === i ? Math.sqrt(Math.max(sum, 1e-12)) : sum / band[rowJ + j];
+        }
+      }
+      const solveBand = vector => {   // in place
+        for (let i = 0; i < count; i++) {
+          const rowI = i * width - i + halfBand; let sum = vector[i];
+          for (let k = Math.max(0, i - halfBand); k < i; k++) sum -= band[rowI + k] * vector[k];
+          vector[i] = sum / band[rowI + i];
+        }
+        for (let i = count - 1; i >= 0; i--) {
+          let sum = vector[i];
+          for (let k = i + 1, last = Math.min(count - 1, i + halfBand); k <= last; k++) sum -= band[k * width - k + halfBand + i] * vector[k];
+          vector[i] = sum / band[i * width + halfBand];
+        }
+        return vector;
+      };
+      const main = solveBand(Float64Array.from(right));
+      if (!extraCount) return { main, extras: new Float64Array(0) };
+      const answers = ties.map(tie => solveBand(Float64Array.from(tie)));
+      // the extras' own small system: (own - ties . answers) extras = rightExtra - ties . main
+      const small = Array.from({ length: extraCount }, () => new Float64Array(extraCount)), rhs = new Float64Array(extraCount);
+      for (let a = 0; a < extraCount; a++) {
+        let dot = 0; for (let k = 0; k < count; k++) dot += ties[a][k] * main[k];
+        rhs[a] = rightExtra[a] - dot;
+        for (let b = 0; b <= a; b++) { let sum = 0; for (let k = 0; k < count; k++) sum += ties[a][k] * answers[b][k]; small[a][b] = small[b][a] = (a === b ? own[a] : 0) - sum; }
+      }
+      const extras = solveSmall(small, rhs);
+      for (let a = 0; a < extraCount; a++) for (let k = 0; k < count; k++) main[k] -= answers[a][k] * extras[a];
+      return { main, extras };
+    },
+  };
+}
+
+// A small full system (symmetric, positive), by Cholesky.
+function solveSmall(matrix, rhs) {
+  const n = rhs.length, lower = matrix.map(row => Float64Array.from(row)), x = Float64Array.from(rhs);
+  for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
+    let sum = lower[i][j]; for (let k = 0; k < j; k++) sum -= lower[i][k] * lower[j][k];
+    lower[i][j] = i === j ? Math.sqrt(Math.max(sum, 1e-12)) : sum / lower[j][j];
+  }
+  for (let i = 0; i < n; i++) { let sum = x[i]; for (let k = 0; k < i; k++) sum -= lower[i][k] * x[k]; x[i] = sum / lower[i][i]; }
+  for (let i = n - 1; i >= 0; i--) { let sum = x[i]; for (let k = i + 1; k < n; k++) sum -= lower[k][i] * x[k]; x[i] = sum / lower[i][i]; }
+  return x;
+}
+
+/* Sideways: every reading of an upright line lands on that line's own column. Returns null (too little to go
+ * by), else { at(x, y), used, setAside, largest }. */
+function solveSideways(pageW, pageH, space, uprights) {
+  // only lines that are surely barlines or system lines: one seen in a single staff of a system of several may be
+  // a long stem, a bracket around a time signature...
+  let lines = uprights.filter(line => line.sure && line.rows.length >= 8);
+  if (lines.length < 2) return null;
+  const grid = surface(pageW, pageH, KNOTS_ALONG * space, KNOTS_DOWN * space), halfBand = 3 * grid.nx + 3, knots = new Int32Array(16), weights = new Float64Array(16), { nx, ny } = grid;
+  const valueAt = (solution, x, y) => { grid.at(x, y, knots, weights); let t = 0; for (let n = 0; n < 16; n++) t += weights[n] * solution[knots[n]]; return t; };
+  const termsAt = (x, y) => { grid.at(x, y, knots, weights); const terms = new Array(32); for (let n = 0; n < 16; n++) { terms[2 * n] = knots[n]; terms[2 * n + 1] = weights[n]; } return terms; };
+  let keep = lines.map(line => new Uint8Array(line.rows.length).fill(1)), solution = null, setAside = 0;
+  for (let round = 0; round < 2; round++) {
+    const system = leastSquares(grid.count, halfBand, lines.length);
+    lines.forEach((line, index) => {
+      for (let k = 0; k < line.rows.length; k++) if (keep[index][k]) system.add(termsAt(line.xs[k], line.rows[k]), -line.xs[k], 1, index, -1);
+      system.add([], 0, 1e-3, index, 1);   // (a line with no readings left must not leave its column undetermined)
+    });
+    // the cost of bends (each knot against the middle of its two neighbors: along the staves, down the page, and the twist between) and of size
+    const along = Math.sqrt(BEND_ALONG), down = Math.sqrt(BEND_DOWN), twist = Math.sqrt(TWIST), small = Math.sqrt(SMALL);
+    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+      const k = j * nx + i;
+      if (i > 0 && i < nx - 1) system.add([k - 1, 1, k, -2, k + 1, 1], 0, along);
+      if (j > 0 && j < ny - 1) system.add([k - nx, 1, k, -2, k + nx, 1], 0, down);
+      if (i < nx - 1 && j < ny - 1) system.add([k, 1, k + 1, -1, k + nx, -1, k + nx + 1, 1], 0, twist);
+      system.add([k, 1], 0, small);
+    }
+    const answer = system.solve();
+    solution = answer.main;
+    if (round > 0) break;
+    // readings that do not fit are set aside, and a line many of whose readings do not fit is set aside whole
+    let changed = false; const stays = [];
+    lines.forEach((line, index) => {
+      let off = 0;
+      for (let k = 0; k < line.rows.length; k++) {
+        keep[index][k] = Math.abs(line.xs[k] + valueAt(solution, line.xs[k], line.rows[k]) - answer.extras[index]) <= OFF_UPRIGHT ? 1 : 0;
+        if (!keep[index][k]) { off++; changed = true; }
+      }
+      stays.push(off <= 0.4 * line.rows.length || line.start);
+    });
+    if (!changed) break;   // everything fits: the answer stands
+    setAside = stays.filter(stay => !stay).length;
+    keep = keep.filter((_, index) => stays[index]); lines = lines.filter((_, index) => stays[index]);
+    if (lines.length < 2) return null;
+  }
+  let largest = 0; for (let k = 0; k < grid.count; k++) largest = Math.max(largest, Math.abs(solution[k]));
+  return { at: (x, y) => valueAt(solution, x, y), used: lines.length, setAside, largest };
+}
+
+/* Up and down: every reading of a staff line lands on its row. For each staff, the moves of its five lines
+ * along their length (one value every READING_STEP pixels): close to the readings, smooth along the line, and
+ * in step with the next line. Returns null, else { at(x, y), used, largest }. */
+function solveUpDown(staffReadings) {
+  const byStaff = new Map();
+  for (const reading of staffReadings) { if (!byStaff.has(reading.staff)) byStaff.set(reading.staff, []); byStaff.get(reading.staff).push(reading); }
+  const staves = []; let used = 0, largest = 0;
+  for (const readings of byStaff.values()) {
+    if (readings.length < 40) continue;
+    let first = Infinity, last = -Infinity; const rows = new Float64Array(5).fill(NaN);
+    for (const reading of readings) { first = Math.min(first, reading.x); last = Math.max(last, reading.x); rows[reading.line] = reading.row; }
+    if (rows.some(Number.isNaN)) continue;   // a line with no readings at all: the staff is left as it is
+    const count = Math.round((last - first) / READING_STEP) + 1, at = (k, line) => k * 5 + line;
+    let keep = new Uint8Array(readings.length).fill(1), moves = null;
+    for (let round = 0; round < 2; round++) {
+      const system = leastSquares(count * 5, 10);
+      readings.forEach((reading, n) => { if (keep[n]) system.add([at(Math.round((reading.x - first) / READING_STEP), reading.line), 1], reading.row - reading.y); });
+      const bend = Math.sqrt(LEVEL_BEND), together = Math.sqrt(LEVEL_TOGETHER), small = Math.sqrt(SMALL);
+      for (let k = 0; k < count; k++) for (let line = 0; line < 5; line++) {
+        if (k > 0 && k < count - 1) system.add([at(k - 1, line), 1, at(k, line), -2, at(k + 1, line), 1], 0, bend);
+        if (k < count - 1 && line < 4) system.add([at(k, line), -1, at(k + 1, line), 1, at(k, line + 1), 1, at(k + 1, line + 1), -1], 0, together);
+        system.add([at(k, line), 1], 0, small);
+      }
+      moves = system.solve().main;
+      if (round > 0) break;
+      let changed = false;
+      readings.forEach((reading, n) => { keep[n] = Math.abs(reading.y + moves[at(Math.round((reading.x - first) / READING_STEP), reading.line)] - reading.row) <= OFF_LEVEL ? 1 : 0; if (!keep[n]) changed = true; });
+      if (!changed) break;
+    }
+    for (let n = 0; n < readings.length; n++) used += keep[n];
+    for (let k = 0; k < moves.length; k++) largest = Math.max(largest, Math.abs(moves[k]));
+    staves.push({ first, count, rows, moves });
+  }
+  if (!staves.length) return null;
+  staves.sort((a, b) => a.rows[0] - b.rows[0]);
+  // one line's move at a column (held at the line's end values beyond the staff's ends)
+  const lineAt = (staff, line, x) => {
+    if (staff.count < 2) return staff.moves[line];
+    const u = Math.min(staff.count - 1, Math.max(0, (x - staff.first) / READING_STEP)), k = Math.min(staff.count - 2, Math.floor(u)), t = u - k;
+    return staff.moves[k * 5 + line] * (1 - t) + staff.moves[(k + 1) * 5 + line] * t;
+  };
+  // Every line of the page in order down it; a point between two lines gets a blend of their moves. A line is
+  // looked for where it is on the page as first drawn (its row less its move there), which may be far from its row.
+  const all = []; staves.forEach(staff => { for (let line = 0; line < 5; line++) all.push({ staff, line, row: staff.rows[line] }); });
+  const at = (x, y) => {
+    const moveOf = index => lineAt(all[index].staff, all[index].line, x);
+    // above the first line and below the last, the move fades out over four staff spaces: whatever is out there
+    // (a title, or a staff that was not found) has nothing to do with this staff's moves
+    const fade = (distance, staff) => Math.max(0, 1 - distance / (staff.rows[4] - staff.rows[0]));
+    const last = all.length - 1, topMove = moveOf(0), bottomMove = moveOf(last);
+    if (y <= all[0].row - topMove) return topMove * fade(all[0].row - topMove - y, all[0].staff);
+    if (y >= all[last].row - bottomMove) return bottomMove * fade(y - (all[last].row - bottomMove), all[last].staff);
+    let low = 0, high = last;
+    while (high - low > 1) { const middle = (low + high) >> 1; if (all[middle].row - moveOf(middle) <= y) low = middle; else high = middle; }
+    const lowMove = moveOf(low), highMove = moveOf(high), from = all[low].row - lowMove, to = all[high].row - highMove;
+    const t = to > from ? (y - from) / (to - from) : 0;
+    return lowMove * (1 - t) + highMove * t;
+  };
+  return { at, used, largest };
+}
+
+/* Works out the correction. uprights and staffReadings: from findLines. space: a staff space on the page, pixels.
+ * Returns null when there is nothing to go by, else { sideways(x, y), upDown(x, y), stats }: how far the print
+ * at (x, y) of the page as first drawn is to move right, and down. */
+export function solveCorrection(pageW, pageH, space, uprights, staffReadings, log = () => {}) {
+  let sideways = solveSideways(pageW, pageH, space, uprights), upDown = solveUpDown(staffReadings);
+  // a correction that wants to move something a long way has gone wrong (a false line): that direction is left alone
+  if (sideways && sideways.largest > MOST * space) { log(`Sideways correction too large (${sideways.largest.toFixed(1)} px): left out`); sideways = null; }
+  if (upDown && upDown.largest > MOST * space) { log(`Up-and-down correction too large (${upDown.largest.toFixed(1)} px): left out`); upDown = null; }
+  if (!sideways && !upDown) return null;
+  const stats = {
+    uprightsUsed: sideways ? sideways.used : 0, uprightsSetAside: sideways ? sideways.setAside : 0, staffReadingsUsed: upDown ? upDown.used : 0,
+    largestSideways: sideways ? sideways.largest : 0, largestUpDown: upDown ? upDown.largest : 0,
+  };
+  log(`Joint correction: ${stats.uprightsUsed} upright lines used, ${stats.uprightsSetAside} set aside (largest move ${stats.largestSideways.toFixed(1)} px); ${stats.staffReadingsUsed} of ${staffReadings.length} staff-line readings (largest move ${stats.largestUpDown.toFixed(1)} px)`);
+  return { sideways: (x, y) => (sideways ? sideways.at(x, y) : 0), upDown: (x, y) => (upDown ? upDown.at(x, y) : 0), stats };
+}
+
+/* The corrected page -> flat-picture map: for each point of the finished page, the place on the first drawing
+ * whose print belongs there (the place that the correction moves onto it), then that place in the flat
+ * picture (toFlat, the first drawing's own map). Returns a columnMap like toFlat. */
+export function correctedMap(toFlat, correction) {
+  const { pageW, pageH } = toFlat;
+  // the correction on a lattice, for quick reading between its points
+  const cols = Math.ceil((pageW - 1) / LATTICE_ALONG) + 1, rows = Math.ceil((pageH - 1) / LATTICE_DOWN) + 1;
+  const dx = new Float32Array(cols * rows), dy = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { dx[r * cols + c] = correction.sideways(c * LATTICE_ALONG, r * LATTICE_DOWN); dy[r * cols + c] = correction.upDown(c * LATTICE_ALONG, r * LATTICE_DOWN); }
+  const moveAt = (x, y, out) => {
+    let u = x / LATTICE_ALONG, v = y / LATTICE_DOWN; u = u < 0 ? 0 : u > cols - 1 ? cols - 1 : u; v = v < 0 ? 0 : v > rows - 1 ? rows - 1 : v;
+    const c = Math.min(cols - 2, u | 0), r = Math.min(rows - 2, v | 0), a = u - c, b = v - r, i = r * cols + c;
+    out[0] = (dx[i] * (1 - a) + dx[i + 1] * a) * (1 - b) + (dx[i + cols] * (1 - a) + dx[i + cols + 1] * a) * b;
+    out[1] = (dy[i] * (1 - a) + dy[i + 1] * a) * (1 - b) + (dy[i + cols] * (1 - a) + dy[i + cols + 1] * a) * b;
+  };
+  const result = columnMap(pageW, pageH), move = new Float32Array(2), upper = new Float32Array(2), lower = new Float32Array(2);
+  for (let row = 0; row < pageH; row++) for (let k = 0; k < result.cols; k++) {
+    const x = result.columns[k];
+    // the place p that moves onto (x, row): p + move(p) = (x, row), found by stepping toward it (the move changes slowly)
+    let px = x, py = row;
+    for (let step = 0; step < 4; step++) { moveAt(px, py, move); px = x - move[0]; py = row - move[1]; }
+    py = py < 0 ? 0 : py > pageH - 1 ? pageH - 1 : py;
+    const r0 = Math.min(pageH - 2, Math.floor(py)), t = py - r0;
+    columnMapAt(toFlat, px, r0, upper); columnMapAt(toFlat, px, r0 + 1, lower);
+    result.fx[row * result.cols + k] = upper[0] * (1 - t) + lower[0] * t; result.fy[row * result.cols + k] = upper[1] * (1 - t) + lower[1] * t;
+  }
+  return result;
+}

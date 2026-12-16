@@ -8,6 +8,8 @@
  */
 import { columnMap } from './page-map.js';
 import { drawOnce, grayOf } from './render.js';
+import { findLines } from './find-lines.js';
+import { solveCorrection, correctedMap } from './solve-page.js';
 
 const DPI = 300;
 let INK_T = 215; // set per call from the profile: phone 215, scanner 140
@@ -614,8 +616,11 @@ function flattenPage(src, opt, log) {
   // as printed). Only when most staves agree with the fit, and only by a little.
   // The ends may bend (a corner curling away) rather than slant, so they get their own fit here, one
   // that follows a gentle curve; fL and fR stay as they are for everything else.
+  // opt.source with the joint correction (docs/ENGINE-PLAN.md, Milestone 2): sideways faults are not patched
+  // here (no row stretch, no separate barline step); one solver puts them right further down.
+  const joint = pre && !!opt.source && opt.joint !== false;
   let lineUp = false, endL = null, endR = null, midL = 0, midR = 0;
-  if (pre && staves.length >= 3) {
+  if (pre && staves.length >= 3 && !joint) {
     const enough = Math.max(3, Math.ceil(END_AGREE * staves.length));
     endL = endsBend(sYM, sXL, enough);
     endR = endsBend(sYM, sXR, enough);
@@ -878,7 +883,7 @@ function flattenPage(src, opt, log) {
   let v = cleanUp(out, bad, clipOut);
   // A preflattened page's barlines, put upright: each staff's five rows on the finished page, then alignBarlines.
   let barlineMove = null;
-  if (pre && staves.length >= 1 && !opt.keepBarlines) {   // keepBarlines: for the tests, to see a page without this step
+  if (pre && staves.length >= 1 && !opt.keepBarlines && !joint) {   // keepBarlines: for the tests, to see a page without this step
     const first = edges.top ? 1 : 0, rowsOf = [];
     for (let st = 0; st < staves.length; st++) {
       const rows = []; for (let i = 0; i < 5; i++) rows.push(Math.round(Yk[first + st * 5 + i] + PADT));
@@ -892,15 +897,29 @@ function flattenPage(src, opt, log) {
   // Drawn once (docs/ENGINE-PLAN.md, Milestone 1): what was worked out on the flat copy (the straightening
   // above, the barline moves) is followed back to the photo, the page is drawn from the photo in one go, and
   // cleaned again. The page drawn from the flat copy, above, was only for finding things.
+  let straightened = null;   // what the joint correction went by (its stats), when it ran
   if (toFlat) {
     log('Drawing the page from the photo');
     const photo = { gray: opt.source.gray || grayOf(opt.source.rgba, opt.source.w, opt.source.h), w: opt.source.w, h: opt.source.h };
-    const drawn = drawOnce({ photo, toPhoto: opt.source.map, toFlat, moveAt: barlineMove, flat: { w, h, junk, clips, cutTop, cutBot } });
+    // The joint correction (Milestone 2): on the page as first drawn, every barline, system start line and
+    // staff line is found (find-lines.js) and one smooth correction in both directions is fitted to them all
+    // (solve-page.js). It replaces the row stretch and the barline step above, which are off on this path.
+    let pageToFlat = toFlat;
+    if (joint && staves.length >= 1) {
+      const first = edges.top ? 1 : 0;
+      const pageStaves = staves.map((_, i) => ({ rows: [0, 1, 2, 3, 4].map(k => Yk[first + i * 5 + k] + PADT), left: sXL[i] * sy, right: sXR[i] * sy }))
+        .filter(staff => staff.rows[0] >= 0 && staff.rows[4] < HT);
+      log('Finding barlines and system lines');
+      const lines = findLines(v, OW, HT, pageStaves);
+      const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, log);
+      if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
+    }
+    const drawn = drawOnce({ photo, toPhoto: opt.source.map, toFlat: pageToFlat, moveAt: joint ? null : barlineMove, flat: { w, h, junk, clips, cutTop, cutBot } });
     v = cleanUp(drawn.out, drawn.bad, drawn.clipOut);
   }
   let ct = HT, cb = 0;
   for (let i = 0; i < v.length; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) { const r = (i / OW) | 0; if (r < ct) ct = r; if (r > cb) cb = r; } }
-  return { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre, once: !!toFlat };
+  return { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre, once: !!toFlat, straightened };
 }
 
 

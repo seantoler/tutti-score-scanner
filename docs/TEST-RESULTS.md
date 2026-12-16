@@ -77,3 +77,93 @@ Two in-between runs on Into the Woods, to see which change does what (averages):
 drawing: wobble 10.3%, spacing 5.7%, jog worst 16.1 px; straight grid with the new drawing: wobble 9.6%,
 spacing 5.4%, jog worst 25.2 px. Single pages swing far more than these averages between any two runs.
 
+## Dec 16, 2026: Milestone 2, the joint correction
+
+Before: main (with PR #24, the page drawn once). After: branch `joint-correction`. Same full-size photos
+(`test-photos/itw5`, `iktn5`), run with `npm run scan -- --model …`, measured with the ruler against the
+publisher's PDFs. "Before" is also what `NO_JOINT=1` gives on the branch.
+
+Averages over each song's pages ("worst" is the average of the pages' worst lines):
+
+| | Lines | Tilt typ | Tilt worst | Bend typ | Bend worst | Jog worst | Wobble | Spacing | Off the PDF typ / 95% |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Into the Woods, before | 65 | 0.09° | 1.93° | 1.0 px | 8.2 px | 23.8 px | 10.3% | 5.8% | 6.4 / 13.3 px |
+| Into the Woods, after | 66 | 0.01° | 0.04° | 0.3 px | 0.5 px | 1.2 px | 2.6% | 2.8% | 6.5 / 14.6 px |
+| I Know Things Now, before | 76 | 0.10° | 2.30° | 0.9 px | 10.0 px | 19.6 px | 12.3% | 7.3% | 7.3 / 16.3 px |
+| I Know Things Now, after | 79 | 0.01° | 0.05° | 0.2 px | 0.4 px | 0.7 px | 3.9% | 2.9% | 7.0 / 16.9 px |
+
+Page by page, after (the bar: tilt 0.15° / 0.3°, bend 3 / 5 px, jog 2 px, wobble 5%):
+
+| Page | Lines | Tilt typ / worst | Bend typ / worst | Jog worst | Wobble | Spacing | Off the PDF typ / 95% |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Into the Woods p. 1 | 9 | 0.01° / 0.04° | 0.2 / 0.5 px | 1.6 px | 1.8% | 3.4% | 4.2 / 12.0 px |
+| Into the Woods p. 2 | 12 | 0.00° / 0.04° | 0.2 / 0.4 px | 0.7 px | 2.5% | 3.0% | 5.0 / 9.4 px |
+| Into the Woods p. 3 | 11 | 0.01° / 0.02° | 0.3 / 0.5 px | 1.0 px | 2.4% | 2.2% | 11.0 / 24.3 px |
+| Into the Woods p. 4 | 16 | 0.01° / 0.06° | 0.3 / 0.5 px | 0.9 px | 4.1% | 2.7% | 6.2 / 9.4 px |
+| Into the Woods p. 5 | 9 | 0.01° / 0.05° | 0.4 / 0.8 px | 1.9 px | 2.7% | 3.4% | 5.7 / 22.3 px |
+| Into the Woods p. 6 | 9 | 0.01° / 0.02° | 0.2 / 0.4 px | 0.8 px | 2.2% | 2.3% | 6.9 / 10.0 px |
+| I Know Things Now p. 1 | 13 | 0.01° / 0.03° | 0.2 / 0.3 px | 0.6 px | **5.2%** | 2.7% | 7.9 / 19.1 px |
+| I Know Things Now p. 2 | 16 | 0.01° / 0.02° | 0.2 / 0.5 px | 0.7 px | 2.1% | 2.6% | 4.5 / 16.9 px |
+| I Know Things Now p. 3 | 16 | 0.01° / 0.05° | 0.2 / 0.3 px | 0.5 px | 1.9% | 2.3% | 9.5 / 15.4 px |
+| I Know Things Now p. 4 | 16 | 0.01° / 0.04° | 0.2 / 0.5 px | 0.9 px | **5.1%** | 4.1% | 5.1 / 16.9 px |
+| I Know Things Now p. 5 | 18 | 0.01° / 0.08° | 0.3 / 0.5 px | 0.8 px | **5.3%** | 3.0% | 8.1 / 16.5 px |
+
+The three in bold miss the wobble bar: on each, one staff strays 0.84 to 0.88 px at one spot (5% is 0.83 px
+at this size; on p. 5 a beam lies along the staff's top line there and the ruler reads the beam). All other
+staves read 4.6% or less. The ruler still does not find the faint top staff of Into the Woods p. 2 (p. 89).
+
+Things found on the way, each measured:
+
+- With the row stretch and barline step simply switched off (no correction yet), Into the Woods' start lines
+  were already in one piece (jog worst 2.4–3.7 px a page) and every line leaned 0.2–0.8° typical, up to 3.0°.
+- Stiffness of the sideways surface, tried on all 11 pages with the lines that are not used (seen in one staff
+  only, mostly stems; 60 of them) held out: they come out more upright whatever the stiffness (middle lean
+  7.3 → 4.3–5.1 per thousand), so the choice was made on how well the used lines are stood up, staff by
+  staff (worst piece 6 to 80 per thousand from loosest to stiffest), stopping short of the loosest.
+- A first version (one grid for both directions, solved by an iterative method) left lines leaning as before:
+  the method had not converged. The solver is now exact (banded Cholesky), and takes 0.15 s a page.
+- Time, test computer: finding 0.15–0.2 s, solving 0.15 s, the new map 0.45 s; a page 9.6–10.6 s, as before.
+
+Older sets and the sax exercises (28 pages; no PDF, so only staff lines and the typical lean are compared;
+"today" is the same photos with `NO_JOINT=1`). Worst staff on the page:
+
+| Page | Wobble, today → now | Spacing, today → now | Tilt typical, today → now |
+| --- | --- | --- | --- |
+| christmas-phone p. 1 | 13.9% → 5.0% | 7.9% → 5.7% | 0.79° → 0.01° |
+| christmas-phone p. 2 | 15.6% → 3.0% | 8.8% → 2.3% | 0.19° → 0.01° |
+| christmas-phone p. 3 | 97.5% → 3.7% | 11.4% → 2.5% | 0.53° → 0.01° |
+| deck-the-hall-phone p. 1 | 14.8% → 2.7% | 8.3% → 1.9% | 0.52° → 0.04° |
+| do-you-hear-phone p. 1 | 13.1% → 5.5% | 9.6% → 3.5% | 0.11° → 0.01° |
+| do-you-hear-phone p. 2 | 22.7% → 9.5% | 8.2% → 3.4% | 0.11° → 0.01° |
+| do-you-hear-phone p. 3 | 17.1% → 4.7% | 10.2% → 2.9% | 0.15° → 0.02° |
+| happy-holiday-phone p. 1 | 26.2% → 11.5% | 9.7% → 3.1% | 0.66° → 0.02° |
+| happy-holiday-phone p. 2 | 23.2% → 3.7% | 9.7% → 2.1% | 0.14° → 0.01° |
+| happy-holiday-phone p. 3 | 12.0% → 2.3% | 10.2% → 2.3% | 0.07° → 0.01° |
+| let-it-snow-phone p. 1 | 27.5% → 27.5% | 12.3% → 11.5% | 0.98° → 0.09° |
+| little-christmas-phone p. 1 | 13.7% → 5.3% | 10.5% → 2.3% | 0.77° → 0.09° |
+| rubank-16-phone p. 1 | 8.7% → 1.7% | 9.4% → 2.1% | 0.66° → 0.08° |
+| rubank-17-phone p. 1 | 13.6% → 2.1% | 7.3% → 4.3% | 0.46° → 0.06° |
+| rubank-8-phone p. 1 | 13.3% → 3.6% | 6.7% → 4.0% | 0.26° → 0.03° |
+| rubank-8-phone p. 2 | 10.6% → 3.0% | 8.9% → 2.6% | 0.19° → 0.02° |
+| sax5 p. 1 | 56.5% → 1.7% | 7.7% → 2.4% | 1.62° → 0.08° |
+| sax5 p. 2 | 7.4% → 2.4% | 7.6% → 2.7% | 2.23° → 0.04° |
+| small-13-phone p. 1 | 13.8% → 2.4% | 18.8% → 2.4% | 0.96° → 0.18° |
+| small-13-phone p. 2 | 17.4% → 4.9% | 15.1% → 11.5% | 0.84° → 0.13° |
+| white-christmas-phone p. 1 | 12.6% → 3.6% | 10.3% → 2.3% | 0.12° → 0.00° |
+| white-christmas-phone p. 2 | 66.4% → 3.8% | 7.5% → 2.5% | 0.12° → 0.00° |
+| white-christmas-phone p. 3 | 9.3% → 4.8% | 7.3% → 2.0% | 0.05° → 0.01° |
+| white-christmas-phone p. 4 | 97.7% → 9.7% | 92.8% → 2.7% | 0.09° → 0.01° |
+| white-christmas-v2-phone p. 1 | 8.4% → 1.9% | 3.9% → 2.0% | 0.35° → 0.00° |
+| white-christmas-v2-phone p. 2 | 34.0% → 2.7% | 14.3% → 2.3% | 0.11° → 0.01° |
+| white-christmas-v2-phone p. 3 | 10.8% → 2.8% | 5.7% → 2.0% | 0.05° → 0.01° |
+| white-christmas-v2-phone p. 4 | 17.9% → 11.2% | 10.2% → 2.6% | 0.15° → 0.00° |
+
+No page is worse. Still over 5% wobble: Let It Snow (its last staff is not traced by the fine pass and the
+line finder cannot make it out: unchanged), Happy Holiday p. 1, Do You Hear p. 2, White Christmas p. 4 and
+v2 p. 4 (one staff each, 9.5–11.5%). Without a PDF the ruler counts note stems among its "lines" on these
+sets, so their worst tilt, bend and jog are not listed.
+
+`npm test` 57/57 (9 new), `check` 10/10, `check:model` 12/12, `check:ruler` (new) 11/11 pages within the bar
+or a known miss. The ruler was corrected once on the way: of a double barline's two lines it now always keeps
+the left one (it kept whichever read thinner, and so reported a 9 px step on I Know Things Now p. 4 that is
+not on the page); its self-test passes and its reading of the eleven publisher's pages is unchanged.

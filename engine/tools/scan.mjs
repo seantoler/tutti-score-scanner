@@ -15,6 +15,10 @@
 //   --report                  print one line per page: name and staves found (used by tools/check.mjs)
 //   --flat                    the pictures are pages a flattening model has already unrolled and turned upright
 //   --model FILE.onnx         flatten each page first with the Flattener model (dewarp.onnx), then let the staves do the fine work
+//
+// With --model, for comparing (set in the environment): LOG=1 prints what the joint correction went by on each
+// page; NO_JOINT=1 leaves the joint correction out (the row stretch and barline step of before Dec 16, 2026
+// run instead); OLD_DRAW=1 also redraws from the model's flat copy, as before the page was drawn once.
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -78,7 +82,9 @@ for (const f of files) {
       const crop = parts.length === 1 && !process.env.CROP1 ? cropPage(full.data, full.w, full.h, [0, 1], 0) : cropPage(full.data, full.w, full.h, parts[i]);
       const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272, mirrorToo: !process.env.ONE_PASS });
       const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map } : undefined;
-      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source });
+      // LOG=1 and NO_JOINT=1: see the top of this file
+      const say = process.env.LOG ? text => { if (/correction|Finding barlines/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
+      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, joint: !process.env.NO_JOINT }, say);
       out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });
     }
   } else out = processImage(full.data, full.w, full.h, { layout: 'auto', eraseColor: true, pageW, pageH, parts, profile: opt.profile, preflattened: opt.flat });
