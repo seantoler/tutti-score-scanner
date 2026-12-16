@@ -10,3 +10,4 @@ engine/models/
 
 # The Android app's copy of the web app, made by tools/build-native.mjs
 native-www/
+__pycache__/

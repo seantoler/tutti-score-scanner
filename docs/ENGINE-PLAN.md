@@ -18,24 +18,40 @@ crosses. It must clearly beat vFlat Scan. Everything still runs on the device; p
 | Upright-line tilt | How far each barline or system line leans | typical 0.15° or less, worst 0.3° |
 | Upright-line bend | Farthest any point of the line sits from a straight line, over the whole system | typical 3 px or less, worst 5 px |
 | Jog between staves | Sideways step in one system line where it passes from staff to staff | 2 px or less |
-| Staff-line wobble | Farthest a staff line strays from straight | 3.5% of a staff space or less (today's level) |
-| Staff spacing | How even the four gaps in a staff are | within 3% of a staff space |
+| Staff-line wobble | Farthest any point of a staff line strays from straight | 5% of a staff space or less (the PDF reads up to 1.2%; today's pages 5–15%) |
+| Staff spacing | How even the four gaps in a staff are | within 5% of a staff space (the PDF itself reads up to 3.8%: its own pixel grid) |
 | Whole page against the PDF | After laying the page over the PDF: how far print sits from where it should | typical 2 px or less, 95 in 100 points within 5 px |
 
 "Typical" is the middle value (median) over a page's lines. These numbers are proposals. Once the measuring
 tool exists (Milestone 0), Sean looks at pairs of pages at full size on a computer and says where he stops
 seeing a difference; the table is then set to that and changed here.
 
-### Where we are (Dec 15, 2026, build with PR #21)
+Changed Dec 16 after the ruler was built (Milestone 0): wobble was "3.5%, today's level", a figure from the old
+scorecard, which averaged along each line. The ruler reports the worst point, and by that measure today's pages
+read 5–15%. Spacing was 3%, which the publisher's own PDF does not meet. Both are set to 5% until Sean sets
+them by eye.
 
-| | Tilt, typical per page | Tilt, worst | Bend, typical | Bend, worst |
-| --- | --- | --- | --- | --- |
-| Publisher's PDF | 0.00–0.01° | 0.01° | (the tool's floor: 3.5 px) | |
-| Into the Woods, 6 pages | 0.2–2.0° | 1.6–2.7° | 2–12 px | 15–21 px |
-| I Know Things Now 5, 5 pages | 0.5–1.3° | 2–4° | 5–11 px | 15–19 px |
+### Where we are (Dec 16, 2026: the build with PR #21, measured with the ruler)
 
-Measured with a first, rough tracer (its floor on the PDF is 3.5 px of bend, and one wild reading on Into
-the Woods p. 88 is left out). Milestone 0 replaces it with a precise one; these rows are then measured again.
+Each cell is the range over the piece's pages. "Start lines" are the lines that begin each system.
+
+| | Tilt, typical | Tilt, worst | Bend, worst | Jog, worst | Wobble, worst | Off the PDF, typical / 95 in 100 |
+| --- | --- | --- | --- | --- | --- | --- |
+| Publisher's PDF (11 pages) | 0.00° | 0.00–0.01° | 0.1–0.3 px | 0.1–0.4 px | 0.4–1.2% | |
+| Tutti, Into the Woods (6 pages) | 0.05–0.11° | 0.4–2.9° | 7–14 px | 4–45 px | 5–16% | 4–10 px / 10–20 px |
+| Tutti, I Know Things Now 5 (5 pages) | 0.06–0.20° | 0.8–4.2° | 9–14 px | 9–28 px | 7–15% | 5–10 px / 11–22 px |
+| vFlat, I Know Things Now (5 pages) | 0.30–0.34° | 0.8–1.4° | 1–9 px | 1–10 px | 35–84% | 3–9 px / 8–20 px |
+
+What the ruler shows:
+
+- **The start lines are the worst of it.** 35 of Tutti's 37 start lines miss the bar: they zigzag from staff to
+  staff by 10 to 45 px. This is the "never perfectly vertical" Sean sees.
+- **Inner barlines: 38 of 103 miss the bar** (most pass since PR #21, with a typical tilt under 0.2°).
+- **vFlat leans whole systems a little and evenly** (about 0.3° everywhere, rarely over 1.4°, steps under
+  2 px on four pages of five) while its staff lines bow far more than ours. Its uprights are more even than
+  ours; its staff lines are much worse. That is why neither looks right.
+- One staff on Into the Woods p. 89 (the top one, printed faint in the scan) could not be traced at all.
+- Not measured yet: note stems, and how sharp the print is.
 
 ## 2. Why the lines wobble (the diagnosis)
 
@@ -126,6 +142,7 @@ Pixel 6 where the app changes.
 
 ### Milestone 0 — An honest ruler (first)
 
+- **Built Dec 16, 2026** (see "How to use the ruler" below). Waiting for Sean's look at the report cards.
 - **Build:** `engine/tools/ruler.py`. It finds every staff line and every upright line on a finished page to
   a fraction of a pixel, lays the page over the publisher's PDF page, pairs up the lines, and reports the
   measures in section 1. It also makes a **report card**: each page with its upright lines drawn green
@@ -135,6 +152,23 @@ Pixel 6 where the app changes.
   pages it shows the same leaning lines Sean sees. Sean checks the report card for Into the Woods against
   his own eyes: red where it looks bad.
 - **Then:** Sean sets the bar (section 1) from side-by-side pairs.
+
+**How to use the ruler** (from `engine/`; needs Python with numpy, opencv and Pillow, and pdftoppm):
+
+```
+npm run ruler -- scan.pdf --truth book.pdf --also vflat.pdf --also-name vFlat --name "Piece" --card card.pdf
+npm run test:ruler        # the ruler's own check, on made-up pages with known faults
+```
+
+It measures every page at the size of a finished 9 × 12 inch page at 300 dpi. With `--truth` it takes from
+the PDF which staves form a system, pairs each upright line with the PDF's, and counts only lines found in
+both. A barline counts when it is seen in more than one staff of its system (in a staff that stands alone,
+when it stops at the staff's outer lines), so stems are left out. What it cannot do: it measures no stems,
+and a staff too faint to trace is reported as not found instead of measured.
+
+How good the ruler is: on the publisher's PDF it reads tilt 0.00–0.01°, bend 0.3 px or less, jog 0.4 px or
+less, on all 11 pages, with every staff, system and barline found. On made-up pages it reads back a 0.5°
+lean as 0.50°, a 4 px step as 4.0 px, and a bowed staff line within the expected range.
 
 ### Milestone 1 — Draw once, smoothly
 
@@ -151,7 +185,7 @@ Pixel 6 where the app changes.
 - **Build:** `find-lines.js` and `solve-page.js`; the fine pass's straightening, `lineUp`/`endsBend` and
   `alignBarlines` are removed from the phone path.
 - **Pass, on Into the Woods and I Know Things Now:** tilt typical 0.15° or less and worst 0.3°; bend
-  typical 3 px or less and worst 5 px; jog 2 px or less; staff-line wobble 3.5% or less. No page of the
+  typical 3 px or less and worst 5 px; jog 2 px or less; staff-line wobble 5% or less. No page of the
   older test sets worse than today on staff lines.
 - **Sean:** scans both songs again with the new build and compares at full size.
 
@@ -254,7 +288,7 @@ This is not legal advice; ask before any commercial launch.
 
 | Milestone | State | Date | Notes |
 | --- | --- | --- | --- |
-| 0 Ruler | Not started | | |
+| 0 Ruler | Built; waiting for Sean's look at the report cards | Dec 16, 2026 | Reads the PDF at 0.00–0.01° and 0.3 px. Bar for wobble and spacing changed to 5% (section 1) |
 | 1 Draw once | Not started | | |
 | 2 Joint correction | Not started | | |
 | 3 Line finding | Not started | | |

@@ -25,3 +25,23 @@ jobs:
       # only what comes with Node. (sharp is needed only by the photo tools.)
       - name: Run the tests
         run: npm test
+
+  # The ruler (engine/tools/ruler.py) measures how straight finished pages are. Its own check draws made-up
+  # pages with known faults and makes sure the ruler reads them back, so the measuring stays honest.
+  ruler:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: engine
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install what the ruler needs
+        run: pip install numpy opencv-python-headless pillow
+      - name: Check the ruler on made-up pages
+        run: npm run test:ruler
