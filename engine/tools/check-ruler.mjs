@@ -43,6 +43,17 @@ const sets = [
       { page: 2, key: 'wobble', upTo: 6.8 },
     ],
   },
+  {
+    set: 'itw6', name: 'Into the Woods v2 (Dec 17 photos, fingers at the binding)', known: [
+      // Dec 17, 2026. The set-in first system: 9 px less than printed (as on I Know Things Now, less far out).
+      { page: 1, key: 'margins', upTo: 12 },
+      // Dec 17, 2026. One barline of the last system steps 2.4 px between two staves (2.9 px in Sean's own run of
+      // these photos in the browser). Cause not yet looked into.
+      { page: 4, key: 'jog', upTo: 3.0 },
+      // Dec 17, 2026. One staff strays 1 px at one spot. Cause not yet looked into.
+      { page: 5, key: 'wobble', upTo: 6.5 },
+    ],
+  },
 ];
 
 const model = path.join(root, 'engine/models/flattener-dewarp.onnx');

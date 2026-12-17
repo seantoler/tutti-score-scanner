@@ -136,22 +136,28 @@ function solveSmall(matrix, rhs) {
   return x;
 }
 
-/* Sideways: every reading of an upright line lands on that line's own column. Returns null (too little to go
- * by), else { at(x, y), used, setAside, largest }. */
 /* Which staves' ends are to land on the page's shared left and right margins: { left: [staffEnd...], right: [...] }.
  * A page that was not flattened evenly leaves its systems' ends drifting, a little more from each system to the
  * next; a system that is meant to be short stands apart from its neighbors with a jump. So each system is
  * compared with the systems next to it, above and below (passing over any already found to be short): it is
- * meant to be short when its end sits toward the middle of the page from both of them (from the one, for the
- * first and the last system) by more than SET_IN staff spaces, and misread when it sticks out past both by
- * more than STICKS_OUT. */
+ * meant to be short when its end sits toward the middle of the page from both of them by more than SET_IN
+ * staff spaces, and misread when it sticks out past both by more than STICKS_OUT. The first and the last system
+ * have one neighbor, so the system beyond that one is asked as well: a finger holding the page down beside one
+ * system dents the page there and can push that system's end out by four or five staff spaces, which would
+ * make the system next to it look short; the system beyond the dent shows that it is not. */
 function sharedMargins(staffEnds, space) {
   const middle = values => { const sorted = [...values].sort((a, b) => a - b); return sorted.length % 2 ? sorted[sorted.length >> 1] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2; };
   const shared = { left: [], right: [] };
   for (const side of ['left', 'right']) {
     const systems = new Map();   // in order down the page
     for (const end of staffEnds) if (end[side] !== null) { if (!systems.has(end.system)) systems.set(end.system, []); systems.get(end.system).push(end); }
-    const order = [...systems.keys()], at = order.map(system => middle(systems.get(system).map(end => end[side])));
+    // where each system ends: the middle value of its staves' ends. (Two staves that disagree by more than a staff
+    // space, one of them pushed aside by a dent: the one nearer the page's other ends is believed.)
+    const usual = middle(staffEnds.filter(end => end[side] !== null).map(end => end[side]));
+    const order = [...systems.keys()], at = order.map(system => {
+      const ends = systems.get(system).map(end => end[side]);
+      return ends.length === 2 && Math.abs(ends[0] - ends[1]) > space ? (Math.abs(ends[0] - usual) <= Math.abs(ends[1] - usual) ? ends[0] : ends[1]) : middle(ends);
+    });
     if (order.length < 2) continue;
     const apart = new Array(order.length).fill(false);   // short on purpose, or misread
     for (let round = 0; round < 3; round++) {
@@ -162,7 +168,13 @@ function sharedMargins(staffEnds, space) {
         while (above >= 0 && apart[above]) above--;
         while (below < order.length && apart[below]) below++;
         // how far this system's end sits toward the middle of the page from each neighbor's, in staff spaces
-        const inward = [above, below].filter(other => other >= 0 && other < order.length).map(other => (side === 'left' ? 1 : -1) * (at[index] - at[other]) / space);
+        const others = [above, below].filter(other => other >= 0 && other < order.length);
+        if (others.length === 1) {   // the first or last system has one neighbor: the system beyond that one is asked too (see above: a dent)
+          const step = others[0] > index ? 1 : -1; let beyond = others[0] + step;
+          while (beyond >= 0 && beyond < order.length && apart[beyond]) beyond += step;
+          if (beyond >= 0 && beyond < order.length) others.push(beyond);
+        }
+        const inward = others.map(other => (side === 'left' ? 1 : -1) * (at[index] - at[other]) / space);
         if (!inward.length) continue;
         if (Math.min(...inward) > SET_IN || Math.max(...inward) < -STICKS_OUT) { apart[index] = true; changed = true; }
       }
@@ -176,6 +188,8 @@ function sharedMargins(staffEnds, space) {
   return shared;
 }
 
+/* Sideways: every reading of an upright line lands on that line's own column. Returns null (too little to go
+ * by), else { at(x, y), used, setAside, largest }. */
 function solveSideways(pageW, pageH, space, uprights, staffEnds) {
   // only lines that are surely barlines or system lines: one seen in a single staff of a system of several may be
   // a long stem, a bracket around a time signature...
@@ -209,7 +223,7 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
       if (endOf.has(end.system)) continue;
       const among = margins.right.filter(other => other.system === end.system), edge = among.reduce((sum, other) => sum + other.right, 0) / among.length;
       let last = -1;
-      lines.forEach((line, index) => { if (line.system === end.system && !line.start && Math.abs(line.xs[0] - edge) <= 0.5 * space && line.staves >= among.length && (last < 0 || line.rows.length > lines[last].rows.length)) last = index; });
+      lines.forEach((line, index) => { if (line.system === end.system && !line.start && line.xs.some(x => Math.abs(x - edge) <= 0.5 * space) && line.staves >= among.length && (last < 0 || line.rows.length > lines[last].rows.length)) last = index; });
       endOf.set(end.system, last);
     }
     const tiedRight = new Set();

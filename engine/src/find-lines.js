@@ -110,14 +110,13 @@ export function findLines(page, pageW, pageH, staves) {
     const near = endOf(staff, side), far = endFromMiddle(staff, side);
     return near !== null && far !== null && Math.abs(near - far) <= 0.5 * staff.space ? near : null;
   };
-  const leftEndOf = staff => agreedEnd(staff, -1);
 
   staves = settleStaves(staves, ink, pageW, pageH);
   for (const staff of staves) {
     staff.space = (staff.rows[4] - staff.rows[0]) / 4;
     staff.shiftAt = followStaff(staff, page, pageW, pageH);
     staff.thickness = lineThickness(staff, ink, pageW, pageH);
-    staff.leftEnd = leftEndOf(staff);
+    staff.leftEnd = agreedEnd(staff, -1);
     staff.rightEnd = agreedEnd(staff, 1);
     staff.segments = [];
   }
@@ -176,6 +175,15 @@ export function findLines(page, pageW, pageH, staves) {
       runsUp: inkBeyond(lines[0] - 0.9 * space, lines[0] - 0.35 * space), runsDown: inkBeyond(lines[4] + 0.35 * space, lines[4] + 0.9 * space),
     };
   };
+
+  // A left end the two ways disagree on, where the line that starts a system stands at the nearer one: the staff
+  // begins at that line. (Followed from the middle, a staff's lines can run on across the small gap onto a brace;
+  // beside a finger, where the page is dented and stretched, that is enough for the two ways to disagree.)
+  for (const staff of staves) {
+    if (staff.leftEnd !== null) continue;
+    const near = endOf(staff, -1);
+    if (near !== null && followUpright(staff, near + 1, true)) staff.leftEnd = near;
+  }
 
   staves.forEach((staff, index) => {
     const { rows: lines, space } = staff, mostWide = Math.max(6, 0.75 * space), found = [];
@@ -262,11 +270,23 @@ export function findLines(page, pageW, pageH, staves) {
   // Two pieces of one line, each carried on the way it is going, meet halfway between their staves (however the
   // line leans or bends on the way); a barline and a note stem that only stand near each other do not.
   const meet = (upper, lower, within) => { const middle = (upper.bottom + lower.top) / 2; return Math.abs(upper.slope * middle + upper.offset - (lower.slope * middle + lower.offset)) <= within; };
-  for (let index = 0; index + 1 < staves.length; index++) {   // within a system: start line with start line, then a barline with the nearest one below
+  // The line a staff's lines end at: its last upright line, where the staff lines stop at it (or just past it: a
+  // final barline's thick stroke). In every staff of a system this is the same line, as the start line is,
+  // even where the two pieces do not meet: a finger holding the page down beside the staves dents the page
+  // there, and one staff's end can sit two staff spaces to the side of the next staff's.
+  const endLineOf = staff => {
+    const last = staff.segments[staff.segments.length - 1];
+    if (!last || last.startsStaff || staff.rightEnd === null) return null;
+    const past = (staff.rightEnd - last.x) / staff.space;   // how far the staff lines run on past the line, in staff spaces
+    return past >= -0.5 && past <= 1.2 ? last : null;
+  };
+  for (let index = 0; index + 1 < staves.length; index++) {   // within a system: start line with start line, end line with end line, then a barline with the nearest one below
     if (systemOf[index + 1] !== systemOf[index]) continue;
     const upper = staves[index], lower = staves[index + 1], taken = new Set(below.values());
     const startAbove = upper.segments.find(s => s.startsStaff), startBelow = lower.segments.find(s => s.startsStaff);
     if (startAbove && startBelow && !below.has(startAbove) && !taken.has(startBelow)) { below.set(startAbove, startBelow); taken.add(startBelow); }
+    const endAbove = endLineOf(upper), endBelow = endLineOf(lower);
+    if (endAbove && endBelow && !below.has(endAbove) && !taken.has(endBelow)) { below.set(endAbove, endBelow); taken.add(endBelow); }
     for (const segment of upper.segments) {
       if (below.has(segment)) continue;
       if (segment.startsStaff) continue;
