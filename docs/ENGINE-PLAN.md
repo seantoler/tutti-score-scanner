@@ -522,3 +522,11 @@ This is not legal advice; ask before any commercial launch.
 | 5 Camera help | Not started | | |
 | 6 Print quality | Not started | | |
 | 7 Trained line finder | Later, optional | | |
+
+**Speed (Dec 17, 2026; not a milestone).** Sean: about 16 s a page on the Pixel 6, which is long. Two steps
+that change no page: the engine does less work for the same answer (`engine/src/pixel-passes.js`; the work for
+a page 9.6 s → 7.6 s on the test computer, all 27 check PDFs the same byte for byte), and in the web app the
+model may use up to four processor cores (docs/BUILD.md). Showing the model each page once instead of twice
+was measured with the ruler and is **not** good enough (four pages of 25 outside the bar). Anything more in
+the engine would change pages, so it follows this plan's rules: measured with the ruler before and after.
+Not yet timed on the Pixel 6.

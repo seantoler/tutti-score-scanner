@@ -10,6 +10,7 @@ import { columnMap } from './page-map.js';
 import { drawOnce, grayOf } from './render.js';
 import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
+import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 
 const DPI = 300;
 let INK_T = 215; // set per call from the profile: phone 215, scanner 140
@@ -116,44 +117,9 @@ function extend(s, lo, hi) {
   return x => x < lo ? ya + da * (x - lo) : x > hi ? yb + db * (x - hi) : s.f(x);
 }
 
-function dilateMask(m, w, h, r) {
-  const tmp = new Uint8Array(w * h), out = new Uint8Array(w * h);
-  for (let y = 0; y < h; y++) {
-    const o = y * w; let c = 0;
-    for (let x = 0; x < r && x < w; x++) c += m[o + x];
-    for (let x = 0; x < w; x++) {
-      if (x + r < w) c += m[o + x + r];
-      if (x - r - 1 >= 0) c -= m[o + x - r - 1];
-      tmp[o + x] = c > 0 ? 1 : 0;
-    }
-  }
-  const cnt = new Int32Array(w);
-  for (let y = 0; y < r && y < h; y++) { const o = y * w; for (let x = 0; x < w; x++) cnt[x] += tmp[o + x]; }
-  for (let y = 0; y < h; y++) {
-    if (y + r < h) { const o = (y + r) * w; for (let x = 0; x < w; x++) cnt[x] += tmp[o + x]; }
-    if (y - r - 1 >= 0) { const o = (y - r - 1) * w; for (let x = 0; x < w; x++) cnt[x] -= tmp[o + x]; }
-    const o = y * w; for (let x = 0; x < w; x++) out[o + x] = cnt[x] > 0 ? 1 : 0;
-  }
-  return out;
-}
 function erodeMask(m, w, h, r) {
   const inv = new Uint8Array(w * h); for (let i = 0; i < inv.length; i++) inv[i] = m[i] ? 0 : 1;
   const d = dilateMask(inv, w, h, r); for (let i = 0; i < d.length; i++) d[i] = d[i] ? 0 : 1; return d;
-}
-function maxPool(g, w, h, s) {
-  const sw = Math.ceil(w / s), sh = Math.ceil(h / s), out = new Float32Array(sw * sh);
-  for (let y = 0; y < h; y++) { const so = ((y / s) | 0) * sw, o = y * w; for (let x = 0; x < w; x++) { const v = g[o + x], j = so + ((x / s) | 0); if (v > out[j]) out[j] = v; } }
-  return { a: out, w: sw, h: sh };
-}
-function grayDilate(a, w, h, r) {
-  const t = new Float32Array(w * h), o = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) { const ro = y * w;
-    for (let x = 0; x < w; x++) { const lo = x - r < 0 ? 0 : x - r, hi = x + r >= w ? w - 1 : x + r; let m = 0; for (let k = lo; k <= hi; k++) { const v = a[ro + k]; if (v > m) m = v; } t[ro + x] = m; } }
-  for (let y = 0; y < h; y++) {
-    const lo = y - r < 0 ? 0 : y - r, hi = y + r >= h ? h - 1 : y + r, ro = y * w;
-    for (let k = lo; k <= hi; k++) { const ko = k * w; for (let x = 0; x < w; x++) { const v = t[ko + x]; if (v > o[ro + x]) o[ro + x] = v; } }
-  }
-  return o;
 }
 function boxBlur(a, w, h, r, passes) {
   let src = a, tmp = new Float32Array(w * h);
@@ -171,20 +137,6 @@ function paperModel(g, w, h, dil, blur) {
   const S = 4, p = maxPool(g, w, h, S);
   const d = grayDilate(p.a, p.w, p.h, dil), b = boxBlur(d, p.w, p.h, blur, 3);
   return { b, sw: p.w, sh: p.h, S };
-}
-function bgRow(M, y, out, w) {
-  const { b, sw, sh, S } = M;
-  if (!M.tx || M.tw !== w) {
-    M.tw = w; M.tx0 = new Int32Array(w); M.tx1 = new Int32Array(w); M.tx = new Float32Array(w);
-    for (let x = 0; x < w; x++) { let fx = (x + 0.5) / S - 0.5; if (fx < 0) fx = 0; if (fx > sw - 1) fx = sw - 1; const x0 = Math.floor(fx); M.tx0[x] = x0; M.tx1[x] = Math.min(sw - 1, x0 + 1); M.tx[x] = fx - x0; }
-  }
-  let fy = (y + 0.5) / S - 0.5; if (fy < 0) fy = 0; if (fy > sh - 1) fy = sh - 1;
-  const y0 = Math.floor(fy), y1 = Math.min(sh - 1, y0 + 1), ty = fy - y0, r0 = y0 * sw, r1 = y1 * sw;
-  const X0 = M.tx0, X1 = M.tx1, TX = M.tx;
-  for (let x = 0; x < w; x++) {
-    const tx = TX[x], a = b[r0 + X0[x]] + (b[r0 + X1[x]] - b[r0 + X0[x]]) * tx, c = b[r1 + X0[x]] + (b[r1 + X1[x]] - b[r1 + X0[x]]) * tx;
-    out[x] = a + (c - a) * ty;
-  }
 }
 function floodFromBorder(m, w, h) {
   const out = new Uint8Array(w * h), q = new Int32Array(w * h); let qh = 0, qt = 0;
