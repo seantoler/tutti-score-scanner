@@ -305,3 +305,24 @@ test('drawn from the photo, a sheet that is straight already stays as it is', as
   for (let y = 1; y < page.H - 1; y++) for (let x = 1; x < page.W - 1; x++) for (const [one, other] of [[page, plain], [plain, page]]) if (one.buf[y * one.W + x] < 128) { ink++; if (!inkAt(other, x, y)) apart++; }
   assert.ok(ink > 1000 && apart < 0.01 * ink, `${apart} of ${ink} ink pixels are more than a pixel from the page without the correction`);
 });
+
+test('the working copy is cleaned only as far as its lines need; the page that is kept is cleaned in full', async () => {
+  // A leaning sheet with specks in its top margin (dots of ink three pixels wide, far from any print).
+  const speckled = () => {
+    const photo = sheet(0.02);
+    for (let x = 300; x <= 2100; x += 150) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 3; dx++) {
+      const i = ((150 + dy) * photo.width + x + dx) * 4; photo.rgba[i] = photo.rgba[i + 1] = photo.rgba[i + 2] = 25;
+    }
+    return photo;
+  };
+  const page = await throughTheEngine(speckled()), full = await throughTheEngine(speckled(), { fullWorkingCopy: true });
+  assert.ok(page.once && page.straightened, 'the joint correction ran');
+  // the same page whether the working copy was cleaned in part or in full (opt.fullWorkingCopy, for comparing)
+  assert.equal(page.W, full.W); assert.equal(page.H, full.H);
+  assert.deepEqual(page.buf, full.buf);
+  assert.deepEqual(page.straightened, full.straightened);
+  // and the specks are gone from the page that is kept: nothing dark above the first staff
+  const firstStaff = Math.round(400 * page.H / 3200);
+  let dark = 0; for (let y = 0; y < firstStaff - 40; y++) for (let x = 0; x < page.W; x++) if (page.buf[y * page.W + x] < 128) dark++;
+  assert.equal(dark, 0, `${dark} dark pixels are left in the top margin`);
+});

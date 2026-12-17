@@ -527,6 +527,8 @@ This is not legal advice; ask before any commercial launch.
 that change no page: the engine does less work for the same answer (`engine/src/pixel-passes.js`; the work for
 a page 9.6 s → 7.6 s on the test computer, all 27 check PDFs the same byte for byte), and in the web app the
 model may use up to four processor cores (docs/BUILD.md). Showing the model each page once instead of twice
-was measured with the ruler and is **not** good enough (four pages of 25 outside the bar). Anything more in
-the engine would change pages, so it follows this plan's rules: measured with the ruler before and after.
-Not yet timed on the Pixel 6.
+was measured with the ruler and is **not** good enough (four pages of 25 outside the bar). A third step does change pages,
+by a hair: the working copy (only used for finding lines) is cleaned only as far as its lines need, which saves
+about half a second a page; 86 of 94 test pages stay the same file and the other 8 move by 0.35 px at most
+(docs/TEST-RESULTS.md). Anything more in the engine would change pages more than that, so it follows this
+plan's rules: measured with the ruler before and after. Not yet timed on the Pixel 6.

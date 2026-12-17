@@ -397,3 +397,35 @@ cleaning step (it runs twice, 0.7 s of its own work), finding joined-up marks (0
 None of these can be made much quicker without changing a pixel, so **further gains in the engine would
 change pages** and would have to be measured with the ruler first.
 
+## Dec 17, 2026: the working copy cleaned only as far as its lines need (a few pages change by a hair)
+
+On the phone path the page is drawn twice: first a working copy from the model's flat picture, which is never
+shown and only has its barlines, system lines and staff lines found on it, and then the real page from the
+photo. Both were cleaned in full. The working copy's cleaning now stops once the sheet's sides are cleared
+(a thumb's shadow, the binding); its last three steps (bits beside an erased thumb, scraps at the sheet's edge,
+specks) are left to the real page, which still gets every step. `fullWorkingCopy: true` (in the scan tool:
+`FULL_WORKING_COPY=1`) cleans it in full as before, for comparing.
+
+**Unlike the step above, this one is not the same to the last pixel**, because the line finder reads a few
+more or fewer places on a working copy that still has its specks. Measured on every test page that goes
+through the model, 94 pages of 26 sets, each run both ways:
+
+- **86 pages are the same file, byte for byte.**
+- **8 pages change.** How far any part of the page moved (each 256-pixel square of the old page matched to the
+  new one): 0.35 px on one page (Where Are You Christmas, page 6, an early blurry photo: the top-left staff's
+  end sits a third of a pixel lower), and 0.06, 0.04, 0.02, 0.02, 0.01, 0.01 and 0.00 px on the others. One
+  pixel is 1/300 of an inch. Looked at side by side at full size: no difference to see.
+- The ruler reads the same numbers, to the digits it prints, on the two changed pages that have the
+  publisher's PDF (Into the Woods v2, pages 2 and 4). `check:ruler` 20 pages of 25 within the bar, 5 with a
+  known miss, none new, as before.
+- `check` 10/10 (those ten PDFs are the same files: this path is not touched), `check:model` 12/12.
+  `npm test` 65/65; the new test: on a leaning made-up sheet with specks in its margin, the page is the same
+  whichever way the working copy was cleaned, and the specks are gone from it.
+
+A first try stopped earlier still, before the sides were cleared. It saved no more, and on one page (a finger
+and its shadow lying across the end of a staff) the line finder then read 254 more places in the shadow, so
+that was not kept.
+
+**Time:** the work for two pages 15.1 s → 14.0 s on the test computer (three runs each way, from 0.2 to 0.9 s
+a page): **about half a second a page**, one part in fifteen.
+

@@ -473,7 +473,12 @@ function flattenPage(src, opt, log) {
   }
   // Everything from the drawn page to the clean one. It is a function so that it can be run again on the
   // page drawn once from the photo (below); with no opt.source it runs once, as it always did.
-  const cleanUp = (out, bad, clipOut) => {
+  //   working   true for the working copy: the page drawn from the flat picture, which is never shown and
+  //             only has its lines found (further down). Its cleaning stops once the sheet's sides are
+  //             cleared: the last three steps look for small leftovers (bits beside an erased thumb, scraps
+  //             at the sheet's edge, specks), which the line finder hardly reads, and they took about a tenth
+  //             of a page's time (Dec 17, 2026). The page that is kept still gets every step.
+  const cleanUp = (out, bad, clipOut, working) => {
   log('Cleaning up');
   const tmp = new Uint8Array(OW * HT); for (let i = 0; i < tmp.length; i++) tmp[i] = bad[i] ? 0 : out[i];
   const P = paperModel(tmp, OW, HT, 8, 8), row = new Float32Array(OW);
@@ -563,6 +568,7 @@ function flattenPage(src, opt, log) {
       if ((atLeft || atRight) && bot - top >= tall) for (let k = 0; k < t0; k++) v[q[k]] = 255;
     }
   }
+  if (working) return v;
   if (pre) // An erased thumb leaves bits of its outline and shadow just outside the erased patch. Any mark that
   // touches the patch and lies wholly within a quarter inch of it goes with it. Print beside a thumb does not
   // touch the patch (a letter, a dot), or reaches beyond that distance (a staff line, a slur), so it stays.
@@ -612,7 +618,8 @@ function flattenPage(src, opt, log) {
   }
   return v;
   };
-  let v = cleanUp(out, bad, clipOut);
+  // (opt.fullWorkingCopy: the working copy cleaned in full as well, as it was until Dec 17, 2026, for comparing)
+  let v = cleanUp(out, bad, clipOut, !!toFlat && !opt.fullWorkingCopy);
   // Drawn once (docs/ENGINE-PLAN.md, Milestone 1): what was worked out on the flat copy (the straightening
   // above) is followed back to the photo, the page is drawn from the photo in one go, and cleaned again. The
   // page drawn from the flat copy, above, was only for finding things.
