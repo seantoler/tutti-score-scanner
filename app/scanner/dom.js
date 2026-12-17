@@ -51,6 +51,11 @@ export function icon(name) {
   return holder;
 }
 
+// True on a phone or tablet: the finger is the pointer, and typing brings up a keyboard on the screen.
+export function onTouchScreen() {
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+}
+
 // "1 piece", "3 pieces": numbers written the American way (1,234).
 export function countOf(count, one, many) {
   return `${count.toLocaleString('en-US')} ${count === 1 ? one : many}`;
