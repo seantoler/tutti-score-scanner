@@ -160,3 +160,12 @@ Sean: about 16 seconds a page in the web app on the Pixel 6, which is long. Meas
 - **Measured here** (Chrome, two cores, three pages of Into the Woods v3): the model's own work 1.5 s → 0.9 s each time it sees a page (it sees each page twice); a page's model step 4.3 to 5.3 s → 2.9 to 4.1 s (six pages each way; average 4.8 → 3.5); the whole page on average 12.5 s → 11.2 s (single runs differ by a second or two on this shared computer). Two cores is the least there can be: a phone has more, so the gain there should be larger, but **it has to be timed on the Pixel 6** (`?timing`, after opening the app twice).
 - Tested in Chrome: isolated from the second visit; a photo cleaned on two threads online and with the server stopped; a start on several threads made to fail restarts on one; the Details and suggestion tests and the offline test pass as before. **Not tested: Safari and Firefox** (neither could be installed on the test computer). The two heading lines are standard and Safari supports them, but the iPad should be opened once to see that the app still loads and scans.
 - Showing the model each page once instead of twice would save about 1.5 s more, and was measured with the ruler: not good enough (docs/MODEL-FLATTENING.md), so it stays at twice.
+- **Timed on the Pixel 6 (Sean, Dec 17; five photos of What If, the same photos both ways, all three speed steps merged):**
+
+  | | Whole page | Reading | Model | Engine |
+  | --- | --- | --- | --- | --- |
+  | Four threads (as the app now runs) | 11.4 s (10.1 to 13.2) | 1.4 s | 4.0 s | 6.0 s |
+  | One thread (`?timing&threads=1`) | 14.3 s (13.2 to 15.4) | 1.5 s | 6.5 s | 6.2 s |
+
+  The extra cores take 2.5 s off the model step. The pages are the same, pixel for pixel, both ways. Before the speed steps Sean counted about 16 s a page.
+

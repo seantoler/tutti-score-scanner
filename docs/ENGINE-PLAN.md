@@ -463,6 +463,7 @@ never in the repository.
 | Into the Woods, pp. 88–93 | `test-photos/itw5/` (Dec 15, full size); `test-photos/itw6/` (Dec 17, full size, the phone's own camera, fingers holding the page at the binding in every photo); `test-photos/itw7/` (Dec 17, the same again after the fix for fingers) | Publisher's PDF (Sean's book folder) |
 | Getting to Know You, pp. 99–101 (same book; a piece the engine had not seen) | `test-photos/gtky1/` (Dec 17, full size, fingers at the binding) | Publisher's PDF (Sean's book folder) |
 | Wade in the Water, pp. 16–23 of Spirituals for Solo Singers (Medium Low) | `test-photos/wade1/` (Dec 17, full size, fingers at the binding) | The book's PDF, which is itself a scan: a rough yardstick, not in `check:ruler` |
+| What If, pp. 11–15 (same book; new to the engine) | `test-photos/whatif1/` (Dec 17, full size, taken in the web app with all three speed steps in) | Publisher's PDF (Sean's book folder). All five pages within the bar on every measure; on p. 13 the ruler joins two note stems into one "line", in the PDF as well. Not yet in `check:ruler` |
 | Twenty-Seven Melodious & Rhythmical Exercises, pp. 8–9 (sax, one staff per system) | `test-photos/sax5/` (Dec 15, full size); `test-photos/sax6/` (Dec 17) | None: judged on straightness alone |
 | The 12 older phone sets (`npm run check:model`) | `test-photos/*-phone/` | None: must not get worse |
 
@@ -531,4 +532,10 @@ was measured with the ruler and is **not** good enough (four pages of 25 outside
 by a hair: the working copy (only used for finding lines) is cleaned only as far as its lines need, which saves
 about half a second a page; 86 of 94 test pages stay the same file and the other 8 move by 0.35 px at most
 (docs/TEST-RESULTS.md). Anything more in the engine would change pages more than that, so it follows this
-plan's rules: measured with the ruler before and after. Not yet timed on the Pixel 6.
+plan's rules: measured with the ruler before and after.
+
+**Timed on the Pixel 6 (Sean, Dec 17, web app, five photos of What If, the same photos both ways):** a page
+takes **11.4 s on average** (10.1 to 13.2): reading the photo 1.4 s, the model 4.0 s on four threads, the
+engine 6.0 s, the small picture 0.1 s. With the model held to one core: 14.3 s (the model 6.5 s). The pages
+are the same, pixel for pixel, both ways. Before these steps Sean counted about 16 s. The engine is now the
+largest part (a little over half), the model a third.
