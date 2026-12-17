@@ -64,6 +64,21 @@ export function gridMapAt(map, x, y, out) {
   out[1] = (py[i] * (1 - a) + py[i + 1] * a) * (1 - b) + (py[i + cols] * (1 - a) + py[i + cols + 1] * a) * b;
 }
 
+// The same for a whole row of the flat picture at once: where the points (0, y), (1, y), ... (count - 1, y) are
+// in the photo, into outX and outY (Float32Arrays). The same numbers as gridMapAt gives, point by point, with
+// the row's own part of the sum worked out once for the row.
+export function gridMapRow(map, y, count, outX, outY) {
+  const { step, cols, rows, px, py } = map;
+  let v = y / step; v = v < 0 ? 0 : v > rows - 1 ? rows - 1 : v;
+  const r = Math.min(rows - 2, v | 0), b = v - r, rowStart = r * cols, most = cols - 1, lastCell = cols - 2;
+  for (let x = 0; x < count; x++) {
+    let u = x / step; u = u < 0 ? 0 : u > most ? most : u;
+    const c = Math.min(lastCell, u | 0), a = u - c, i = rowStart + c;
+    outX[x] = (px[i] * (1 - a) + px[i + 1] * a) * (1 - b) + (px[i + cols] * (1 - a) + px[i + cols + 1] * a) * b;
+    outY[x] = (py[i] * (1 - a) + py[i + 1] * a) * (1 - b) + (py[i + cols] * (1 - a) + py[i + cols + 1] * a) * b;
+  }
+}
+
 // A map from the finished page (pageW x pageH) to the flat picture, stored for every row and every STEP-th
 // column, and for the last column. The engine fills it one column at a time as it works across the page.
 export function columnMap(pageW, pageH) {

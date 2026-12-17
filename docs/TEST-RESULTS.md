@@ -360,3 +360,40 @@ Before and after, the same photos: all 27 PDFs that `npm run check` (10 sets), `
 `check:ruler` (5 sets, 25 pages) write are the same files, byte for byte. `check` 10/10, `check:model` 12/12,
 `check:ruler` 20 pages of 25 within the bar, 5 with a known miss, none new. `npm test` 58/58 (the five tests of
 the two deleted steps are gone; one check added: without the correction a leaning sheet keeps its lean).
+
+## Dec 17, 2026: the first speed step in the engine (the same pages, less work)
+
+Sean: about 16 s a page in the web app on the Pixel 6, which is long. A page's time on the test computer was
+looked at line by line (Node's profiler, one page of Into the Woods v3). There is no single slow spot: the
+time is spread over many passes that each go over all 10 to 14 million pixels of a page. Four small jobs took
+about a fifth of it between them, and each could do less work for **exactly the same answer**. They now live
+in `engine/src/pixel-passes.js`:
+
+| Job | What changed | Before | After |
+| --- | --- | --- | --- |
+| Growing a mask (14 times a page) | Only the part of the picture that holds anything is gone over (most of these masks are nearly or quite empty), and each pixel is settled by remembering where the last marked one was | 1.19 s | 0.41 s |
+| The paper's brightness for each row | The sideways half of the work is done once for each row of the small paper model, not once for every row of the page | 0.45 s | 0.15 s |
+| The brightest pixel of each block | No division for every pixel | 0.35 s | 0.22 s |
+| Spreading brightness to the pixels around | Two notes for each pixel instead of 9 or 17 looks | 0.25 s | 0.12 s |
+
+And the flat copy's map is read a row at a time (`gridMapRow` in `page-map.js`), which saves about a tenth of a second more.
+
+**The pages are the same.** All 27 PDFs that `npm run check` (10 sets), `check:model` (12 sets) and
+`check:ruler` (5 sets, 25 pages) write are the same files, byte for byte, as before the change. `check` 10/10,
+`check:model` 12/12, `check:ruler` 20 pages of 25 within the bar, 5 with a known miss, none new. `npm test`
+64/64: six new tests keep the plain way each job was done and compare the quick way with it, number for number,
+on made-up pictures of many sizes (down to one pixel), patterns and reaches (the first try at the fourth job
+got the picture's edges wrong; the three quick pages caught it at once, and the new test covers it).
+
+**Time** (the test computer is shared, so single runs differ by a second or two):
+
+- The work itself, one page, by the profiler: 9.6 s → 7.6 s.
+- A page from start to finish in Node (four pages, twice each way): 10.2 s → 8.7 s on average.
+- In Chrome on the test computer: the engine's part of a page 7.5 s → 6.1 s on average (eight pages before, six after); a
+  whole page 12.5 s → 10.5 s (the model on one core, as on `main`).
+
+What is left is spread thin: drawing the flat copy (0.6 s) and the page (0.7 s) with the sharp method, the
+cleaning step (it runs twice, 0.7 s of its own work), finding joined-up marks (0.4 s), and the model itself.
+None of these can be made much quicker without changing a pixel, so **further gains in the engine would
+change pages** and would have to be measured with the ruler first.
+

@@ -15,7 +15,7 @@
  * returns (a promise of) a Float32Array of 2 x 45 x 31 values: the x plane then the y plane, each
  * -1..1 across the photo, with -1 and 1 on the photo's outer edges.
  */
-import { gridMap, gridMapAt } from './page-map.js';
+import { gridMap, gridMapRow } from './page-map.js';
 
 const IN_W = 488, IN_H = 712, G_W = 31, G_H = 45;
 
@@ -66,12 +66,12 @@ export async function modelFlatten(rgba, w, h, infer, opt = {}) {
   // The grid's points are joined with smooth curves (page-map.js). Joined with straight pieces, as they were
   // until Dec 2026, every straight line on the page got a small corner at each of the grid's cells.
   const map = gridMap(gx, gy, G_W, G_H, w, h, ow, oh);
-  const out = new Uint8Array(ow * oh * 4), wx = new Float32Array(4), wy = new Float32Array(4), place = new Float32Array(2);
+  const out = new Uint8Array(ow * oh * 4), wx = new Float32Array(4), wy = new Float32Array(4), rowX = new Float32Array(ow), rowY = new Float32Array(ow);
   for (let y = 0; y < oh; y++) {
     let o = y * ow * 4;
+    gridMapRow(map, y, ow, rowX, rowY); // where this row's pixels are in the photo
     for (let x = 0; x < ow; x++, o += 4) {
-      gridMapAt(map, x, y, place);
-      const sx = place[0], sy = place[1];
+      const sx = rowX[x], sy = rowY[x];
       out[o + 3] = 255;
       if (sx < 1 || sy < 1 || sx >= w - 2 || sy >= h - 2) continue; // outside the photo: left black, which the engine reads as "not paper"
       const ix = Math.floor(sx), iy = Math.floor(sy); cubic(sx - ix, wx); cubic(sy - iy, wy);
