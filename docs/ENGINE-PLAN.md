@@ -159,7 +159,7 @@ so the app, the worker and the tests around them do not have to change when the 
    and why. No threshold nudging to squeak past.
 6. **One redraw.** Nothing between the photo and the finished page resamples the picture except step 5.
 7. **The old paths stay green.** `npm test`, `npm run check` (10/10) and, until Milestone 2 replaces it,
-   `npm run check:model` (12/12). The new phone path has its own check since Milestone 2: `npm run check:ruler` runs the two test songs
+   `npm run check:model` (12/12). The new phone path has its own check since Milestone 2: `npm run check:ruler` runs the test songs
    against their PDFs and holds each page to Milestone 2's bar (known misses are written in the tool, with
    their cause).
 8. **New engine code goes in new files** (section 4). `score-engine.js` is only touched to call them or to
