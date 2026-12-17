@@ -224,3 +224,67 @@ correction; its times vary by a second or two between runs).
 
 `npm test` 60/60 (3 more), `check` 10/10, `check:model` 12/12, `test:ruler` passes (4 more checks, for margins),
 `check:ruler` on the three sets with a PDF: 11 pages within the bar, 5 with a known miss, none new.
+\n
+## Dec 17, 2026: fingers at the binding, after Sean's scans of three pieces
+
+Sean scanned Into the Woods again, Wade in the Water (a piece and a book the engine had not seen) and the sax
+exercise with the merged build (web app on the Pixel 6, photos from the phone's own camera; now
+`test-photos/itw6`, `wade1`, `sax6`). About 16 s a page on the phone.
+
+His PDFs, measured with the ruler and then looked at at full size:
+
+- **Into the Woods:** steps between staves were 4–45 px on Dec 15; now 0.8–1.1 px on four pages, 2.9 px on
+  p. 91 and 7.8 px on p. 90, where one end barline leans 1.69° and the right margin is 38 px out.
+- **Wade in the Water:** typical tilt 0.00–0.01° over 124 lines. The ruler marked pp. 20, 21 and 23 red (up to
+  1.29°, a step of 13.7 px); at full size those lines are straight. It misreads a double barline followed by a
+  key change. This book's PDF is itself a scan (its own lines read 0.16–0.24° at worst).
+- **Sax exercise:** tilt typical 0.07–0.09°, worst 0.40° (half a pixel over a staff's height); wobble 2.5–3.6%.
+  The ruler took a penciled ring for a line (4.42°).
+
+The one real fault, p. 90, comes from fingers holding the page open beside the ends of two systems: the model
+step bends the page around them. Running the same photos on the test computer showed a second (Wade in the
+Water p. 17, fingers beside a system's start), which Sean's own run happened not to have: the two runs differ
+a little before the correction, enough to tip a reading.
+
+Before: main (e68eb6d). After: branch `end-lines`. The same photos, run on the test computer.
+
+| Page | Tilt worst | Bend worst | Jog worst | Margins left / right |
+| --- | --- | --- | --- | --- |
+| Into the Woods p. 90, before | 1.86° | 6.3 px | 12.1 px | 1 / 42 px |
+| Into the Woods p. 90, after | 0.04° | 0.6 px | 1.2 px | 1 / 3 px |
+| Wade in the Water p. 17, before | 0.51° | 6.4 px | 10.9 px | 5 / 2 px |
+| Wade in the Water p. 17, after | 0.04° | 0.7 px | 0.6 px | 2 / 2 px |
+| Wade in the Water p. 20, before | 0.41° | 1.0 px | 3.1 px | 3 / 2 px |
+| Wade in the Water p. 20, after | 0.02° | 0.8 px | 1.0 px | 2 / 2 px |
+
+What changed (all in finding lines; `docs/ENGINE-PLAN.md`, Milestone 2): the line that ends a system is one line
+through all its staves, as the start line is; the first and last system ask the system beyond their neighbor
+before being taken for short; a staff's left end that the two ways disagree on is settled by the start line
+standing there.
+
+The other 27 pages of the five sets with a PDF (Into the Woods and I Know Things Now, both sets of photos each,
+and Wade in the Water) moved by 0.4 px or less on bend and jog; one more barline is found on I Know Things Now
+v2 p. 84, whose wobble went from 6.3% to 5.6%.
+
+Older sets and the sax pages (30 pages, no PDF), the ruler's worst tilt on a page, before → after: Happy
+Holiday p. 1 0.93° → 0.06°, p. 2 0.38° → 0.07°; It's Beginning to Look a Lot Like Christmas p. 1
+0.57° → 0.04°; Do You Hear p. 2 0.26° → 0.07°; White Christmas p. 2 0.26° → 0.06°; Rubank p. 34's worst step
+4.7 → 1.6 px. Three pages read worse and were looked at: Do You Hear p. 1 (0.36° → 1.34°: a repeat sign the
+ruler did not measure before and misreads now; the page is the same there pixel for pixel), Rubank p. 34
+(1.04° → 1.35°: the new worst is a note stem), White Christmas v2 p. 2 (its top system's start line reads
+1.60° → 2.40° while its step went from 24.2 to 7.8 px and the next line's from 11.4 to 2.9 px: better, still
+not right; that system has the staff that is missed and tilted). Staff-line wobble and spacing: unchanged
+within 0.5 point on every page but Happy Holiday p. 1 (spacing 4.0% → 2.7%).
+
+Still open on these photos: a 2.4 px step in one barline of Into the Woods p. 91; one staff at 6.0% wobble on
+p. 92 and one at 9.4% on Wade in the Water p. 23; that page's second system has a start line printed so
+faintly after cleanup that it is broken; the set-in first systems (9 and 11 px too little). The ruler's
+misreadings (double barline before a key change, repeat sign, brace beside a start line, pencil marks) are
+next.
+
+Where the time goes, one page on the test computer (9.7 s; the Pixel 6 takes about 16 s): cleaning the paper
+about 4 s in 10 (it runs twice: on the working page and on the finished one), the model step and unrolling
+about 2, drawing the page about 1, finding lines and solving under 1.
+
+`npm test` 63/63 (3 more), `check` 10/10, `check:model` 12/12, `check:ruler` on four sets with a PDF: 14 pages
+of 22 within the bar, 8 with a known miss (the five wobbles, the three set-in systems, the 2.4 px step), none new.

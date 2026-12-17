@@ -139,6 +139,18 @@ test('where each staff begins and ends is read from its lines', () => {
   });
 });
 
+test('a staff whose lines seem to run on past its start line (onto a brace) still begins at that line', () => {
+  // just left of the second system's start line, a little ink on each line of its upper staff, 5 px away: followed
+  // from the middle of the staff, the lines seem to run on across it; followed along from near the end, they stop
+  const { page, staves } = marginPage([160, 160, 160], [1440, 1440, 1440]);
+  for (const row of staves[2].rows) for (let x = 143; x < 155; x++) for (let y = Math.round(row) - 1; y <= Math.round(row) + 1; y++) page[y * WIDTH + x] = 0;
+  const lines = findLines(page, WIDTH, HEIGHT, given(staves));
+  assert.ok(lines.staffEnds[2].left !== null && Math.abs(lines.staffEnds[2].left - 160) <= 1.5, `the staff's left end was read as ${lines.staffEnds[2].left}, drawn at 160`);
+  const starts = lines.uprights.filter(line => line.start && line.sure);
+  assert.equal(starts.length, 3, 'each system has its start line');
+  assert.ok(starts.every(line => line.staves === 2), 'followed through both staves');
+});
+
 test('systems that begin and end out of line with each other are brought onto shared margins', () => {
   // the second system begins 30 px late and the third 20 px early; the third also ends 30 px short
   const { page, staves } = marginPage([160, 190, 140], [1440, 1440, 1410]);
@@ -169,6 +181,46 @@ test('a first system that is set in, and a last system that ends early, are left
   assert.ok(Math.abs(after[2].left - after[4].left) < 2 && Math.abs(after[0].right - after[2].right) < 2, 'the systems that share a margin are brought onto it');
   assert.ok(after[0].left - after[2].left > 5 * SPACE, `the first system is still set in (by ${(after[0].left - after[2].left).toFixed(0)} px, drawn ${6 * SPACE})`);
   assert.ok(after[2].right - after[4].right > 7 * SPACE, `the last system still ends early (by ${(after[2].right - after[4].right).toFixed(0)} px, drawn ${8 * SPACE})`);
+});
+
+test('a dent that pushes one system\'s end out does not make the systems next to it look short', () => {
+  // a finger beside the second system pushed its right end out by five staff spaces; the first and third still
+  // end where they should, and all three belong on one margin
+  const { page, staves } = marginPage([160, 160, 160], [1440, 1440 + 5 * SPACE, 1445]);
+  const lines = findLines(page, WIDTH, HEIGHT, given(staves));
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings, lines.staffEnds);
+  assert.equal(correction.stats.systemsOnRightMargin, 3);
+  const after = endsAfter(lines, correction), spread = Math.max(...after.map(end => end.right)) - Math.min(...after.map(end => end.right));
+  assert.ok(spread < 2, `the right ends still lie ${spread.toFixed(1)} px apart (80 px as drawn)`);
+});
+
+test('the line that ends a system is one line, even where a dent has pushed one staff\'s end aside', () => {
+  // The middle system's upper staff runs on 30 px too far, and the piece of the end line in it leans, as beside a
+  // finger holding the page down; its lower staff ends where it should. The two pieces of the end line do not
+  // meet, and no ink joins them through the gap.
+  const made = blankPage(), tops = [[300, 520], [1000, 1220], [1700, 1920]], out = 30, lean = 0.1;
+  tops.forEach((pair, system) => {
+    pair.forEach((top, which) => {
+      const right = system === 1 && which === 0 ? RIGHT + out : RIGHT;
+      for (let line = 0; line < 5; line++) made.level(() => top + line * SPACE, LEFT, right);
+      if (system === 1) made.upright(y => right - THICK + (which === 0 ? lean * (y - (top + 2 * SPACE)) : 0), top, top + 4 * SPACE + THICK - 1);   // the end line, staff by staff
+    });
+    for (const bar of system === 1 ? [LEFT, 600, 1020] : [LEFT, 600, 1020, RIGHT - THICK]) made.upright(() => bar, pair[0], pair[1] + 4 * SPACE + THICK - 1);
+  });
+  const staves = tops.flat().map((top, index) => ({ rows: [0, 1, 2, 3, 4].map(line => top + line * SPACE + THICK / 2 - 0.5), left: LEFT, right: index === 2 ? RIGHT + out : RIGHT }));
+  const lines = findLines(made.page, WIDTH, HEIGHT, given(staves));
+  const endLine = lines.uprights.find(line => line.system === lines.systemOf[2] && !line.start && line.xs[line.xs.length - 1] > RIGHT - 20);
+  assert.ok(endLine && endLine.sure && endLine.staves === 2, 'the end line of the dented system is followed through both its staves');
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings, lines.staffEnds);
+  const moved = Array.from(endLine.xs, (x, k) => x + correction.sideways(x, endLine.rows[k]));   // (the plan's bar for a step between staves is 2 px)
+  assert.ok(Math.max(...moved) - Math.min(...moved) < 2, `the end line still spreads over ${(Math.max(...moved) - Math.min(...moved)).toFixed(1)} px (${out} px as drawn)`);
+  const after = endsAfter(lines, correction), spread = Math.max(...after.map(end => end.right)) - Math.min(...after.map(end => end.right));
+  assert.ok(spread < 3, `the staves' right ends still lie ${spread.toFixed(1)} px apart`);
+  // the rest of the page is left alone: the other systems' lines stay upright where they were
+  for (const line of lines.uprights.filter(candidate => candidate.sure && candidate.system !== lines.systemOf[2] && !candidate.start)) {
+    const shifted = Array.from(line.xs, (x, k) => x + correction.sideways(x, line.rows[k]));
+    assert.ok(Math.max(...shifted) - Math.min(...shifted) < 0.8);
+  }
 });
 
 test('the correction stands every line of every system upright, each by its own amount', () => {
