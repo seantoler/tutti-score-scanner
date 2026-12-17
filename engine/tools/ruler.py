@@ -82,7 +82,10 @@ def median_filter(values, width=5):
     values = np.asarray(values, float)
     if len(values) < width: return values
     half = width // 2
-    padded = np.concatenate([np.repeat(values[0], half), values, np.repeat(values[-1], half)])
+    # (at the two ends the neighbors are mirrored. Until Dec 17, 2026 the end value was repeated, so a stray
+    # reading in a line's very first or last row did set the worst: one row at the foot of a start line where
+    # a brace touches it read as a bend of 5 px.)
+    padded = np.pad(values, half, mode='reflect')
     return np.median(np.lib.stride_tricks.sliding_window_view(padded, width), axis=1)
 
 
@@ -283,30 +286,48 @@ def find_upright_segments(dark, ink, staves):
             if abs(middle - staff['left']) <= 1.5 * space: continue          # the line that starts the staff is looked for on its own, below
             segment = follow_upright(dark, ink, staff, x0 + left + np.argmax(tall[top + box_height // 2, left:left + box_width] > 0), line_top, line_bottom)
             if segment is not None: segments.append(segment)
-        start = find_start_line(dark, ink, staff)
+        # (how thick this staff's barlines are tells the start line from a brace run into it)
+        barline = float(np.median([segment['thickness'] for segment in segments])) if segments else None
+        start = find_start_line(dark, ink, staff, barline)
         if start is not None: segments.append(start)
         # two candidates closer than a space: of a thin and a thick line (a final barline, a repeat) keep the thin one;
         # of two alike (a double barline) keep the left one, in every staff (changed Dec 16, 2026: it kept whichever
         # read a little thinner, so a double barline could be read as its left line in one staff and its right in the next)
+        # (Dec 17, 2026: the right line of a double barline is remembered as the left one's twin. Where only one of
+        # the two can be followed in some staff, build_lines takes the same one in every staff.)
         segments.sort(key=lambda segment: segment['x'])
         kept = []
         for segment in segments:
             if kept and segment['x'] - kept[-1]['x'] < 0.9 * space:
                 if segment['thickness'] < 0.7 * kept[-1]['thickness'] and not kept[-1].get('starts_staff'): kept[-1] = segment
+                elif not kept[-1].get('starts_staff') and 'twin' not in kept[-1] and alike(segment, kept[-1]): kept[-1]['twin'] = segment
                 continue
             kept.append(segment)
         staff['segments'] = kept
 
 
+def alike(first, second):
+    """Two pieces of line of about the same thickness: both thin lines, or both thick strokes. (A repeat sign and
+    a final barline have a thick stroke beside a thin line: those are different lines.)"""
+    thin, thick = sorted((first['thickness'], second['thickness']))
+    return thick <= 1.8 * thin
+
+
 MOST_LEAN = np.tan(np.radians(12))     # anything leaning more than 12 degrees is not a barline (a digit, a slur); bad scans reach 7
 
-def find_start_line(dark, ink, staff):
+def find_start_line(dark, ink, staff, barline=None):
     """The upright line the staff's lines begin at. A brace may sit against its left side, so it is looked for from
-    the right: in each row between the staff lines, the first ink met going left from just inside the staff."""
+    the right: in each row between the staff lines, the first ink met going left from just inside the staff.
+    `barline`: how thick the staff's barlines are, if any were found (the start line is as thick)."""
     space = staff['space']
     line_rows = [staff_row(staff, line, staff['left'] + 2 * space) for line in range(5)]
     skip = staff['thickness'] / 2 + 1.2
-    inside = int(round(staff['left'] + 0.5 * space))
+    # (where a brace touches the staff's lines, the traced staff begins at the brace: its left end, found by
+    # following the lines themselves, is then the better place to look from. Dec 17, 2026: looking from the traced
+    # beginning, the search started left of the start line and found the brace's curve, read as a line leaning 8°.)
+    begins = staff['left']
+    if staff.get('left_end') is not None and abs(staff['left_end'] - begins) <= 3 * space: begins = max(begins, staff['left_end'])
+    inside = int(round(begins + 0.5 * space))
     found = []
     for row in range(int(np.ceil(line_rows[0])), int(np.floor(line_rows[4])) + 1):
         if min(abs(row - line_row) for line_row in line_rows) <= skip: continue
@@ -316,7 +337,7 @@ def find_start_line(dark, ink, staff):
                 if run[1] - run[0] + 1 <= max(6, 0.75 * space): found.append((run[0] + run[1]) / 2)
                 break
     if len(found) < 8: return None
-    start = follow_upright(dark, ink, staff, int(round(np.median(found))), line_rows[0], line_rows[4], starts_staff=True)
+    start = follow_upright(dark, ink, staff, int(round(np.median(found))), line_rows[0], line_rows[4], starts_staff=True, barline=barline)
     if start is not None: start['starts_staff'] = True
     return start
 
@@ -344,10 +365,10 @@ def middle_of_line(dark, ink, row, center, most_wide):
     profile = dark[row, first:last + 1]
     total = float(profile.sum())
     if total <= 0: return None
-    return first + float((profile * np.arange(len(profile))).sum() / total), run[1] - run[0] + 1
+    return first + float((profile * np.arange(len(profile))).sum() / total), run[1] - run[0] + 1, run[1]
 
 
-def follow_upright(dark, ink, staff, start_column, line_top, line_bottom, starts_staff=False):
+def follow_upright(dark, ink, staff, start_column, line_top, line_bottom, starts_staff=False, barline=None):
     """Follow one upright line through a staff: the middle of its ink in every row that is not on a staff line."""
     space = staff['space']
     most_wide = max(6, 0.75 * space)                                    # wider than this in a row: a note, a beam, a clef
@@ -356,7 +377,7 @@ def follow_upright(dark, ink, staff, start_column, line_top, line_bottom, starts
     skip = staff['thickness'] / 2 + 1.2                                 # rows this close to a staff line are skipped
     first, last = int(np.ceil(line_top)), int(np.floor(line_bottom))
     middle_row = (first + last) // 2
-    rows, centers, widths, open_rows = [], [], [], 0
+    rows, centers, widths, ends, open_rows = [], [], [], [], 0
     for order in (range(middle_row, last + 1), range(middle_row - 1, first - 1, -1)):
         center = float(start_column)
         for row in order:
@@ -364,11 +385,23 @@ def follow_upright(dark, ink, staff, start_column, line_top, line_bottom, starts
             open_rows += 1
             found = middle_of_line(dark, ink, row, center, most_wide)
             if found is None: continue
-            rows.append(row); centers.append(found[0]); widths.append(found[1])
+            rows.append(row); centers.append(found[0]); widths.append(found[1]); ends.append(found[2])
             center += 0.5 * (found[0] - center)                          # drift with the line, slowly
     if open_rows < 10 or len(rows) < (0.5 if starts_staff else 0.85) * open_rows: return None   # ink in too few rows: not a line through the staff
     order = np.argsort(rows)
-    rows, centers, widths = np.array(rows)[order], np.array(centers)[order], np.array(widths)[order]
+    rows, centers, widths, ends = np.array(rows)[order], np.array(centers, float)[order], np.array(widths, float)[order], np.array(ends, float)[order]
+    if starts_staff:
+        # A brace often touches the start line's left side: in those rows the ink is wider than the line, and its
+        # middle is not the line's. There the line is placed by its right side, which is always clear (Dec 17, 2026:
+        # with the brace against it in most rows, a start line read 12 px thick and leaning 1°).
+        # (how thick the line itself is: its thinner rows; or, where the brace is against it nearly all the way
+        # and even those are far thicker than the staff's barlines, as thick as a barline. A start line by itself
+        # may be half again as thick as a barline: the Singer's Musical Theatre Anthology prints it so.)
+        usual = float(np.percentile(widths, 30))
+        if barline is not None and usual > 1.8 * barline: usual = barline
+        widened = widths > usual + max(1.5, 0.35 * usual)
+        centers[widened] = ends[widened] + 0.5 - usual / 2
+        widths[widened] = usual
     clean = np.abs(widths - np.median(widths)) <= max(1.5, 0.35 * np.median(widths))
     if clean.mean() < 0.85: return None                                   # notes or beams hang on it along its length
     thickness = float(np.median(widths[clean]))
@@ -381,9 +414,12 @@ def follow_upright(dark, ink, staff, start_column, line_top, line_bottom, starts
         inked = [ink_run(ink[row], int(round(slope * row + offset))) is not None for row in range(max(0, int(from_row)), min(ink.shape[0], int(to_row) + 1))]
         return bool(inked) and np.mean(inked) > 0.6
     runs_past = ink_beyond(line_top - 0.9 * space, line_top - 0.35 * space) or ink_beyond(line_bottom + 0.35 * space, line_bottom + 0.9 * space)
+    # does it run cleanly from the top line to the bottom line? (a stem with its note head on an outer line does
+    # not: the head hides the line's last third of a space. Asked of a line in a staff that stands alone.)
+    whole = bool(rows[0] <= line_top + 0.4 * space and rows[-1] >= line_bottom - 0.4 * space)
     return {'rows': rows, 'centers': centers, 'slope': slope, 'offset': offset,
             'x': float(slope * (line_top + line_bottom) / 2 + offset), 'thickness': thickness,
-            'top': line_top, 'bottom': line_bottom, 'runs_past': runs_past}
+            'top': line_top, 'bottom': line_bottom, 'runs_past': runs_past, 'whole': whole}
 
 
 def follow_through_gap(dark, ink, upper, stop_row, space):
@@ -435,7 +471,9 @@ def build_lines(dark, ink, staves, known_systems=None):
                 below[id(segment)] = start_below; taken.add(id(start_below))
         for segment in upper['segments']:
             if id(segment) in below: continue
-            free = [other for other in lower['segments'] if id(other) not in taken]
+            # (only pieces alike in thickness. Dec 17, 2026: at a repeat sign the thin line could not be followed in
+            # one staff, and the thick stroke there was joined to the thin line of the staves below: "a step of 12 px")
+            free = [other for other in lower['segments'] if id(other) not in taken and alike(other, segment)]
             partner = min(free, key=lambda other: abs(other['x'] - segment['x']), default=None)
             if partner is None or abs(partner['x'] - segment['x']) > 1.5 * lower['space']: continue
             rivals = [other for other in upper['segments'] if id(other) not in below]
@@ -449,7 +487,7 @@ def build_lines(dark, ink, staves, known_systems=None):
         taken = {id(segment) for segment in below.values()}
         for segment in staves[index]['segments']:
             if id(segment) in below: continue
-            free = [other for other in staves[index + 2]['segments'] if id(other) not in taken]
+            free = [other for other in staves[index + 2]['segments'] if id(other) not in taken and alike(other, segment)]
             partner = min(free, key=lambda other: abs(other['x'] - segment['x']), default=None)
             if partner is None or abs(partner['x'] - segment['x']) > 1.5 * staves[index]['space']: continue
             if any(abs(other['x'] - segment['x']) < 1.5 * staves[index]['space'] for other in staves[index + 1]['segments']): continue
@@ -465,13 +503,37 @@ def build_lines(dark, ink, staves, known_systems=None):
                 chain = [segment]
                 while id(chain[-1]) in below: chain.append(below[id(chain[-1])])
                 chains.append(chain)
+        # A double barline is the same one of its two lines in every staff. Where a staff shows only one of them
+        # (no twin), the staves that show both take whichever of theirs stands nearer to it.
+        for number, chain in enumerate(chains):
+            alone = [segment['x'] for segment in chain if 'twin' not in segment]
+            if not alone or len(alone) == len(chain): continue
+            near = float(np.median(alone))
+            swapped = []
+            for segment in chain:
+                twin = segment.get('twin')
+                if twin is not None and abs(twin['x'] - near) + 0.25 * staves[segment['staff']]['space'] < abs(segment['x'] - near):
+                    twin['staff'], twin['stands_for'] = segment['staff'], segment
+                    swapped.append(twin)
+                else:
+                    swapped.append(segment)
+            chains[number] = swapped
+        # How far lines lean in this system: the middle value over the pieces of every line seen in more than one
+        # staff. A step between two staves is measured with it (below).
+        leans = [segment['slope'] for chain in chains if len(chain) > 1 for segment in chain]
+        usual_lean = float(np.median(leans)) if leans else 0.0
         for chain in chains:
             rows = [segment['rows'] for segment in chain]; centers = [segment['centers'] for segment in chain]
             jogs = []
             for upper, lower in zip(chain, chain[1:]):
                 if lower['staff'] != upper['staff'] + 1: continue             # a staff was skipped: too far apart to speak of a step
-                middle = (upper['bottom'] + lower['top']) / 2
-                jogs.append(abs((upper['slope'] * middle + upper['offset']) - (lower['slope'] * middle + lower['offset'])))
+                # The step: where the upper piece stands against the lower one, less what the system's lean accounts
+                # for between them. (Until Dec 17, 2026 each piece was carried on to the middle of the gap by its own
+                # lean. A piece is only one staff tall, and a slur or a note against it turns its reading by half a
+                # degree: carried on 150 rows that made "steps" of 2 to 3 px that are not on the page. The publisher's
+                # own PDF read 3.4 px that way on one page of Getting to Know You.)
+                middle_of = lambda piece: (piece['top'] + piece['bottom']) / 2
+                jogs.append(abs((upper['x'] - lower['x']) - usual_lean * (middle_of(upper) - middle_of(lower))))
                 between = gap_readings.get(id(upper))
                 if between is not None: rows.append(between[0]); centers.append(between[1])
             rows, centers = np.concatenate(rows), np.concatenate(centers)
@@ -482,8 +544,9 @@ def build_lines(dark, ink, staves, known_systems=None):
                           'tilt': float(abs(np.degrees(np.arctan(slope)))), 'bend': float(np.abs(miss).max()),
                           'jog': float(max(jogs)) if jogs else None, 'staves': len(chain), 'system': system,
                           # a barline runs through every staff of its system: a line seen in only one of several is a stem or a mark
-                          # (in a staff that stands alone, a barline stops at the staff's outer lines; a stem runs on past them)
-                          'unconfirmed': len(chain) == 1 and (len(members) > 1 or chain[0]['runs_past'])})
+                          # (in a staff that stands alone, a barline runs from the top line to the bottom line and stops there;
+                          # a stem runs on past them or ends in a note head, and a pencil mark covers part of the staff)
+                          'unconfirmed': len(chain) == 1 and (len(members) > 1 or chain[0]['runs_past'] or not chain[0]['whole'])})
     return lines, system_of
 
 
@@ -632,7 +695,7 @@ def compare_with_truth(page, truth):
     page['found'] = len(pairs) / max(1, published_count)
     page['false'] = (mine_count - len(pairs)) / max(1, mine_count)
     for line in page['lines']:
-        line['unpaired'] = not any('pair' in segment for segment in line['segments'])
+        line['unpaired'] = not any('pair' in segment or 'pair' in segment.get('stands_for', {}) for segment in line['segments'])
 
 
 # ---------------------------------------------------------------- the report card

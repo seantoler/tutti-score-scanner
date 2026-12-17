@@ -288,3 +288,64 @@ about 2, drawing the page about 1, finding lines and solving under 1.
 
 `npm test` 63/63 (3 more), `check` 10/10, `check:model` 12/12, `check:ruler` on four sets with a PDF: 14 pages
 of 22 within the bar, 8 with a known miss (the five wobbles, the three set-in systems, the 2.4 px step), none new.
+
+## Dec 17, 2026 (later): the ruler corrected, and Sean's scans with the fix for fingers
+
+**Sean's scans with the fix** (web app on the Pixel 6, the phone's own camera, fingers beside the music in
+every photo; now `test-photos/itw7` and `gtky1`), measured with the corrected ruler:
+
+| | Tilt, worst | Bend, worst | Jog, worst | Wobble | Margins left / right |
+| --- | --- | --- | --- | --- | --- |
+| Into the Woods v3 (6 pages) | 0.03–0.08° | 0.5–0.8 px | 0.4–0.7 px | 2.1–3.2% | 1–7 px / 1–4 px |
+| Getting to Know You (3 pages, new to the engine) | 0.08–0.23° | 0.4–1.1 px | 0.3–2.1 px | 2.3–2.7% | 1–4 px / 1–2 px |
+
+Into the Woods: every page within the bar on every measure, p. 90 included (worst lean 0.04°; it was 1.69°).
+Getting to Know You: within the bar but for one barline on p. 101, which stands 2.1 px to the side in the
+vocal staff (the bar is 2). The same photos run on the test computer read the same (2.1 px).
+
+**The ruler.** On Sean's scan of Wade in the Water it had marked lines red that are straight. Six faults were
+found, each on a real page, and corrected (`docs/ENGINE-PLAN.md`, Milestone 0): a double barline read as
+different lines in different staves; a repeat sign's thick stroke joined to a thin line; a brace read in place
+of the start line, or together with it; the step between staves measured by carrying each short piece on by
+its own lean; a stray reading at the very end of a line setting the page's worst; and, on staves that stand
+alone, a pencil mark and a note stem counted as lines.
+
+The same PDFs measured with the ruler as it was and as it is (no engine change between them):
+
+| Page | Was | Is | What it was |
+| --- | --- | --- | --- |
+| Publisher's PDF, Getting to Know You p. 101 | jog 3.4 px | 0.2 px | a vector page, which has no step: the old way of measuring one |
+| Publisher's PDFs, 14 pages | wobble 0.4–1.2% | 0.3–0.8% | the stray reading at a line's end |
+| Wade in the Water p. 21 (Sean's scan) | 1.29°, jog 13.7 px | 0.25°, 1.7 px | double barline before a key change |
+| Wade in the Water p. 22 (test computer) | 1.66°, jog 32.0 px | 0.02°, 0.4 px | brace read for the start line |
+| Do You Hear What I Hear p. 1 | 1.34°, jog 11.8 px | 0.30°, 1.9 px | repeat sign; brace against the start line |
+| White Christmas v2 p. 2 | 2.40°, jog 7.8 px | 0.16°, 0.5 px | brace read for the start line |
+| Sax exercise p. 2 (Sean's scan) | 4.42° | 0.38° | penciled ring |
+| Into the Woods p. 91 (Dec 17 photos) | jog 2.4 px | 1.4 px | the old way of measuring a step |
+| Into the Woods p. 92 (Dec 17 photos) | wobble 6.0% | 2.0% | the stray reading at a line's end |
+
+Where the old ruler was right and the first reading of it wrong: Wade in the Water p. 20 in Sean's scan made
+before the fix for fingers. It was put down to the ruler; the corrected ruler still reads its third system
+3.6 px to the side in the vocal staff (lean 0.44°). The same photos with the fix read 0.6 px and 0.02°.
+
+On the 22 pages of the four sets that `check:ruler` ran, jog went from 0.7–2.4 px to 0.2–1.4 px and wobble
+came down on nine pages; tilt and bend did not move (0.01–0.09° worst, 0.3–1.2 px). The pages with a known miss
+went from eight to four: left are the three set-in first systems (26, 39 and 9 px) and wobble on two pages of I Know
+Things Now (5.1% and 5.5%). With Getting to Know You added: **20 pages of 25 within the bar, 5 with a known
+miss, none new.**
+
+Older sets (no PDF), what the corrected ruler shows that the old one hid or blurred: wobble that read 9.6 to
+11.6% on four pages (Happy Holiday p. 1, Do You Hear p. 2, White Christmas p. 4, White Christmas v2 p. 4) reads
+9.6, 2.6, 3.0 and 1.4%: three of the four were the stray end reading. Two pages read higher (Small 13 p. 2
+5.0% → 8.5%, Rubank p. 33 1.8% → 3.0%): the same smoothing now sees two or three readings near a line's end
+that it used to pass over. Still read wrongly there: two pairs of stems or marks in neighboring staves taken
+for one line (It's Beginning to Look a Lot Like Christmas p. 3, 26 px; Rubank p. 27, 21 px), and a thin
+slanted stroke at the start of one staff of Small 13 p. 2 (9.7°). Still read rightly: Let It Snow's last
+staff, which is not traced, leans 5.5°.
+
+Still open on Sean's pages: Wade in the Water p. 23, second system (beside the fingers): the start line 3 px
+to the side in the bass staff and printed so faintly that it is broken, one staff at 8.4–9.0% wobble; Getting
+to Know You p. 101, the 2.1 px above.
+
+`npm run test:ruler`: 42 checks pass (22 more, for the corrections; the ruler as it was fails 11 of them).
+`npm test` 63/63, `check` 10/10 and `check:model` 12/12 are untouched (no engine change).
