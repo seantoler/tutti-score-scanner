@@ -51,6 +51,11 @@ test('least squares gives the exact answer of a small system, with an unknown ti
   system.add([0, 1], 1); system.add([0, -1, 1, 1], 2); system.add([1, -1, 2, 1], 3); system.add([2, 1], 0, 1, 0, -1);
   const answer = system.solve();
   for (const [got, want] of [[answer.main[0], 1], [answer.main[1], 3], [answer.main[2], 6], [answer.extras[0], 6]]) assert.ok(Math.abs(got - want) < 1e-6, `${got} should be ${want}`);
+  // two extras wished equal: the second, tied to nothing else, takes the first one's value
+  const tied = leastSquares(1, 0, 2);
+  tied.add([0, 1], 4); tied.add([0, 1], 0, 1, 0, -1); tied.tie(0, 1);
+  const both = tied.solve();
+  assert.ok(Math.abs(both.extras[0] - 4) < 1e-6 && Math.abs(both.extras[1] - 4) < 1e-6, `${both.extras[0]} and ${both.extras[1]} should both be 4`);
 });
 
 test('every barline and system line is found as one line through its system, with its lean; a stem and a bracket are not', () => {
@@ -102,17 +107,74 @@ test('a staff that droops far toward one end is followed there, and the correcti
   const farOut = lines.staffReadings.filter(reading => reading.staff === 0 && reading.x > 1380);
   assert.ok(farOut.length >= 20, `only ${farOut.length} readings where the staff droops`);
   for (const reading of farOut) assert.ok(Math.abs(reading.y - (staves[0].rows[reading.line] + droop(reading.x))) < 0.6, `line ${reading.line} at column ${reading.x} read at ${reading.y.toFixed(1)}, it is at ${(staves[0].rows[reading.line] + droop(reading.x)).toFixed(1)}`);
-  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings);
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings, lines.staffEnds);
   let worst = 0;
   for (const reading of lines.staffReadings) worst = Math.max(worst, Math.abs(reading.y + correction.upDown(reading.x, reading.y) - reading.row));
   assert.ok(worst < 0.4, `a staff line is still ${worst.toFixed(2)} px off its row`);
   assert.ok(Math.abs(correction.upDown(1400, staves[0].rows[2] + droop(1400)) + droop(1400)) < 1.2, 'the droop is taken out');
 });
 
+// Three systems of two staves with upright lines; each system begins and ends at the columns given.
+function marginPage(begins, ends) {
+  const made = blankPage(), tops = [[300, 520], [1000, 1220], [1700, 1920]];
+  tops.forEach((pair, system) => {
+    const left = begins[system], right = ends[system];
+    for (const top of pair) for (let line = 0; line < 5; line++) made.level(() => top + line * SPACE, left, right);
+    for (const bar of [left, left + 0.35 * (right - left), left + 0.7 * (right - left), right - THICK]) made.upright(() => bar, pair[0], pair[1] + 4 * SPACE + THICK - 1);
+  });
+  return { page: made.page, staves: tops.flat().map((top, index) => ({ rows: [0, 1, 2, 3, 4].map(line => top + line * SPACE + THICK / 2 - 0.5), left: begins[index >> 1], right: ends[index >> 1] })) };
+}
+// where each staff's left and right ends land once the correction has moved them
+function endsAfter(lines, correction) {
+  return lines.staffEnds.map(end => ({ system: end.system, left: end.left + correction.sideways(end.left, end.rowsLeft[2]), right: end.right + correction.sideways(end.right, end.rowsRight[2]) }));
+}
+
+test('where each staff begins and ends is read from its lines', () => {
+  const { page, staves } = marginPage([160, 190, 140], [1440, 1440, 1410]);
+  const lines = findLines(page, WIDTH, HEIGHT, given(staves));
+  assert.equal(lines.staffEnds.length, 6);
+  lines.staffEnds.forEach((end, index) => {
+    assert.ok(Math.abs(end.left - staves[index].left) <= 1.5 && Math.abs(end.right - (staves[index].right)) <= 1.5, `staff ${index} read as ${end.left} to ${end.right}, drawn ${staves[index].left} to ${staves[index].right}`);
+    assert.equal(end.rowsLeft.length, 5);
+  });
+});
+
+test('systems that begin and end out of line with each other are brought onto shared margins', () => {
+  // the second system begins 30 px late and the third 20 px early; the third also ends 30 px short
+  const { page, staves } = marginPage([160, 190, 140], [1440, 1440, 1410]);
+  const lines = findLines(page, WIDTH, HEIGHT, given(staves));
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings, lines.staffEnds);
+  assert.equal(correction.stats.systemsOnLeftMargin, 3); assert.equal(correction.stats.systemsOnRightMargin, 3);
+  const after = endsAfter(lines, correction);
+  for (const side of ['left', 'right']) {
+    const spread = Math.max(...after.map(end => end[side])) - Math.min(...after.map(end => end[side]));
+    assert.ok(spread < 2, `the ${side} ends still lie ${spread.toFixed(1)} px apart (30 to 50 px as drawn)`);
+  }
+  // and every line is still upright: the barlines inside a system moved with it, evenly
+  for (const line of lines.uprights.filter(candidate => candidate.sure)) {
+    const moved = Array.from(line.xs, (x, k) => x + correction.sideways(x, line.rows[k]));
+    assert.ok(Math.max(...moved) - Math.min(...moved) < 0.8);
+  }
+  const inner = lines.uprights.filter(line => line.sure && line.system === lines.systemOf[2]).map(line => line.xs[0] + correction.sideways(line.xs[0], line.rows[0])).sort((a, b) => a - b);
+  assert.ok(Math.abs((inner[1] - inner[0]) / (inner[3] - inner[0]) - 0.35) < 0.01, 'a barline 35% of the way along its system is still 35% of the way along');
+});
+
+test('a first system that is set in, and a last system that ends early, are left as they are', () => {
+  // set in by six staff spaces; ending eight staff spaces early: both meant, as a piece's first line and its last
+  const { page, staves } = marginPage([160 + 6 * SPACE, 160, 170], [1440, 1430, 1440 - 8 * SPACE]);
+  const lines = findLines(page, WIDTH, HEIGHT, given(staves));
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings, lines.staffEnds);
+  assert.equal(correction.stats.systemsOnLeftMargin, 2); assert.equal(correction.stats.systemsOnRightMargin, 2);
+  const after = endsAfter(lines, correction);
+  assert.ok(Math.abs(after[2].left - after[4].left) < 2 && Math.abs(after[0].right - after[2].right) < 2, 'the systems that share a margin are brought onto it');
+  assert.ok(after[0].left - after[2].left > 5 * SPACE, `the first system is still set in (by ${(after[0].left - after[2].left).toFixed(0)} px, drawn ${6 * SPACE})`);
+  assert.ok(after[2].right - after[4].right > 7 * SPACE, `the last system still ends early (by ${(after[2].right - after[4].right).toFixed(0)} px, drawn ${8 * SPACE})`);
+});
+
 test('the correction stands every line of every system upright, each by its own amount', () => {
   const { page, staves } = leaningPage();
   const lines = findLines(page, WIDTH, HEIGHT, given(staves));
-  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings);
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings, lines.staffEnds);
   assert.equal(correction.stats.uprightsUsed, 12); assert.equal(correction.stats.uprightsSetAside, 0);
   for (const line of lines.uprights.filter(candidate => candidate.sure)) {
     const moved = Array.from(line.xs, (x, k) => x + correction.sideways(x, line.rows[k]));
@@ -136,7 +198,7 @@ test('staff lines that sag or sit unevenly are put level and evenly spaced', () 
     staves.push({ rows: rows.map(row => row + THICK / 2 - 0.5), left: LEFT, right: RIGHT });
   });
   const lines = findLines(made.page, WIDTH, HEIGHT, given(staves));
-  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings);
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings, lines.staffEnds);
   assert.ok(correction, 'staff lines alone are enough to go by');
   let worst = 0;
   for (const reading of lines.staffReadings) worst = Math.max(worst, Math.abs(reading.y + correction.upDown(reading.x, reading.y) - reading.row));

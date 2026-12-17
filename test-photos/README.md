@@ -24,6 +24,7 @@ Put each set in its own folder here, then run `npm run check` in `engine/`:
 | `where-are-you-christmas-v2-phone/` | The same 6 pages taken again with the in-app camera's outline and Auto; way2-2 is out of focus, way2-1 soft. Not a check set yet | 6 |
 | `itw5/` | 6 Pixel 6 photos taken in the app (Dec 15, 2026), named `p1.jpg` to `p6.jpg`: "Into the Woods", pp. 88–93 of the Singer's Musical Theatre Anthology, Children's Edition. With `truth.pdf`, the publisher's PDF of the same six pages in the same order, for `npm run check:ruler` | 6 |
 | `iktn5/` | 5 Pixel 6 photos taken in the app (Dec 15, 2026), `p1.jpg` to `p5.jpg`: "I Know Things Now", from the same book, with `truth.pdf` (the publisher's five pages) | 5 |
+| `iktn6/` | 5 Pixel 6 photos taken with the phone's own camera (Dec 16, 2026), `p1.jpg` to `p5.jpg`: "I Know Things Now" again, held less squarely (the right-hand pages come out narrower toward the bottom), with `truth.pdf`. The set that showed the ragged left margin | 5 |
 | `sax5/` | 2 Pixel 6 photos taken in the app (Dec 15, 2026), `p1.jpg` and `p2.jpg`: Twenty Seven Melodious and Rhythmical Exercises, No. 5. No PDF to compare with | 2 |
 
 The originals are in Sean's "Scanning Comparisons" folder (Mountain Duck, My Files); the sets added Nov 30, 2026 are in D:\Documents\Tutti Score Scanner, one folder per piece.

@@ -19,13 +19,15 @@ export const READING_STEP = 8;   // a staff line is read every 8 pixels along it
 
 /* page: Uint8Array, pageW x pageH, 255 = paper. staves: [{ rows: [5 rows, top line first], left, right }], the
  * staff lines' rows on the page and where the staff starts and ends, as the engine traced them (they are checked
- * against the page first: see settleStaves). Returns { uprights, staffReadings, systemOf, staves }:
+ * against the page first: see settleStaves). Returns { uprights, staffReadings, systemOf, staffEnds, staves }:
  *   uprights       [{ rows: Float32Array, xs: Float32Array, start, sure, staves }]: a line's readings. start: it
  *                  starts a system. sure: seen in more than one staff of its system, or joined through a gap
  *                  (a line seen in one staff only may be a long stem).
  *   staffReadings  [{ x, y, row, staff, line }]: at column x the ink of this line (0 to 4) of this staff is at y;
  *                  it is meant to be at `row` (the staff's five lines evenly spaced).
  *   systemOf       for each staff, the number of its system.
+ *   staffEnds      for each staff: { staff, system, left, right (the columns where its lines begin and end, or null),
+ *                  rowsLeft, rowsRight (its five rows at those columns) }.
  *   staves         the staves that were used, in order down the page: [{ rows, left, right, missed }]. missed: the
  *                  engine had not traced this one; it was found on the page here.
  */
@@ -67,16 +69,17 @@ export function findLines(page, pageW, pageH, staves) {
     return [run[1] - 0.5 + cover(run[1]) + cover(run[1] + 1), run[1] - run[0] + 1];
   };
   // The column where a staff's lines begin: each line's ink is followed to the left until it stops.
-  const leftEndOf = staff => {
+  // (side -1: the left end, looked for from three staff spaces inside the staff's left; side 1: the right end.)
+  const endOf = (staff, side) => {
     const ends = [];
     for (const line of staff.rows) {
-      let x = Math.min(pageW - 1, Math.round(staff.left + 3 * staff.space)), row = Math.round(line + staff.shiftAt(x));
+      let x = Math.max(0, Math.min(pageW - 1, Math.round((side < 0 ? staff.left : staff.right) - side * 3 * staff.space))), row = Math.round(line + staff.shiftAt(x));
       const onto = [0, 1, -1, 2, -2].find(step => row + step >= 0 && row + step < pageH && ink(x, row + step));
       if (onto === undefined) continue;
       row += onto;
       let missed = 0, last = x;
-      while (x > 0 && missed < 3) {
-        x--;
+      while (x > 0 && x < pageW - 1 && missed < 3) {
+        x += side;
         const step = [0, 1, -1].find(s => row + s >= 0 && row + s < pageH && ink(x, row + s));
         if (step === undefined) { missed++; continue; }
         row += step; missed = 0; last = x;
@@ -85,6 +88,29 @@ export function findLines(page, pageW, pageH, staves) {
     }
     return ends.length >= 3 ? median(ends) : null;
   };
+  // The same, found a second way: each line followed outward from the middle of the staff (at the staff's own
+  // rows all the way, bridging breaks of up to half a staff space).
+  const endFromMiddle = (staff, side) => {
+    const ends = [], bridge = Math.max(3, Math.round(0.5 * staff.space));
+    for (const line of staff.rows) {
+      let x = Math.round((staff.left + staff.right) / 2), missed = 0, last = null;
+      while (x > 0 && x < pageW - 1 && missed <= bridge) {
+        const row = Math.round(line + staff.shiftAt(x));
+        if (row >= 1 && row < pageH - 1 && (ink(x, row) || ink(x, row - 1) || ink(x, row + 1))) { missed = 0; last = x; } else missed++;
+        x += side;
+      }
+      if (last !== null) ends.push(last);
+    }
+    return ends.length >= 3 ? median(ends) : null;
+  };
+  // An end counts only when both ways agree: where the engine's own idea of the staff's end is off (a penciled
+  // ring beside the first staff was once taken for part of it), or the lines are too broken to follow, the end
+  // is left unknown, and nothing is built on it.
+  const agreedEnd = (staff, side) => {
+    const near = endOf(staff, side), far = endFromMiddle(staff, side);
+    return near !== null && far !== null && Math.abs(near - far) <= 0.5 * staff.space ? near : null;
+  };
+  const leftEndOf = staff => agreedEnd(staff, -1);
 
   staves = settleStaves(staves, ink, pageW, pageH);
   for (const staff of staves) {
@@ -92,7 +118,15 @@ export function findLines(page, pageW, pageH, staves) {
     staff.shiftAt = followStaff(staff, page, pageW, pageH);
     staff.thickness = lineThickness(staff, ink, pageW, pageH);
     staff.leftEnd = leftEndOf(staff);
+    staff.rightEnd = agreedEnd(staff, 1);
     staff.segments = [];
+  }
+  // a staff whose end was not found from where the engine says it begins or ends (now and then it says nothing
+  // useful): looked for again from where the other staves' ends are
+  for (const [end, given, side] of [['leftEnd', 'left', -1], ['rightEnd', 'right', 1]]) {
+    const known = staves.filter(staff => staff[end] !== null).map(staff => staff[end]);
+    if (!known.length) continue;
+    for (const staff of staves) if (staff[end] === null) staff[end] = agreedEnd({ ...staff, [given]: median(known) }, side);
   }
 
   // One upright line through one staff, followed row by row from the staff's middle. Null if it is not one
@@ -128,8 +162,8 @@ export function findLines(page, pageW, pageH, staves) {
     if (!startsStaff && (clean[0][0] > lines[0] + 0.6 * space || clean[clean.length - 1][0] < lines[4] - 0.6 * space)) return null;   // a note head on one end: a stem
     const rows = clean.map(g => g[0]), xs = clean.map(g => g[1]), fit = straightFit(rows, xs);
     let bend = 0; for (let k = 0; k < rows.length; k++) bend = Math.max(bend, Math.abs(xs[k] - (fit.slope * rows[k] + fit.offset)));
-    // leaning far or curved: a digit, a bracket, a brace, a slur (a barline near the page's edge can lean several degrees)
-    if (Math.abs(fit.slope) > (startsStaff ? 0.1 : 0.2) || bend > Math.max(1.2, 0.1 * space)) return null;
+    // leaning far or curved: a digit, a bracket, a brace, a slur (a line near the page's edge or the binding can lean 5 or 6 degrees)
+    if (Math.abs(fit.slope) > 0.2 || bend > Math.max(1.2, 0.1 * space)) return null;
     // does its ink run on past the staff? (a stem does; a barline stops at the outer lines unless it joins the next staff)
     const inkBeyond = (from, to) => {
       let inked = 0, all = 0;
@@ -265,14 +299,20 @@ export function findLines(page, pageW, pageH, staves) {
       const joined = chain.some(piece => gapReadings.has(piece));
       const alone = staffCount(systemOf[index]) === 1;
       uprights.push({
-        rows: Float32Array.from(rows), xs: Float32Array.from(xs), start: chain[0].startsStaff, staves: chain.length,
+        rows: Float32Array.from(rows), xs: Float32Array.from(xs), start: chain[0].startsStaff, staves: chain.length, system: systemOf[index],
         // a barline runs through every staff of its system; in a staff that stands alone it stops at the staff's outer lines
         sure: chain.length > 1 || joined || (alone && !segment.runsUp && !segment.runsDown),
       });
     }
   });
 
-  return { uprights, staffReadings: readStaffLines(page, pageW, pageH, staves), systemOf, staves };
+  // where each staff's lines begin and end, with the staff's rows there (for lining the systems up at the margins)
+  const staffEnds = staves.map((staff, index) => ({
+    staff: index, system: systemOf[index], left: staff.leftEnd, right: staff.rightEnd,
+    rowsLeft: staff.leftEnd === null ? null : staff.rows.map(row => row + staff.shiftAt(staff.leftEnd)),
+    rowsRight: staff.rightEnd === null ? null : staff.rows.map(row => row + staff.shiftAt(staff.rightEnd)),
+  }));
+  return { uprights, staffReadings: readStaffLines(page, pageW, pageH, staves), systemOf, staves, staffEnds };
 }
 
 /* The staves, checked against the picture. The rows the engine hands over are where it traced each staff's

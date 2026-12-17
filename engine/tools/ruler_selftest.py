@@ -17,19 +17,21 @@ SYSTEM_TOPS = [400, 1500, 2600]
 STAFF_OFFSETS = [0, 260, 480]                 # three staves in each system
 
 
-def clean_page(push=0):
-    """The made-up page. `push`: the middle staff of each system, with its barlines, is moved this many pixels right."""
+def clean_page(push=0, out=0):
+    """The made-up page. `push`: the middle staff of each system, with its barlines, is moved this many pixels right.
+    `out`: the last system begins this many pixels farther left than the others (its left margin is out of line)."""
     page = np.full((HEIGHT * 2, WIDTH * 2), 255, np.uint8)             # drawn at double size, then shrunk, for soft edges
     def box(x0, y0, x1, y1): page[int(round(y0 * 2)):int(round(y1 * 2)), int(round(x0 * 2)):int(round(x1 * 2))] = 0
     for top in SYSTEM_TOPS:
         for number, offset in enumerate(STAFF_OFFSETS):
             shift = push if number == 1 else 0
+            begins = LEFT - (out if top == SYSTEM_TOPS[-1] else 0)
             for line in range(5):
-                box(LEFT + shift, top + offset + line * SPACE, RIGHT + THICK + shift, top + offset + line * SPACE + THICK)
-            for bar in BARS:
+                box(begins + shift, top + offset + line * SPACE, RIGHT + THICK + shift, top + offset + line * SPACE + THICK)
+            for bar in [begins] + BARS[1:]:
                 box(bar + shift, top + offset, bar + THICK + shift, top + offset + 4 * SPACE + THICK)
-        box(LEFT, top, LEFT + THICK, top + STAFF_OFFSETS[1])                                  # the start line runs on between the staves
-        box(LEFT, top + STAFF_OFFSETS[1] + 4 * SPACE, LEFT + THICK, top + STAFF_OFFSETS[2] + 4 * SPACE + THICK)
+        box(begins, top, begins + THICK, top + STAFF_OFFSETS[1])                              # the start line runs on between the staves
+        box(begins, top + STAFF_OFFSETS[1] + 4 * SPACE, begins + THICK, top + STAFF_OFFSETS[2] + 4 * SPACE + THICK)
     return cv2.resize(page, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
 
 
@@ -83,6 +85,14 @@ numbers = ruler.summary(bowed)
 # a bow 3 px deep strays from its best straight line by about 1.1 to 1.9 px, which is 6 to 11 percent of an 18 px space
 check('staff lines bowed 3 px: worst wobble, percent', numbers['wobble'][1], 6, 11)
 check('staff lines bowed 3 px: worst tilt of the upright lines (they were not leaned)', numbers['tilt'][1], 0, 0.05)
+
+ruler.compare_with_truth(truth, truth)
+check('clean page against itself: margins out of line, left', ruler.summary(truth)['margins'][0], 0, 0.5)
+ragged = ruler.measure_page(clean_page(out=30)); ruler.compare_with_truth(ragged, truth)
+numbers = ruler.summary(ragged)
+check('last system begins 30 px early: left margin out of line', numbers['margins'][0], 28, 32)
+check('last system begins 30 px early: right margin (it was not moved)', numbers['margins'][1], 0, 1.5)
+check('last system begins 30 px early: worst tilt (nothing leans)', numbers['tilt'][1], 0, 0.05)
 
 print('\nall checks passed' if not failures else f'\n{failures} check(s) FAILED')
 sys.exit(1 if failures else 0)

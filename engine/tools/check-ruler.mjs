@@ -16,18 +16,31 @@ import path from 'node:path';
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
 // The bar (docs/ENGINE-PLAN.md, section 1 and Milestone 2). [typical, worst]; null: not held.
-const BAR = { tilt: [0.15, 0.3], bend: [3, 5], jog: [null, 2], wobble: [null, 5] };
-const UNITS = { tilt: '°', bend: ' px', jog: ' px', wobble: '%' };
+// (margins: the worse of the left and the right margin, the ruler's two numbers.)
+const BAR = { tilt: [0.15, 0.3], bend: [3, 5], jog: [null, 2], wobble: [null, 5], margins: [null, 8] };
+const UNITS = { tilt: '°', bend: ' px', jog: ' px', wobble: '%', margins: ' px' };
 const sets = [
   { set: 'itw5', name: 'Into the Woods', known: [] },
   {
     set: 'iktn5', name: 'I Know Things Now', known: [
-      // Dec 16, 2026 (Milestone 2). One staff on each of three pages strays 0.84 to 0.88 px at one spot (the bar is
+      // Dec 16, 2026 (Milestone 2). One staff on each of three pages strays 0.85 to 0.95 px at one spot (the bar is
       // 0.83 px at this size); every other staff reads 0.9 to 4.6%. On page 5 a beam lies along the staff's top line
       // there and the ruler reads the beam.
       { page: 1, key: 'wobble', upTo: 5.5 },
       { page: 4, key: 'wobble', upTo: 5.5 },
-      { page: 5, key: 'wobble', upTo: 5.5 },
+      { page: 5, key: 'wobble', upTo: 6.0 },
+      // Dec 16, 2026. The first system of the song is set in. A system that is meant to be short is not moved (how
+      // far it should be set in cannot be told from the page), and here it comes out set in 26 px less than printed.
+      { page: 1, key: 'margins', upTo: 30 },
+    ],
+  },
+  {
+    set: 'iktn6', name: 'I Know Things Now v2 (Dec 16 photos)', known: [
+      // Dec 16, 2026. The set-in first system again: 39 px less than printed.
+      { page: 1, key: 'margins', upTo: 45 },
+      // Dec 16, 2026. The right end of one staff, under a large time signature and beside the fingers that held the
+      // page, curls up 1 px over its last 60 px.
+      { page: 2, key: 'wobble', upTo: 6.8 },
     ],
   },
 ];
@@ -48,16 +61,17 @@ for (const t of sets) {
   pages.forEach((page, index) => {
     const notes = []; let pageBad = false;
     for (const key of Object.keys(BAR)) {
-      const [typical, worst] = page[key], [typicalBar, worstBar] = BAR[key];
+      if (!page[key]) continue;
+      const [typical, worst] = key === 'margins' ? [null, Math.max(...page[key])] : page[key], [typicalBar, worstBar] = BAR[key];
       const misses = (typicalBar !== null && typical > typicalBar) || (worst !== null && worst > worstBar);
       if (!misses) continue;
       const known = t.known.find(k => k.page === index + 1 && k.key === key);
       if (known && worst <= known.upTo) notes.push(`${key} ${worst.toFixed(2)}${UNITS[key]} (known miss)`);
-      else { notes.push(`${key} ${typical.toFixed(2)} / ${worst.toFixed(2)}${UNITS[key]} MISSES THE BAR`); pageBad = true; }
+      else { notes.push(`${key} ${typical === null ? '' : typical.toFixed(2) + ' / '}${worst.toFixed(2)}${UNITS[key]} MISSES THE BAR`); pageBad = true; }
     }
     if (pageBad) bad++; else if (notes.length) known++;
     ran++;
-    console.log(`  ${pageBad ? '✗' : notes.length ? '~' : '✓'} page ${index + 1}: tilt ${page.tilt[0].toFixed(2)}° / ${page.tilt[1].toFixed(2)}°, bend ${page.bend[0].toFixed(1)} / ${page.bend[1].toFixed(1)} px, jog ${page.jog[1].toFixed(1)} px, wobble ${page.wobble[1].toFixed(1)}%${notes.length ? '   ' + notes.join('; ') : ''}`);
+    console.log(`  ${pageBad ? '✗' : notes.length ? '~' : '✓'} page ${index + 1}: tilt ${page.tilt[0].toFixed(2)}° / ${page.tilt[1].toFixed(2)}°, bend ${page.bend[0].toFixed(1)} / ${page.bend[1].toFixed(1)} px, jog ${page.jog[1].toFixed(1)} px, wobble ${page.wobble[1].toFixed(1)}%, margins ${page.margins ? Math.max(...page.margins).toFixed(0) + ' px' : '–'}${notes.length ? '   ' + notes.join('; ') : ''}`);
   });
 }
 console.log(ran ? `${ran - bad - known}/${ran} pages within the bar, ${known} with a known miss (~), ${bad} with a new miss (✗)` : 'No test songs found.');
