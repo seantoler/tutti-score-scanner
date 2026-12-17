@@ -349,203 +349,6 @@ function findStaves(hl, w, h) {
   }
   return { staves, d };
 }
-// Lining up a preflattened page's staff ends (flattenPage): a staff follows the fitted ends when within
-// END_FIT_NEAR px of them; END_AGREE of the staves must, on both sides; the most any row is stretched or
-// squeezed is between END_DRIFT_MIN (less is left alone) and END_DRIFT_MAX (more is not trusted) of the width.
-const END_FIT_NEAR = 10, END_AGREE = 0.6, END_DRIFT_MIN = 0.003, END_DRIFT_MAX = 0.08;
-
-// Barlines stand upright (Sean, Dec 15, 2026). A barline is straight up and down, and in one system every
-// staff has its barlines at the same places across the page. Where a photo has left them leaning, inside
-// a staff or from one staff to the next, each staff's rows are moved sideways until they stand upright.
-//   - A barline is a thin line dark through a whole staff (thinner than BAR_THIN staff spaces), upright or
-//     leaning by up to BAR_LEAN of the staff's height; its place is taken at the staff's middle.
-//   - A system's staves are the ones joined by the line at its left edge (its first barline runs on
-//     through the gaps between them); staves not joined that way are never pulled together.
-//   - Barlines are matched across a system's staves within BAR_NEAR staff spaces, and each matched barline
-//     belongs at the average of where its staves have it (a staff on its own keeps its barlines' places).
-//   - One smooth sideways move for the whole page is fitted to every barline at once (the grid and least
-//     squares below), so that each stands upright where its staves agree; being smooth, it never kinks a clef
-//     or a brace. Nothing moves by more than BAR_MOST spaces.
-// v (OW × HT, 0 = ink, 255 = paper) is changed in place. rowsOf: each staff's five line rows, top to bottom.
-// Returns how many barlines it stood upright (0: the page is left as it was).
-const BAR_DARK = 0.9, BAR_THIN = 0.5, BAR_NEAR = 1.6, BAR_LINK = 0.85, BAR_LEAN = 0.25;
-// The smooth move: BAR_GRID_X knots across the page, a knot row every BAR_GRID_ROWS_PER_SPACE staff spaces down
-// it; how strongly neighbouring knots must agree (BAR_SMOOTH) and stay small (BAR_SMALL); a point more than
-// BAR_OFF spaces off its line after the first fit is dropped; fewer than BAR_GROUPS_MIN barlines: no move.
-// BAR_MOST: the largest sideways move allowed anywhere (staff spaces); a system's start line can be that far off.
-const BAR_MOST = 3;
-const BAR_GRID_X = 16, BAR_GRID_ROWS_PER_SPACE = 3, BAR_SMOOTH = 0.1, BAR_SMALL = 0.01, BAR_OFF = 0.5, BAR_GROUPS_MIN = 4;
-function alignBarlines(v, OW, HT, rowsOf, sp, findOnly = false) {   // findOnly: returns { count, moveAt(x, y) } and leaves the page as it is
-  const n = rowsOf.length; if (n < 1 || !(sp > 2)) return 0;
-  // ink at (x, y), or a pixel either side: a line a hair off its path still counts
-  const dark = (x, y) => {
-    const o = y * OW + x;
-    return v[o] < 128 || (x > 0 && v[o - 1] < 128) || (x < OW - 1 && v[o + 1] < 128);
-  };
-  // how much of the line from (xa, y0) to (xb, y1) is ink, row by row
-  const lineShare = (xa, y0, xb, y1) => {
-    let k = 0;
-    for (let y = y0; y <= y1; y++) { const x = Math.round(xa + (xb - xa) * (y - y0) / Math.max(1, y1 - y0)); if (x >= 0 && x < OW && dark(x, y)) k++; }
-    return k / (y1 - y0 + 1);
-  };
-  // each staff's barlines: { x at the staff's middle, lean = x at the bottom line less x at the top line }
-  const bars = rowsOf.map(rows => {
-    const top = rows[0], bot = rows[4], most = Math.ceil(BAR_LEAN * (bot - top)), out = [];
-    // the best share of ink, and the lean: a thick line is covered as well by several slants, so the middle of those
-    const bestLean = x => {
-      let best = -Infinity, lo = 0, hi = 0;
-      for (let lean = -most; lean <= most; lean++) {
-        const sh = lineShare(x - lean / 2, top, x + lean / 2, bot);
-        if (sh > best + 1e-9) { best = sh; lo = hi = lean; } else if (sh > best - 1e-9) hi = lean;
-      }
-      return [best, (lo + hi) / 2];
-    };
-    let run = -1;
-    for (let x = 0; x <= OW; x++) {
-      const ok = x < OW && bestLean(x)[0] >= BAR_DARK;
-      if (ok && run < 0) run = x;
-      if (!ok && run >= 0) {
-        if (x - run <= Math.max(3, BAR_THIN * sp) + 2) { const c = (run + x - 1) / 2; out.push({ x: c, lean: bestLean(Math.round(c))[1] }); }
-        run = -1;
-      }
-    }
-    return out;
-  });
-  // systems: a staff joins the one above when their first barlines meet through the gap between them. The
-  // first barline is looked for among each staff's first three (a faint start, or a brace, can come first).
-  const systems = [[0]], sure = new Set();   // sure: the barlines seen to meet through a gap (a system's start line)
-  for (let s = 1; s < n; s++) {
-    let joined = false;
-    for (const a of bars[s - 1].slice(0, 3)) for (const b of bars[s].slice(0, 3)) {
-      if (joined || Math.abs(a.x - b.x) >= BAR_NEAR * sp) continue;
-      if (a.x > bars[s - 1][0].x + 4 * sp || b.x > bars[s][0].x + 4 * sp) continue;   // only near the system's start
-      // a lean found among a clef or a brace can be a little off, so the line through the gap is looked for a few
-      // pixels either side of where the two barlines end
-      const xa = Math.round(a.x + a.lean / 2), xb = Math.round(b.x - b.lean / 2), reach = Math.max(2, Math.round(0.25 * sp));
-      for (let da = -reach; da <= reach && !joined; da++) for (let db = -reach; db <= reach && !joined; db++)
-        joined = lineShare(xa + da, rowsOf[s - 1][4], xb + db, rowsOf[s][0]) >= BAR_LINK;
-      if (joined) { sure.add(a); sure.add(b); }
-    }
-    if (joined) systems[systems.length - 1].push(s); else systems.push([s]);
-  }
-  // Barlines matched across each system (the staff with the most barlines leads); a barline only one staff of
-  // a system has is not trusted, but a staff on its own still stands its barlines upright.
-  const obs = [];   // [x, y, group, sure]: points that belong in one upright line per group
-  let groupCount = 0;
-  for (const sys of systems) {
-    const ref = sys.reduce((m, s) => bars[s].length > bars[m].length ? s : m, sys[0]);
-    const groups = bars[ref].map(b => [[ref, b]]);
-    for (const s of sys) {
-      if (s === ref) continue;
-      for (const b of bars[s]) {
-        let best = -1, bestD = BAR_NEAR * sp;
-        // a system's start line goes with the start line, however far the two ends have drifted apart
-        const refStart = bars[ref].findIndex(r => sure.has(r));
-        if (sure.has(b) && refStart >= 0) best = refStart;
-        else bars[ref].forEach((r, i) => { const d = Math.abs(r.x - b.x); if (d < bestD && i !== refStart) { bestD = d; best = i; } });
-        if (best >= 0 && !groups[best].some(([t]) => t === s)) groups[best].push([s, b]);
-      }
-    }
-    for (const g of groups) {
-      if (sys.length > 1 && g.length < 2) continue;
-      for (const [s, b] of g) {
-        const r = rowsOf[s], mid = (r[0] + r[4]) / 2, slope = b.lean / Math.max(1, r[4] - r[0]);
-        for (const y of [r[0], r[2], r[4]]) obs.push([b.x + slope * (y - mid), y, groupCount, sure.has(b)]);
-      }
-      groupCount++;
-    }
-  }
-  if (groupCount < BAR_GROUPS_MIN) return 0;
-  // One smooth sideways move for the whole page, on a coarse grid of knots (blended in between), fitted so that
-  // each group's points land on one upright line: least squares, kept smooth by asking neighbouring knots to
-  // agree, and small. Points far off their line after a first fit (a barline matched wrongly) are dropped and
-  // the fit is made again.
-  const GX = BAR_GRID_X, GY = Math.max(4, Math.round(HT / (BAR_GRID_ROWS_PER_SPACE * sp))), N = GX * GY, U = N + groupCount;
-  const gx = x => Math.min(GX - 1.0001, Math.max(0, x / (OW - 1) * (GX - 1))), gy = y => Math.min(GY - 1.0001, Math.max(0, y / (HT - 1) * (GY - 1)));
-  const weights = (x, y) => {
-    const fx = gx(x), fy = gy(y), i = Math.floor(fx), j = Math.floor(fy), a = fx - i, b = fy - j;
-    return [[j * GX + i, (1 - a) * (1 - b)], [j * GX + i + 1, a * (1 - b)], [(j + 1) * GX + i, (1 - a) * b], [(j + 1) * GX + i + 1, a * b]];
-  };
-  let keep = obs.map(() => true), knotsMove = null;
-  for (let pass = 0; pass < 2; pass++) {
-    const A = new Float64Array(U * U), rhs = new Float64Array(U);
-    const addRow = (terms, value) => {   // one equation: sum of weight × unknown = value
-      for (const [p, wp] of terms) { rhs[p] += wp * value; for (const [q, wq] of terms) A[p * U + q] += wp * wq; }
-    };
-    obs.forEach(([x, y, g], k) => { if (keep[k]) addRow([...weights(x, y), [N + g, -1]], -x); });
-    const smooth = Math.sqrt(BAR_SMOOTH), small = Math.sqrt(BAR_SMALL);
-    for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
-      const k = j * GX + i;
-      if (i + 1 < GX) addRow([[k, smooth], [k + 1, -smooth]], 0);
-      if (j + 1 < GY) addRow([[k, smooth], [k + GX, -smooth]], 0);
-      addRow([[k, small]], 0);
-    }
-    for (let g = 0; g < groupCount; g++) A[(N + g) * U + N + g] += 1e-9;
-    const solved = solveLinear(A, rhs, U);
-    if (!solved) return 0;
-    knotsMove = solved;
-    const at = (x, y) => weights(x, y).reduce((t, [p, wp]) => t + wp * knotsMove[p], 0);
-    // a system's start line is never dropped: it is the line most worth standing upright, and the one farthest off
-    keep = obs.map(([x, y, g, isSure]) => isSure || Math.abs(x + at(x, y) - knotsMove[N + g]) < BAR_OFF * sp);
-  }
-  let largest = 0; for (let k = 0; k < N; k++) largest = Math.max(largest, Math.abs(knotsMove[k]));
-  if (largest < 0.75 || largest > BAR_MOST * sp) return 0;
-  if (findOnly) return { count: groupCount, moveAt: (x, y) => { let d = 0; for (const [p, wp] of weights(x, y)) d += wp * knotsMove[p]; return d; } };
-  // redraw each row from the moved columns
-  const row = new Uint8Array(OW), move = new Float32Array(OW);
-  for (let y = 0; y < HT; y++) {
-    let biggest = 0;
-    for (let x = 0; x < OW; x++) { let d = 0; for (const [p, wp] of weights(x, y)) d += wp * knotsMove[p]; move[x] = d; if (Math.abs(d) > biggest) biggest = Math.abs(d); }
-    if (biggest < 0.05) continue;
-    const o = y * OW;
-    for (let x = 0; x < OW; x++) {
-      const src = x - move[x], i = Math.floor(src), f = src - i;
-      row[x] = i < 0 || i >= OW - 1 ? 255 : v[o + i] * (1 - f) + v[o + i + 1] * f;
-    }
-    v.set(row, o);
-  }
-  return groupCount;
-}
-
-// Solves A·u = b (A: n × n, row by row; changed in place) by elimination with the largest pivot; null if singular.
-function solveLinear(A, b, n) {
-  const u = Float64Array.from(b);
-  for (let c = 0; c < n; c++) {
-    let p = c; for (let r = c + 1; r < n; r++) if (Math.abs(A[r * n + c]) > Math.abs(A[p * n + c])) p = r;
-    if (Math.abs(A[p * n + c]) < 1e-12) return null;
-    if (p !== c) { for (let k = 0; k < n; k++) { const t = A[c * n + k]; A[c * n + k] = A[p * n + k]; A[p * n + k] = t; } const t = u[c]; u[c] = u[p]; u[p] = t; }
-    for (let r = c + 1; r < n; r++) {
-      const f = A[r * n + c] / A[c * n + c]; if (!f) continue;
-      for (let k = c; k < n; k++) A[r * n + k] -= f * A[c * n + k];
-      u[r] -= f * u[c];
-    }
-  }
-  for (let c = n - 1; c >= 0; c--) { let t = u[c]; for (let k = c + 1; k < n; k++) t -= A[c * n + k] * u[k]; u[c] = t / A[c * n + c]; }
-  return u;
-}
-
-// The staff ends down one side of a preflattened page, as a gentle curve (at most a cubic): the staff
-// farthest from the curve is set aside, again and again, until every one left is within END_FIT_NEAR px.
-// null when fewer than `enough` staves are left (the ends are too ragged to trust). Above the first staff
-// and below the last the curve keeps its end value (no running on past the music).
-function endsBend(yv, xv, enough) {
-  const keep = new Uint8Array(yv.length).fill(1);
-  let count = yv.length;
-  while (count >= enough) {
-    const fit = polyfit(yv, xv, keep, count >= 6 ? 3 : count >= 4 ? 2 : 1);
-    let worst = -1, worstOff = 0, lo = Infinity, hi = -Infinity;
-    for (let k = 0; k < yv.length; k++) {
-      if (!keep[k]) continue;
-      lo = Math.min(lo, yv[k]); hi = Math.max(hi, yv[k]);
-      const off = Math.abs(fit.f(yv[k]) - xv[k]);
-      if (off > worstOff) { worstOff = off; worst = k; }
-    }
-    if (worstOff <= END_FIT_NEAR) return y => fit.f(y < lo ? lo : y > hi ? hi : y);
-    keep[worst] = 0; count--;
-  }
-  return null;
-}
-
 function endFit(yv, xv) {
   let best = null, bestN = -1;
   for (let i = 0; i < yv.length; i++) for (let j = i + 1; j < yv.length; j++) {
@@ -609,28 +412,11 @@ function flattenPage(src, opt, log) {
   const fL = noStaves ? () => 0.1 * w : endFit(sYM, sXL), fR = noStaves ? () => 0.9 * w : endFit(sYM, sXR);
   const XL = ym.map(fL), XR = ym.map(fR);
   const staffSrc = median(XR.map((v, i) => v - XL[i]));
-  // A preflattened page whose staff ends still drift (a photo taken a little sideways, so the systems
-  // narrow toward one edge, Sean's photos Dec 14, 2026): printed systems all end at the same margins,
-  // so each row is stretched until its staff ends meet the page's usual ones. The ends are the fitted
-  // lines above (fL, fR: a short last system or an indented first one doesn't follow them and is left
-  // as printed). Only when most staves agree with the fit, and only by a little.
-  // The ends may bend (a corner curling away) rather than slant, so they get their own fit here, one
-  // that follows a gentle curve; fL and fR stay as they are for everything else.
-  // opt.source with the joint correction (docs/ENGINE-PLAN.md, Milestone 2): sideways faults are not patched
-  // here (no row stretch, no separate barline step); one solver puts them right further down.
+  // A preflattened page that comes with its photo (opt.source) gets the joint correction further down
+  // (docs/ENGINE-PLAN.md, Milestone 2): every sideways fault is put right there, in one solve. Until Dec 17,
+  // 2026 a page without its photo had two repair steps of its own here (rows stretched to the margins, barlines
+  // stood upright); they made the zigzag system lines of the first phone scans and are gone.
   const joint = pre && !!opt.source && opt.joint !== false;
-  let lineUp = false, endL = null, endR = null, midL = 0, midR = 0;
-  if (pre && staves.length >= 3 && !joint) {
-    const enough = Math.max(3, Math.ceil(END_AGREE * staves.length));
-    endL = endsBend(sYM, sXL, enough);
-    endR = endsBend(sYM, sXR, enough);
-    if (endL && endR) {
-      const lefts = ym.map(endL), rights = ym.map(endR);
-      midL = median(lefts); midR = median(rights);
-      const most = Math.max(...lefts.map((l, i) => Math.abs((rights[i] - l) - (midR - midL)))) / (midR - midL);
-      lineUp = most > END_DRIFT_MIN && most < END_DRIFT_MAX;
-    }
-  }
   const edges = {};
   for (const which of pre ? [] : ['top', 'bot']) {
     const c0 = which === 'top' ? curves[0] : curves[curves.length - 1], ex = [], ey = [];
@@ -683,10 +469,8 @@ function flattenPage(src, opt, log) {
   // a preflattened sheet is sized to fill the page, whichever of its width or height gets there first
   if (pre) { sy = Math.min(opt.pageW * DPI / w, pageH / h); how = noStaves ? 'model' : 'staff'; }
   const guides = curves.slice(), GL = XL.slice(), GR = XR.slice(), Yk = ym.map(v => (v - ym[0]) * sy);
-  // Each guide's own staff ends for lining up (endL, endR), at the guide's height in the photo.
-  const LL = lineUp ? ym.map(endL) : null, LR = lineUp ? ym.map(endR) : null;
-  if (edges.top) { guides.unshift(edges.top.f); GL.unshift(fL(edges.top.y)); GR.unshift(fR(edges.top.y)); Yk.unshift(-edges.top.dist * sy); if (lineUp) { LL.unshift(endL(edges.top.y)); LR.unshift(endR(edges.top.y)); } }
-  if (edges.bot) { guides.push(edges.bot.f); GL.push(fL(edges.bot.y)); GR.push(fR(edges.bot.y)); Yk.push(Yk[Yk.length - 1] + edges.bot.dist * sy); if (lineUp) { LL.push(endL(edges.bot.y)); LR.push(endR(edges.bot.y)); } }
+  if (edges.top) { guides.unshift(edges.top.f); GL.unshift(fL(edges.top.y)); GR.unshift(fR(edges.top.y)); Yk.unshift(-edges.top.dist * sy); }
+  if (edges.bot) { guides.push(edges.bot.f); GL.push(fL(edges.bot.y)); GR.push(fR(edges.bot.y)); Yk.push(Yk[Yk.length - 1] + edges.bot.dist * sy); }
   const y0k = Yk[0]; for (let i = 0; i < Yk.length; i++) Yk[i] -= y0k;
   const K = guides.length;
   log('Flattening');
@@ -706,9 +490,7 @@ function flattenPage(src, opt, log) {
     for (let c = 0; c < bw; c++) {
       const j = jb + c, u = (j - X0) / Wr;
       for (let k = 0; k < K; k++) {
-        if (!pre) xk[k] = GL[k] + u * (GR[k] - GL[k]);
-        else if (lineUp) xk[k] = LL[k] + ((j / sy - midL) / (midR - midL)) * (LR[k] - LL[k]);
-        else xk[k] = j / sy;
+        xk[k] = pre ? j / sy : GL[k] + u * (GR[k] - GL[k]);
         yk[k] = guides[k](xk[k]);
       }
       let p = 0;
@@ -717,9 +499,7 @@ function flattenPage(src, opt, log) {
         if (Y <= Yk[0]) { a = 0; b = K > 1 ? 1 : 0; } else if (Y >= Yk[K - 1]) { a = K > 1 ? K - 2 : 0; b = K - 1; }
         else { while (p < K - 2 && Yk[p + 1] < Y) p++; a = p; b = p + 1; }
         const t = (Y - Yk[a]) / ((Yk[b] - Yk[a]) || 1);
-        // A lined-up page keeps the nearest staff's stretch above the first staff and below the last
-        // (the title moves with the top system), instead of carrying the change on past it.
-        mx[r * BW + c] = lineUp && Y <= Yk[0] ? xk[0] : lineUp && Y >= Yk[K - 1] ? xk[K - 1] : xk[a] + t * (xk[b] - xk[a]);
+        mx[r * BW + c] = xk[a] + t * (xk[b] - xk[a]);
         // above the first staff and below the last, a preflattened page keeps the nearest staff line's
         // shape (a parallel copy) instead of stretching the tiny difference between two lines a space apart
         my[r * BW + c] = pre && Y <= Yk[0] ? yk[0] + (Y - Yk[0]) / sy : pre && Y >= Yk[K - 1] ? yk[K - 1] + (Y - Yk[K - 1]) / sy : yk[a] + t * (yk[b] - yk[a]);
@@ -881,29 +661,16 @@ function flattenPage(src, opt, log) {
   return v;
   };
   let v = cleanUp(out, bad, clipOut);
-  // A preflattened page's barlines, put upright: each staff's five rows on the finished page, then alignBarlines.
-  let barlineMove = null;
-  if (pre && staves.length >= 1 && !opt.keepBarlines && !joint) {   // keepBarlines: for the tests, to see a page without this step
-    const first = edges.top ? 1 : 0, rowsOf = [];
-    for (let st = 0; st < staves.length; st++) {
-      const rows = []; for (let i = 0; i < 5; i++) rows.push(Math.round(Yk[first + st * 5 + i] + PADT));
-      if (rows[0] >= 0 && rows[4] < HT) rowsOf.push(rows);
-    }
-    // drawn once: the step only says how far to move what (it is done in the drawing below); else it redraws the page here
-    const lined = alignBarlines(v, OW, HT, rowsOf, spacing * sy, !!toFlat);
-    if (lined && toFlat) barlineMove = lined.moveAt;
-    if (lined) log(`Barlines stood upright: ${toFlat ? lined.count : lined}`);
-  }
   // Drawn once (docs/ENGINE-PLAN.md, Milestone 1): what was worked out on the flat copy (the straightening
-  // above, the barline moves) is followed back to the photo, the page is drawn from the photo in one go, and
-  // cleaned again. The page drawn from the flat copy, above, was only for finding things.
+  // above) is followed back to the photo, the page is drawn from the photo in one go, and cleaned again. The
+  // page drawn from the flat copy, above, was only for finding things.
   let straightened = null;   // what the joint correction went by (its stats), when it ran
   if (toFlat) {
     log('Drawing the page from the photo');
     const photo = { gray: opt.source.gray || grayOf(opt.source.rgba, opt.source.w, opt.source.h), w: opt.source.w, h: opt.source.h };
     // The joint correction (Milestone 2): on the page as first drawn, every barline, system start line and
     // staff line is found (find-lines.js) and one smooth correction in both directions is fitted to them all
-    // (solve-page.js). It replaces the row stretch and the barline step above, which are off on this path.
+    // (solve-page.js). (opt.joint: false leaves it out, to see what it does.)
     let pageToFlat = toFlat;
     if (joint && staves.length >= 1) {
       const first = edges.top ? 1 : 0;
@@ -914,7 +681,7 @@ function flattenPage(src, opt, log) {
       const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log);
       if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
     }
-    const drawn = drawOnce({ photo, toPhoto: opt.source.map, toFlat: pageToFlat, moveAt: joint ? null : barlineMove, flat: { w, h, junk, clips, cutTop, cutBot } });
+    const drawn = drawOnce({ photo, toPhoto: opt.source.map, toFlat: pageToFlat, flat: { w, h, junk, clips, cutTop, cutBot } });
     v = cleanUp(drawn.out, drawn.bad, drawn.clipOut);
   }
   let ct = HT, cb = 0;

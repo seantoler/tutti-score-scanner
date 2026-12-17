@@ -289,8 +289,10 @@ test('drawn from the photo, a skewed sheet comes out with its barlines upright',
   assert.ok(lean.count >= 16, `found only ${lean.count} barlines`);
   // (this coarse measure reads soft-edged lines to about 0.004; the solver's own test above is the exact one)
   assert.ok(lean.middle < 0.005, `the barlines still lean ${lean.middle.toFixed(4)} px per px (0.02 as photographed)`);
-  const old = await throughTheEngine(sheet(0.02), { joint: false });   // the way it was before: row stretch and barline step
-  assert.equal(old.straightened, null);
+  // without the correction (joint: false) nothing stands them upright: the page keeps the lean it was photographed with
+  const without = await throughTheEngine(sheet(0.02), { joint: false });
+  assert.equal(without.straightened, null);
+  assert.ok(barlineLean(without).middle > 0.015, `without the correction the barlines lean ${barlineLean(without).middle.toFixed(4)} px per px (0.02 as photographed)`);
 });
 
 test('drawn from the photo, a sheet that is straight already stays as it is', async () => {

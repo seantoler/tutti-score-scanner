@@ -17,8 +17,9 @@
 //   --model FILE.onnx         flatten each page first with the Flattener model (dewarp.onnx), then let the staves do the fine work
 //
 // With --model, for comparing (set in the environment): LOG=1 prints what the joint correction went by on each
-// page; NO_JOINT=1 leaves the joint correction out (the row stretch and barline step of before Dec 16, 2026
-// run instead); OLD_DRAW=1 also redraws from the model's flat copy, as before the page was drawn once.
+// page; NO_JOINT=1 leaves the joint correction out (the page comes out as the model and the fine pass leave
+// it: staff lines level, nothing stood upright); OLD_DRAW=1 also redraws from the model's flat copy, as before
+// the page was drawn once from the photo.
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';

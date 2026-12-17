@@ -1,5 +1,5 @@
 // plain-sheet.mjs — a made-up sheet of plain staves and barlines, and a measure of how far its barlines lean,
-// shared by the tests of standing barlines upright (barlines.test.mjs, joint-correction.test.mjs).
+// used by the tests of standing barlines upright (joint-correction.test.mjs).
 
 const PAPER = 235, INK = 25, WIDTH = 2400, HEIGHT = 3200, GAP = 22, THICK = 4;
 const STAFF_LEFT = 200, STAFF_RIGHT = 2200, BARS = [200, 700, 1200, 1700, 2200];

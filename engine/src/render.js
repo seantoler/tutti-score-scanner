@@ -20,32 +20,23 @@ export function grayOf(rgba, w, h) {
  *   photo      { gray, w, h }: the photo the flat picture was made from
  *   toPhoto    gridMap: flat picture -> photo
  *   toFlat     columnMap: page -> flat picture
- *   moveAt     (x, row) => how far the print at that place of the page is to be moved sideways (pixels, to
- *              the right), or null. A pixel then shows what lay that far to its left.
  *   flat       { w, h, junk, clips, cutTop, cutBot }: what the engine found on the flat picture. junk marks
  *              what is not paper (table, binding) or was erased for its color; clips marks the erased
  *              colored things (a thumb, a clip); rows above cutTop and below cutBot are beyond the paper.
  * Returns { out, bad, clipOut }, each pageW x pageH: the grey page; 1 where there is nothing to show (to be
  * filled as paper); 1 where a colored thing was erased.
  */
-export function drawOnce({ photo, toPhoto, toFlat, moveAt, flat }) {
-  const { pageW, pageH, step, cols, columns } = toFlat;
+export function drawOnce({ photo, toPhoto, toFlat, flat }) {
+  const { pageW, pageH } = toFlat;
   const { gray, w: photoW, h: photoH } = photo;
   const { w, h, junk, clips, cutTop, cutBot } = flat;
   const out = new Uint8Array(pageW * pageH), bad = new Uint8Array(pageW * pageH), clipOut = new Uint8Array(pageW * pageH);
-  const place = new Float32Array(2), moves = new Float32Array(cols);
+  const place = new Float32Array(2);
   const wx = new Float32Array(4), wy = new Float32Array(4);
   for (let row = 0; row < pageH; row++) {
-    if (moveAt) for (let k = 0; k < cols; k++) moves[k] = moveAt(columns[k], row);
     for (let x = 0; x < pageW; x++) {
       const o = row * pageW + x;
-      let from = x;
-      if (moveAt) {   // the move changes smoothly: it is worked out at the stored columns and read between them
-        const k = Math.min(cols - 2, (x / step) | 0), x0 = columns[k], a = (x - x0) / (columns[k + 1] - x0);
-        from = x - (moves[k] * (1 - a) + moves[k + 1] * a);
-        if (from < 0 || from > pageW - 1) { bad[o] = 1; continue; }
-      }
-      columnMapAt(toFlat, from, row, place);
+      columnMapAt(toFlat, x, row, place);
       const fx = place[0], fy = place[1];
       if (fx < 0 || fy < 0 || fx >= w - 1 || fy >= h - 1 || fy < cutTop || fy > cutBot) { bad[o] = 1; continue; }
       const nearest = ((fy + 0.5) | 0) * w + ((fx + 0.5) | 0);

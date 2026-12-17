@@ -71,22 +71,22 @@ function patternAndMaps() {
 
 test('drawn through maps that move nothing, the page is the photo', () => {
   const { w, h, gray, toPhoto, toFlat, flat } = patternAndMaps();
-  const { out, bad } = drawOnce({ photo: { gray, w, h }, toPhoto, toFlat, moveAt: null, flat });
+  const { out, bad } = drawOnce({ photo: { gray, w, h }, toPhoto, toFlat, flat });
   let worst = 0;
   // (the outer few pixels are left out: past the grid's outermost points the model's map runs on level, so the edge is not the photo's)
   for (let y = 12; y < h - 12; y++) for (let x = 12; x < w - 12; x++) { assert.equal(bad[y * w + x], 0); worst = Math.max(worst, Math.abs(out[y * w + x] - gray[y * w + x])); }
   assert.ok(worst <= 1, `a pixel differs from the photo by ${worst}`);
 });
 
-test('a sideways move shows each pixel what lay that far to its left; erased places are marked, not drawn', () => {
+test('erased places are marked, not drawn', () => {
   const { w, h, gray, toPhoto, toFlat, flat } = patternAndMaps();
   for (let y = 40; y < 60; y++) for (let x = 100; x < 120; x++) { flat.junk[y * w + x] = 1; flat.clips[y * w + x] = 1; }
-  const { out, bad, clipOut } = drawOnce({ photo: { gray, w, h }, toPhoto, toFlat, moveAt: () => 3, flat });
+  const { out, bad, clipOut } = drawOnce({ photo: { gray, w, h }, toPhoto, toFlat, flat });
   let worst = 0;
-  for (let y = 12; y < h - 12; y++) for (let x = 16; x < w - 12; x++) if (!bad[y * w + x]) worst = Math.max(worst, Math.abs(out[y * w + x] - gray[y * w + x - 3]));
-  assert.ok(worst <= 1, `a moved pixel differs by ${worst}`);
-  assert.equal(bad[50 * w + 113], 1); assert.equal(clipOut[50 * w + 113], 1);   // flat (110, 50) is shown at page (113, 50)
-  assert.equal(bad[50 * w + 90], 0);
+  for (let y = 12; y < h - 12; y++) for (let x = 12; x < w - 12; x++) if (!bad[y * w + x]) worst = Math.max(worst, Math.abs(out[y * w + x] - gray[y * w + x]));
+  assert.ok(worst <= 1, `a pixel that was drawn differs from the photo by ${worst}`);
+  assert.equal(bad[50 * w + 110], 1); assert.equal(clipOut[50 * w + 110], 1);
+  assert.equal(bad[50 * w + 90], 0); assert.equal(clipOut[50 * w + 90], 0);
 });
 
 test('with the photo handed on, the engine draws the page from it: same page, same size, set on the sheet as it is', async () => {
