@@ -349,3 +349,14 @@ to Know You p. 101, the 2.1 px above.
 
 `npm run test:ruler`: 42 checks pass (22 more, for the corrections; the ruler as it was fails 11 of them).
 `npm test` 63/63, `check` 10/10 and `check:model` 12/12 are untouched (no engine change).
+
+## Dec 17, 2026: the old row stretch and barline step deleted
+
+`lineUp`/`endsBend` and `alignBarlines` (PR #20 and #21), with `solveLinear` and the sideways move in the
+drawing step that only they used: 233 lines out of `score-engine.js`, and their two test files. They had not
+run in the app since Milestone 2 (the app always hands the photo on, and the joint correction takes their place).
+
+Before and after, the same photos: all 27 PDFs that `npm run check` (10 sets), `check:model` (12 sets) and
+`check:ruler` (5 sets, 25 pages) write are the same files, byte for byte. `check` 10/10, `check:model` 12/12,
+`check:ruler` 20 pages of 25 within the bar, 5 with a known miss, none new. `npm test` 58/58 (the five tests of
+the two deleted steps are gone; one check added: without the correction a leaning sheet keeps its lean).
