@@ -5,7 +5,12 @@
 //   - online, each file comes fresh from the site, and a copy is kept;
 //   - offline, the kept copy is used.
 // So an update reaches the app the next time it is opened online, and
-// there is no list of files to keep up to date by hand. Only the app's own
+// there is no list of files to keep up to date by hand. "Fresh" means the
+// site is asked every time whether the file has changed (it answers "no
+// change" in a few bytes when it has not): left to itself the browser
+// keeps a file from GitHub Pages for ten minutes without asking, so for
+// ten minutes after an update a reload still showed the old app (Sean,
+// Dec 17, 2026). Only the app's own
 // files are kept; photos and pages never pass through here (they live in
 // the browser's database on this device).
 
@@ -34,7 +39,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
     try {
-      const response = await fetch(request);
+      // (asked by address: a page load's own request cannot be sent again with other settings)
+      const response = await fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' });
       if (response.ok) cache.put(request, response.clone());
       return response;
     } catch (error) {
