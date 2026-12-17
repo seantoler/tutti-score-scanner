@@ -101,8 +101,9 @@ page edges, and is one 31 MB file where ArbDR needs three.
   and on several (checked in Chrome on one made-up input: the 2,790 numbers it returns are identical), so
   the pages do not change.
 - To time it on a phone or tablet, open the app with `?timing` on the end of its address
-  (`http://…:8080/app/?timing`): a message after each photo gives the seconds, split into model and
-  engine, and says how many threads (cores) the model used. `?timing&threads=1` (or 2, 3, …) sets that
+  (`http://…:8080/app/?timing`): a message after each photo gives the seconds, split into reading
+  the photo, the model, the engine and the page's small picture, and says how many threads (cores) the model
+  used. `?timing&threads=1` (or 2, 3, …) sets that
   number, for comparing; in Safari it is the way to try more than one. `?timing&onepass` tries the quicker
   way, where the model sees each page once instead of twice. **Not good enough** (measured Dec 17, 2026 with
   the ruler on the 25 pages that have the publisher's PDF): most pages read the same, but four fall outside

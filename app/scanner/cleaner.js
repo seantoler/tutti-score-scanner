@@ -316,7 +316,10 @@ export function createCleaner(host) {
     }
     if (SHOW_TIMING && answer && answer.timing) {
       const seconds = (milliseconds) => (milliseconds / 1000).toFixed(1);
-      const how = answer.timing.usedModel ? `model ${seconds(answer.timing.model)} s on ${answer.timing.threads === 1 ? '1 thread' : `${answer.timing.threads} threads`}, engine ${seconds(answer.timing.engine)} s` : 'engine alone, no model file';
+      const parts = [`reading ${seconds(answer.timing.read)} s`];
+      if (answer.timing.usedModel) parts.push(`model ${seconds(answer.timing.model)} s on ${answer.timing.threads === 1 ? '1 thread' : `${answer.timing.threads} threads`}`);
+      parts.push(answer.timing.usedModel ? `engine ${seconds(answer.timing.engine)} s` : `engine alone ${seconds(answer.timing.engine)} s, no model file`, `preview ${seconds(answer.timing.preview)} s`);
+      const how = parts.join(', ');
       host.toast({ kind: 'success', text: `Photo ${photoNumber}: ${seconds(answer.timing.total)} s (${how}).` }); // fades by itself
     }
     const failedHere = replacements.filter((made) => made.failed);

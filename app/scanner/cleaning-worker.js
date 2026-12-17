@@ -196,7 +196,9 @@ async function clean(message) {
   const { job } = message;
   const progress = (fraction) => postMessage({ type: 'progress', job, fraction });
   progress(0.05);
+  const readStarted = performance.now();
   const { rgba, width, height, layout } = await readPhoto(message.photo);
+  const readTime = performance.now() - readStarted;
   progress(0.2);
 
   const options = { profile: 'phone', eraseColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
@@ -231,8 +233,7 @@ async function clean(message) {
       progress(Math.min(0.9, 0.2 + reports * 0.06));
     });
   }
-  const totalTime = performance.now() - started;
-  const timing = { total: totalTime, model: modelTime, engine: totalTime - modelTime, usedModel: Boolean(infer), threads: infer ? infer.threads : 0 };
+  const workTime = performance.now() - started;
 
   const cleanedWidths = pages.filter((page) => !page.error);
   const staffWidth = sharedStaffWidth([...message.otherWidths, ...cleanedWidths]);
@@ -248,6 +249,13 @@ async function clean(message) {
     answer.push({ side: page.side, data, preview, staffWidth });
     handOver.push(data.pixels);
   }
+  // How long each part took, for the ?timing message: reading the photo (opening it, turning it upright),
+  // the model, the engine, and making the small picture of each page.
+  const previewTime = performance.now() - started - workTime;
+  const timing = {
+    total: readTime + workTime + previewTime, read: readTime, model: modelTime, engine: workTime - modelTime, preview: previewTime,
+    usedModel: Boolean(infer), threads: infer ? infer.threads : 0,
+  };
   postMessage({ type: 'cleaned', job, rotation: layout.rot, pages: answer, timing }, handOver);
 }
 
