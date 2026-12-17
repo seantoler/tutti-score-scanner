@@ -14,12 +14,16 @@
 // with × (Composers since Sean, Dec 14, 2026: one name each, so each can be
 // suggested and found on its own).
 
-import { element } from './dom.js';
+import { element, onTouchScreen } from './dom.js';
 import { attachSuggestions } from './suggest.js';
 import { choicesFor, compareWords, composersOf, namesAsLine } from './pieces.js';
 import { COMMON_KEYS, COMMON_VOICE_TYPES, COMMON_INSTRUMENTS, withCommon } from './common-choices.js';
 
 let formCount = 0;
+
+// The window growing taller by this many CSS pixels at once is the phone's keyboard going away. (A keyboard
+// is 250 or more; the browser's address bar sliding out of the way is about 60.)
+const KEYBOARD_AT_LEAST = 150;
 
 // The values one text field has across the library, most used first.
 function libraryValues(pieces, field) {
@@ -46,6 +50,7 @@ function field(id, labelText, { required = false, help = '' } = {}) {
   input.id = id;
   input.type = 'text';
   input.autocapitalize = 'words';
+  input.enterKeyHint = 'done'; // the phone keyboard's key says Done and never moves to the next box by itself
   if (required) {
     input.required = true;
     input.setAttribute('aria-required', 'true');
@@ -203,6 +208,38 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
   });
 
   form.append(work.holder, composers.holder, book.holder, pair, voiceType.holder, instruments.holder, arrangement.holder);
+
+  if (onTouchScreen()) {
+    // The boxes that suggest nothing (Title, Pages in the book): Done puts the keyboard away, as in the others.
+    for (const plain of [titleInput, bookPages.input]) {
+      if (!plain) continue;
+      plain.addEventListener('keydown', (event) => {
+        if (event.key !== 'Enter') return;
+        event.preventDefault();
+        plain.blur();
+      }, { signal });
+    }
+    // The keyboard put away with the phone's Back gesture (or its own ⌄ key) leaves the box it was typing in
+    // focused: the page still thinks it is being typed in, so its suggestions stay open and the buttons
+    // pinned at the window's foot stay hidden (scanner.css hides them while a box has the keyboard). Sean,
+    // Dec 17, 2026: "the buttons at the bottom disappeared". The window growing much taller again while a
+    // box of this form is focused is the keyboard going away: the box is left, as if tapped away from.
+    const viewport = window.visualViewport;
+    if (viewport) {
+      let lastHeight = viewport.height;
+      let lastWidth = viewport.width;
+      viewport.addEventListener('resize', () => {
+        const grew = viewport.height - lastHeight;
+        const turned = Math.abs(viewport.width - lastWidth) > 1; // the phone was turned, or the page pinched smaller: not the keyboard
+        lastHeight = viewport.height;
+        lastWidth = viewport.width;
+        // (a keyboard is a third of the window or more; the address bar sliding away is far less)
+        if (turned || grew < KEYBOARD_AT_LEAST) return;
+        const focused = document.activeElement;
+        if (focused && focused.tagName === 'INPUT' && form.contains(focused)) focused.blur();
+      }, { signal });
+    }
+  }
 
   const suggest = (target, heading, noun, choices) => attachSuggestions({ input: target.input, heading, choices, signal });
   suggest(work, 'Works in your library', 'work', () => libraryValues(pieces, 'work'));

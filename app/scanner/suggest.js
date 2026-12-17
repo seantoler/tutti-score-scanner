@@ -6,11 +6,18 @@
 // kept, so new words need no "Add" line (Sean, Nov 30, 2026).
 //
 // Keyboard: ↓ and ↑ move through the list; Enter picks the lit one, or
-// with none lit keeps the words typed; either way the list closes and the
-// keyboard moves on to the next box. Escape closes it and keeps the words. Screen readers hear it as a combo box with a list
-// (role="combobox", aria-expanded, aria-activedescendant).
+// with none lit keeps the words typed; either way the list closes. Escape
+// closes it and keeps the words. Screen readers hear it as a combo box with
+// a list (role="combobox", aria-expanded, aria-activedescendant).
+//
+// Nothing moves the keyboard to another box by itself (Sean, Dec 17, 2026:
+// being sent on to the next box felt forced, most of all when that box had
+// nothing to go in it). On a phone, picking a suggestion or pressing the
+// keyboard's Done key puts the keyboard away, so the whole form shows again
+// and the next box is the one that is tapped. On a computer the keyboard
+// stays in the box, and Tab moves on as everywhere.
 
-import { element } from './dom.js';
+import { element, onTouchScreen } from './dom.js';
 
 let listCount = 0;
 
@@ -42,7 +49,7 @@ function withMatchInBold(value, typed) {
 //   heading      "Books in your library"
 //   choices()    [{ value, count? }] to suggest from, called each time the list opens
 //   onPick(value) optional: called with a picked choice, or the words typed when Enter is
-//                pressed (Instruments adds a chip and keeps the keyboard for the next one)
+//                pressed (Composers and Instruments add a chip and keep the keyboard for the next one)
 //   most         how many to show at once (8)
 //   signal       removes the listeners when the screen goes
 export function attachSuggestions({ input, heading, choices, onPick, most = 8, signal }) {
@@ -59,6 +66,11 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
   input.setAttribute('aria-controls', listId);
   input.setAttribute('aria-expanded', 'false');
   input.autocomplete = 'off';
+  // The phone keyboard's own key: without this a phone shows "Next" and moves to the next box itself,
+  // sending no Enter at all (a composer typed was added, and the keyboard jumped to Book before a
+  // second could be typed). A box that holds several shows Enter, which adds one and stays.
+  input.enterKeyHint = onPick ? 'enter' : 'done';
+  const touchScreen = onTouchScreen();
 
   let rows = [];
   let active = -1;
@@ -70,21 +82,23 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
     active = -1;
   }
 
-  // The keyboard goes to the form's next box (or button), as Tab would take it.
-  function moveOn() {
-    const all = input.form ? [...input.form.elements] : [];
-    const later = all.slice(all.indexOf(input) + 1);
-    const next = later.find((field) => !field.disabled && !field.hidden && field.type !== 'hidden' && field.tabIndex >= 0 && field.offsetParent !== null);
-    if (next) next.focus();
+  // This box is finished with: on a phone the keyboard is put away (the box is left), so the form
+  // and the buttons at the window's foot show again. On a computer the keyboard stays where it is.
+  function finish() {
+    close();
+    if (touchScreen) input.blur();
   }
 
-  // Keeps a value: a box with its own onPick (Instruments) handles it and keeps the
-  // keyboard for the next one; any other box moves the keyboard on.
+  // Keeps a value: a box with its own onPick (Composers, Instruments) handles it and keeps the
+  // keyboard for the next one; any other box is finished with.
   function pick(value) {
     input.value = value;
-    close();
-    if (onPick) onPick(value);
-    else moveOn();
+    if (onPick) {
+      close();
+      onPick(value);
+    } else {
+      finish();
+    }
   }
 
   function setActive(index) {
@@ -100,7 +114,6 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
 
   // On a phone the keyboard takes the bottom half of the screen: once it is up, the box
   // moves to the top of the window so its list shows under it (Sean, Dec 14, 2026).
-  const touchScreen = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
   let lifted = false;
   function liftBox() {
     if (!touchScreen || lifted) return;
@@ -174,7 +187,7 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
       // Never sends the form: Enter in these boxes means "keep this and go on".
       event.preventDefault();
       if (!box.hidden && active >= 0) pick(rows[active].value);
-      else if (onPick && !input.value.trim()) close();
+      else if (onPick && !input.value.trim()) finish();   // nothing more to add
       else pick(input.value.trim());
     } else if (event.key === 'Escape' && !box.hidden) {
       event.preventDefault();
