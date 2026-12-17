@@ -90,11 +90,26 @@ page edges, and is one 31 MB file where ArbDR needs three.
 - `app/scanner/cleaning-worker.js` looks for `app/models/flattener-dewarp.onnx`. With it, each page goes
   through the model and then the engine; without it, the engine works alone as before.
 - The model runs with a saved copy of ONNX Runtime Web in `app/vendor/onnxruntime/` (MIT, 15 MB,
-  one thread, served by the app itself).
+  served by the app itself).
+- **Several processor cores (Dec 17, 2026).** A browser lets a page use more than one core for this only
+  when the page is "cross-origin isolated": a promise, made by two lines in the heading of every file the
+  site sends, that the page loads nothing from other sites. GitHub Pages cannot send those lines, so the
+  service worker adds them (`app/service-worker.js`). From the second time the app is opened the model then
+  runs on up to four cores (never more than the device has); the first time, in the Android app (which has
+  no service worker) and in Safari it runs on one, as before. If a start on several cores fails or takes
+  over 30 seconds, it starts again on one. The model's answer is the same, number for number, on one core
+  and on several (checked in Chrome on one made-up input: the 2,790 numbers it returns are identical), so
+  the pages do not change.
 - To time it on a phone or tablet, open the app with `?timing` on the end of its address
-  (`http://…:8080/app/?timing`): a message after each photo gives the seconds, split into model and
-  engine. `?timing&onepass` tries the quicker way, where the model sees each page once instead of twice
-  (staff wobble 3.9% instead of 3.4% on 11 test pages; no difference seen by eye).
+  (`http://…:8080/app/?timing`): a message after each photo gives the seconds, split into reading
+  the photo, the model, the engine and the page's small picture, and says how many threads (cores) the model
+  used. `?timing&threads=1` (or 2, 3, …) sets that
+  number, for comparing; in Safari it is the way to try more than one. `?timing&onepass` tries the quicker
+  way, where the model sees each page once instead of twice. **Not good enough** (measured Dec 17, 2026 with
+  the ruler on the 25 pages that have the publisher's PDF): most pages read the same, but four fall outside
+  the bar, with a barline leaning 0.9° and standing 8.5 px to the side on one page, 1.0° and 4.4 px on
+  another, and staff lines wandering 8.3% and 12.0% on two more (shown twice: at most 0.22°, 2.1 px and
+  5.5%). So the model keeps seeing each page twice.
 - First trial, in a desktop test browser on a small server: about 9.5 s a page with the model
   (two passes), against 3.5 s with the engine alone. Phone and tablet times to come from Sean.
 - Still to decide: whether the 31 MB model file goes into the repository (needed for GitHub Pages).

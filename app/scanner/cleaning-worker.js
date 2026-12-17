@@ -4,8 +4,9 @@
 // It runs as a Web Worker (cleaner.js starts it) and does only image work:
 // it never touches storage or the screen. Two kinds of message come in:
 //
-//   { type: 'clean', job, photo, otherWidths, onePass }
+//   { type: 'clean', job, photo, otherWidths, onePass, threads }
 //       onePass (for timing trials): show the model the page once, not also mirrored.
+//       threads (for timing trials): how many threads the model is to use, where the page allows several.
 //       photo: the photo's Blob; otherWidths: the sizes ({ Wr, pre, ct, cb })
 //       of the piece's pages already cleaned, so the preview is sized like them.
 //       → { type: 'progress', job, fraction }   now and then, 0 to 1
@@ -52,25 +53,58 @@ const IOS_MOST_PIXELS = 16e6;        // iOS Safari draws nothing on a canvas ove
 const MODEL_FILE = new URL('../models/flattener-dewarp.onnx', import.meta.url);
 const RUNTIME_FOLDER = new URL('../vendor/onnxruntime/', import.meta.url);
 
+// How many processor cores the model may use at once. More than one needs the page to be "cross-origin
+// isolated", which the service worker sees to from the second visit on (service-worker.js); the Android app
+// has no service worker, so it stays at one. At most MOST_THREADS: a phone has a few fast cores and several
+// slow ones, and the slow ones hold the fast ones back. Safari stays at one until it has been tried on the
+// iPad (a model that cannot start there would leave every page waiting).
+const MOST_THREADS = 4;
+const THREADS_START_WITHIN = 30000; // a start with several threads that takes longer than this is given up
+function threadsFor(asked) {
+  if (!self.crossOriginIsolated) return 1;
+  const agent = self.navigator.userAgent || '';
+  const safari = /AppleWebKit/.test(agent) && !/Chrome|Chromium|Edg\//.test(agent);
+  if (safari && !asked) return 1;
+  const cores = self.navigator.hardwareConcurrency || 1;
+  return Math.max(1, Math.min(asked || MOST_THREADS, cores));
+}
+
+// Starts the model with a number of threads. `copy` names a fresh copy of the runtime, because one that
+// failed to start with several threads cannot be started again with one.
+async function startModel(bytes, threads, copy) {
+  const ort = await import(new URL(`ort.wasm.min.mjs${copy}`, RUNTIME_FOLDER).href);
+  ort.env.wasm.wasmPaths = RUNTIME_FOLDER.href;
+  ort.env.wasm.numThreads = threads;
+  const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
+  const inputName = session.inputNames[0];
+  const outputName = session.outputNames[0];
+  const infer = async (input) => {
+    const tensor = new ort.Tensor('float32', input, [1, 3, MODEL_INPUT.height, MODEL_INPUT.width]);
+    return (await session.run({ [inputName]: tensor }))[outputName].data;
+  };
+  infer.threads = ort.env.wasm.numThreads || 1; // (the runtime lowers it to 1 by itself where threads are not allowed)
+  return infer;
+}
+
 // The function that runs the model, or null when there is no model file or
 // it can't start here. Worked out once, the first time a photo is cleaned.
+//   askedThreads   for timing trials (?threads=2): how many threads to use, where the page allows more than one
 let modelReady = null;
-function loadModel() {
+function loadModel(askedThreads) {
   if (!modelReady) {
     modelReady = (async () => {
       const found = await fetch(MODEL_FILE);
       if (!found.ok) return null;
       const bytes = new Uint8Array(await found.arrayBuffer());
-      const ort = await import(new URL('ort.wasm.min.mjs', RUNTIME_FOLDER).href);
-      ort.env.wasm.wasmPaths = RUNTIME_FOLDER.href;
-      ort.env.wasm.numThreads = 1; // more threads need special server headers that GitHub Pages can't send
-      const session = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'] });
-      const inputName = session.inputNames[0];
-      const outputName = session.outputNames[0];
-      return async (input) => {
-        const tensor = new ort.Tensor('float32', input, [1, 3, MODEL_INPUT.height, MODEL_INPUT.width]);
-        return (await session.run({ [inputName]: tensor }))[outputName].data;
-      };
+      const threads = threadsFor(askedThreads);
+      if (threads > 1) {
+        // Several threads: if that fails or hangs, one thread, as before.
+        const slow = new Promise((resolve) => { setTimeout(() => resolve(null), THREADS_START_WITHIN); });
+        const started = await Promise.race([startModel(bytes, threads, '').catch(() => null), slow]);
+        if (started) return started;
+        return startModel(bytes, 1, '?single');
+      }
+      return startModel(bytes, 1, '');
     })().catch(() => null);
   }
   return modelReady;
@@ -162,14 +196,16 @@ async function clean(message) {
   const { job } = message;
   const progress = (fraction) => postMessage({ type: 'progress', job, fraction });
   progress(0.05);
+  const readStarted = performance.now();
   const { rgba, width, height, layout } = await readPhoto(message.photo);
+  const readTime = performance.now() - readStarted;
   progress(0.2);
 
   const options = { profile: 'phone', eraseColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
   const started = performance.now();
   let modelTime = 0;
   let pages;
-  const infer = await loadModel();
+  const infer = await loadModel(message.threads);
   if (infer) {
     // Each page: cut out of the photo, unrolled by the model, finished by the engine.
     pages = [];
@@ -197,8 +233,7 @@ async function clean(message) {
       progress(Math.min(0.9, 0.2 + reports * 0.06));
     });
   }
-  const totalTime = performance.now() - started;
-  const timing = { total: totalTime, model: modelTime, engine: totalTime - modelTime, usedModel: Boolean(infer) };
+  const workTime = performance.now() - started;
 
   const cleanedWidths = pages.filter((page) => !page.error);
   const staffWidth = sharedStaffWidth([...message.otherWidths, ...cleanedWidths]);
@@ -214,6 +249,13 @@ async function clean(message) {
     answer.push({ side: page.side, data, preview, staffWidth });
     handOver.push(data.pixels);
   }
+  // How long each part took, for the ?timing message: reading the photo (opening it, turning it upright),
+  // the model, the engine, and making the small picture of each page.
+  const previewTime = performance.now() - started - workTime;
+  const timing = {
+    total: readTime + workTime + previewTime, read: readTime, model: modelTime, engine: workTime - modelTime, preview: previewTime,
+    usedModel: Boolean(infer), threads: infer ? infer.threads : 0,
+  };
   postMessage({ type: 'cleaned', job, rotation: layout.rot, pages: answer, timing }, handOver);
 }
 
@@ -247,7 +289,7 @@ async function makePdf(message) {
 
 // Loads the model ahead of the first photo (the app asks as soon as it opens).
 async function warm(message) {
-  const ready = Boolean(await loadModel());
+  const ready = Boolean(await loadModel(message.threads));
   postMessage({ type: 'warmed', job: message.job, usedModel: ready });
 }
 

@@ -16,6 +16,22 @@
 
 const CACHE_NAME = 'tutti-score-scanner';
 
+// Every file is handed to the page with two extra lines in its heading that make the page "cross-origin
+// isolated": a promise to the browser that the app loads nothing from other sites (it never does: no uploads,
+// no outside calls). In return the browser lets the flattening model use several processor cores at once
+// instead of one (cleaning-worker.js). GitHub Pages cannot send those lines itself, so they are added here.
+// They take effect from the first time the app is opened with this service worker in charge, which is the
+// second visit; until then the model runs on one core, as it always did.
+function isolated(response) {
+  // (an answer with no body to pass on, or one from another site, goes through as it is)
+  if (!response || response.status === 0 || response.status === 204 || response.status === 205 || response.status === 304) return response;
+  if (response.redirected) return response; // (left as it was: its address is part of the answer)
+  const headers = new Headers(response.headers);
+  headers.set('Cross-Origin-Opener-Policy', 'same-origin');
+  headers.set('Cross-Origin-Embedder-Policy', 'require-corp');
+  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+}
+
 // Kept at once, so the app opens offline after one visit and can clean
 // photos offline even before it has cleaned any (the cleaning worker and
 // the engine are only fetched when the first photo comes in).
@@ -42,10 +58,12 @@ self.addEventListener('fetch', (event) => {
       // (asked by address: a page load's own request cannot be sent again with other settings)
       const response = await fetch(request.url, { cache: 'no-cache', credentials: 'same-origin' });
       if (response.ok) cache.put(request, response.clone());
-      return response;
+      return isolated(response);
     } catch (error) {
-      const kept = await cache.match(request, { ignoreSearch: request.mode === 'navigate' });
-      if (kept) return kept;
+      // (the exact address first; then the same file whatever follows its "?": the app's files do not
+      // depend on that part, and the model's runtime is asked for with one when it has to start again)
+      const kept = (await cache.match(request, { ignoreSearch: request.mode === 'navigate' })) || (await cache.match(request, { ignoreSearch: true }));
+      if (kept) return isolated(kept);
       throw error;
     }
   })());
