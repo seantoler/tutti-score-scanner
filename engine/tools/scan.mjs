@@ -19,7 +19,8 @@
 // With --model, for comparing (set in the environment): LOG=1 prints what the joint correction went by on each
 // page; NO_JOINT=1 leaves the joint correction out (the page comes out as the model and the fine pass leave
 // it: staff lines level, nothing stood upright); OLD_DRAW=1 also redraws from the model's flat copy, as before
-// the page was drawn once from the photo.
+// the page was drawn once from the photo; FULL_WORKING_COPY=1 cleans the working copy (the page
+// drawn from the flat copy, only used for finding lines) in full, as it was until Dec 17, 2026.
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
@@ -85,7 +86,7 @@ for (const f of files) {
       const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map } : undefined;
       // LOG=1 and NO_JOINT=1: see the top of this file
       const say = process.env.LOG ? text => { if (/correction|Finding barlines/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
-      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, joint: !process.env.NO_JOINT }, say);
+      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY }, say);
       out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });
     }
   } else out = processImage(full.data, full.w, full.h, { layout: 'auto', eraseColor: true, pageW, pageH, parts, profile: opt.profile, preflattened: opt.flat });
