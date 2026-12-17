@@ -32,6 +32,7 @@ BAR = {
     'wobble':  {'good': 5.0,  'limit': 5.0},     # percent of a staff space
     'spacing': {'good': 5.0,  'limit': 5.0},     # percent of a staff space
     'vs_pdf':  {'good': 2.0,  'limit': 5.0},     # pixels: typical, and 95 in 100 points
+    'margins': {'good': 8.0,  'limit': 8.0},     # pixels (half a staff space): how far any staff's end is from lining up with the others as in the PDF
 }
 
 
@@ -488,10 +489,33 @@ def build_lines(dark, ink, staves, known_systems=None):
 
 # ---------------------------------------------------------------- one page
 
+def staff_end(ink, staff, side):
+    """The column where a staff's lines begin (side -1) or end (side 1), to a pixel: each line's ink is followed
+    outward from three staff spaces inside the staff until it stops; the middle value of the five."""
+    height, width = ink.shape
+    ends = []
+    for line in range(5):
+        x = int(round(min(width - 1, max(0, (staff['left'] if side < 0 else staff['right']) - side * 3 * staff['space']))))
+        row = int(round(staff_row(staff, line, x)))
+        onto = next((step for step in (0, 1, -1, 2, -2) if 0 <= row + step < height and ink[row + step, x]), None)
+        if onto is None: continue
+        row += onto
+        missed, last = 0, x
+        while 0 < x < width - 1 and missed < 3:
+            x += side
+            step = next((step for step in (0, 1, -1) if 0 <= row + step < height and ink[row + step, x]), None)
+            if step is None: missed += 1; continue
+            row += step; missed = 0; last = x
+        ends.append(last)
+    return float(np.median(ends)) if len(ends) >= 3 else None
+
+
 def measure_page(gray):
     dark, ink = darkness_of(gray)
     staves = find_staves(dark, ink)
-    for staff in staves: measure_staff(staff)
+    for staff in staves:
+        measure_staff(staff)
+        staff['left_end'], staff['right_end'] = staff_end(ink, staff, -1), staff_end(ink, staff, 1)
     find_upright_segments(dark, ink, staves)
     lines, system_of = build_lines(dark, ink, staves)
     return {'gray': gray, 'dark': dark, 'ink': ink, 'staves': staves, 'lines': lines, 'system_of': system_of}
@@ -514,7 +538,7 @@ def summary(page):
            'jog': typical_and_worst([line['jog'] for line in lines]),
            'wobble': typical_and_worst([staff['wobble'] for staff in page['staves']]),
            'spacing': typical_and_worst([staff['spacing'] for staff in page['staves']])}
-    for key in ('vs_pdf', 'found', 'false'):
+    for key in ('vs_pdf', 'found', 'false', 'margins'):
         if key in page: out[key] = page[key]
     return out
 
@@ -565,6 +589,16 @@ def compare_with_truth(page, truth):
     page['lines'], page['system_of'] = build_lines(page['dark'], page['ink'], page['staves'], systems)
     ours, theirs = [page['staves'][mine] for mine, _ in matched], [truth['staves'][published] for _, published in matched]
     if len(matched) < len(truth['staves']): page['note'] = f"{len(truth['staves']) - len(matched)} of the PDF's {len(truth['staves'])} staves not found"
+    # Margins: do the staves begin and end in line with each other as they do in the PDF (a first system set in
+    # there is set in as far here)? The PDF's ends are brought to our size by the usual staff width in each; what
+    # is left, for each staff, is how far its end stands from the others'. The worst on the left and on the right.
+    both = [(mine, published) for mine, published in zip(ours, theirs) if None not in (mine['left_end'], mine['right_end'], published['left_end'], published['right_end'])]
+    if len(both) >= 2:
+        size = np.median([mine['right_end'] - mine['left_end'] for mine, _ in both]) / np.median([published['right_end'] - published['left_end'] for _, published in both])
+        def worst(end):
+            off = np.array([mine[end] - size * published[end] for mine, published in both])
+            return float(np.abs(off - np.median(off)).max())
+        page['margins'] = (worst('left_end'), worst('right_end'))
     def staff_ends(staff):
         return [(staff['left'], staff_row(staff, 2, staff['left'])), (staff['right'], staff_row(staff, 2, staff['right']))]
     move = fit_whole_move([p for staff in theirs for p in staff_ends(staff)], [p for staff in ours for p in staff_ends(staff)])
@@ -656,6 +690,7 @@ def card_page_picture(page, title, card_width=2200, card_height=1700):
             ('Jog between staves: worst', number(s['jog'][1], 1, ' px'), passes('jog', s['jog'][1], s['jog'][1])),
             ('Staff-line wobble: worst', number(s['wobble'][1], 1, '%'), passes('wobble', s['wobble'][1], s['wobble'][1])),
             ('Staff spacing: worst', number(s['spacing'][1], 1, '%'), passes('spacing', s['spacing'][1], s['spacing'][1]))]
+    if s.get('margins'): rows.append(('Margins out of line: left / right', f"{number(s['margins'][0], 0, ' px')} / {number(s['margins'][1], 0, ' px')}", passes('margins', max(s['margins']), max(s['margins']))))
     if s.get('vs_pdf'): rows.append(('Against the PDF: typical / 95 in 100', f"{number(s['vs_pdf'][0], 1, ' px')} / {number(s['vs_pdf'][1], 1, ' px')}", passes('vs_pdf', *s['vs_pdf'])))
     if 'found' in s: rows.append(("PDF's lines found / ours not in the PDF", f"{100 * s['found']:.0f}% / {100 * s['false']:.0f}%", None))
     y = 100
@@ -694,8 +729,8 @@ def card_summary_picture(name, sources, card_width=2200, card_height=1700):
     draw = ImageDraw.Draw(sheet)
     draw.text((40, 30), f"Report card: {name}", font=font(44, True), fill=(20, 20, 20))
     draw.text((40, 92), 'Every page measured at the size of a finished 9 × 12 inch page at 300 dpi. "typ" is the middle value of a page\'s lines.', font=font(22), fill=(80, 80, 80))
-    heads = ['Source', 'Page', 'Lines', 'Tilt typ', 'Tilt worst', 'Bend typ', 'Bend worst', 'Jog worst', 'Wobble', 'Spacing', 'vs PDF typ', 'vs PDF 95%']
-    xs = [40, 330, 440, 560, 730, 920, 1090, 1280, 1450, 1620, 1790, 1980]
+    heads = ['Source', 'Page', 'Lines', 'Tilt typ', 'Tilt worst', 'Bend typ', 'Bend worst', 'Jog worst', 'Wobble', 'Spacing', 'Margins L / R', 'vs PDF typ', 'vs PDF 95%']
+    xs = [40, 330, 420, 510, 650, 810, 950, 1110, 1260, 1400, 1540, 1750, 1950]
     y = 150
     for head, x in zip(heads, xs): draw.text((x, y), head, font=font(22, True), fill=(20, 20, 20))
     y += 40; draw.line([(40, y - 6), (card_width - 40, y - 6)], fill=(150, 150, 150))
@@ -711,12 +746,13 @@ def card_summary_picture(name, sources, card_width=2200, card_height=1700):
             cell(xs[7], number(s['jog'][1], 1), None if s['jog'][1] is None else s['jog'][1] <= BAR['jog']['limit'])
             cell(xs[8], number(s['wobble'][1], 1, '%'), None if s['wobble'][1] is None else s['wobble'][1] <= BAR['wobble']['limit'])
             cell(xs[9], number(s['spacing'][1], 1, '%'), None if s['spacing'][1] is None else s['spacing'][1] <= BAR['spacing']['limit'])
-            versus = s.get('vs_pdf')
-            cell(xs[10], number(versus[0], 1) if versus else '–', None if not versus else versus[0] <= BAR['vs_pdf']['good'])
-            cell(xs[11], number(versus[1], 1) if versus else '–', None if not versus else versus[1] <= BAR['vs_pdf']['limit'])
+            margins, versus = s.get('margins'), s.get('vs_pdf')
+            cell(xs[10], f"{margins[0]:.0f} / {margins[1]:.0f}" if margins else '–', None if not margins else max(margins) <= BAR['margins']['limit'])
+            cell(xs[11], number(versus[0], 1) if versus else '–', None if not versus else versus[0] <= BAR['vs_pdf']['good'])
+            cell(xs[12], number(versus[1], 1) if versus else '–', None if not versus else versus[1] <= BAR['vs_pdf']['limit'])
             y += 34
         y += 14
-    draw.text((40, card_height - 40), 'Tilt in degrees; bend, jog and "vs PDF" in pixels; wobble and spacing in percent of the gap between two staff lines. Green passes the bar, red does not.', font=font(18), fill=(110, 110, 110))
+    draw.text((40, card_height - 40), 'Tilt in degrees; bend, jog, margins and "vs PDF" in pixels; wobble and spacing in percent of the gap between two staff lines. Green passes the bar, red does not.', font=font(18), fill=(110, 110, 110))
     return sheet
 
 
@@ -724,11 +760,12 @@ def card_summary_picture(name, sources, card_width=2200, card_height=1700):
 
 def print_table(label, pages):
     print(f"\n{label}")
-    print('  page lines   tilt typ/worst     bend typ/worst    jog worst   wobble  spacing   vs PDF typ/95%')
+    print('  page lines   tilt typ/worst     bend typ/worst    jog worst   wobble  spacing  margins L/R   vs PDF typ/95%')
     for index, page in enumerate(pages, 1):
         s = summary(page)
         versus = f"{s['vs_pdf'][0]:5.1f} /{s['vs_pdf'][1]:5.1f}" if s.get('vs_pdf') else '      –'
-        print(f"  {index:4d} {s['lines']:5d}   {number(s['tilt'][0], 2):>5}° /{number(s['tilt'][1], 2):>5}°   {number(s['bend'][0], 1):>5} /{number(s['bend'][1], 1):>5} px   {number(s['jog'][1], 1):>6} px   {number(s['wobble'][1], 1):>5}%  {number(s['spacing'][1], 1):>5}%   {versus}"
+        margins = f"{s['margins'][0]:.0f} / {s['margins'][1]:.0f} px" if s.get('margins') else '–'
+        print(f"  {index:4d} {s['lines']:5d}   {number(s['tilt'][0], 2):>5}° /{number(s['tilt'][1], 2):>5}°   {number(s['bend'][0], 1):>5} /{number(s['bend'][1], 1):>5} px   {number(s['jog'][1], 1):>6} px   {number(s['wobble'][1], 1):>5}%  {number(s['spacing'][1], 1):>5}%  {margins:>11}   {versus}"
               + (f"   [{page['note']}]" if page.get('note') else ''))
 
 

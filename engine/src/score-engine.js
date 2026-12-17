@@ -911,7 +911,7 @@ function flattenPage(src, opt, log) {
         .filter(staff => staff.rows[0] >= 0 && staff.rows[4] < HT);
       log('Finding barlines and system lines');
       const lines = findLines(v, OW, HT, pageStaves);
-      const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, log);
+      const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log);
       if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
     }
     const drawn = drawOnce({ photo, toPhoto: opt.source.map, toFlat: pageToFlat, moveAt: joint ? null : barlineMove, flat: { w, h, junk, clips, cutTop, cutBot } });

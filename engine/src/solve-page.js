@@ -36,7 +36,13 @@ const LEVEL_TOGETHER = 4;       // how much it costs for a staff's neighboring l
 const SMALL = 0.0005;           // how much moving anything at all costs (keeps the page where it is, where no line says otherwise)
 const OFF_UPRIGHT = 2.5;        // px: a reading this far off its line after the fit is set aside...
 const OFF_LEVEL = 1.0;          // ...and a staff-line reading this far off its row (a note or a slur was read with it)
-const MOST = 3;                 // staff spaces: no correction moves anything farther than this, or it is not used
+const MOST = 3;                 // staff spaces: no up-and-down correction moves anything farther than this, or it is not used
+const MOST_SIDEWAYS = 6;        // ...and no sideways correction farther than this (lining systems up at the margins takes more)
+// Systems share their margins: the staves of every system begin on one column and end on one column, except a
+// system that is meant to be short (the first system of a piece is set in; a last one may end early). How those
+// are told apart: sharedMargins, below. In staff spaces.
+const SET_IN = 3, STICKS_OUT = 7;
+const ON_MARGIN = 10;           // how firmly the line that starts a system is held to the left margin's column
 const LATTICE_ALONG = 8, LATTICE_DOWN = 2;   // the finished correction is stored every 8 pixels along and every 2 down
 
 // A smooth surface over the page, held by knots (numbered row by row) pitchX apart along and pitchY apart down.
@@ -60,7 +66,8 @@ function surface(pageW, pageH, pitchX, pitchY) {
  * first, from the band's answer for each of them (a Schur complement). */
 export function leastSquares(count, halfBand, extraCount = 0) {
   const width = halfBand + 1, band = new Float64Array(count * width), right = new Float64Array(count);
-  const ties = Array.from({ length: extraCount }, () => new Float64Array(count)), own = new Float64Array(extraCount), rightExtra = new Float64Array(extraCount);
+  const ties = Array.from({ length: extraCount }, () => new Float64Array(count)), rightExtra = new Float64Array(extraCount);
+  const own = Array.from({ length: extraCount }, () => new Float64Array(extraCount));   // the extras' sums among themselves
   return {
     // terms: [unknown, factor, unknown, factor, ...]; extra: the number of an extra unknown (or -1) and its factor
     add(terms, value, weight = 1, extra = -1, extraFactor = 0) {
@@ -71,7 +78,12 @@ export function leastSquares(count, halfBand, extraCount = 0) {
         for (let b = 0; b < terms.length; b += 2) { const j = terms[b]; if (j <= i) band[i * width + j - i + halfBand] += fi * terms[b + 1]; }
         if (extra >= 0) ties[extra][i] += fi * extraFactor;
       }
-      if (extra >= 0) { own[extra] += w2 * extraFactor * extraFactor; rightExtra[extra] += w2 * extraFactor * value; }
+      if (extra >= 0) { own[extra][extra] += w2 * extraFactor * extraFactor; rightExtra[extra] += w2 * extraFactor * value; }
+    },
+    // the wish that two extras be equal
+    tie(first, second, weight = 1) {
+      const w2 = weight * weight;
+      own[first][first] += w2; own[second][second] += w2; own[first][second] -= w2; own[second][first] -= w2;
     },
     solve() {   // -> { main, extras }
       for (let i = 0; i < count; i++) {   // band = L Lt, in place
@@ -103,7 +115,7 @@ export function leastSquares(count, halfBand, extraCount = 0) {
       for (let a = 0; a < extraCount; a++) {
         let dot = 0; for (let k = 0; k < count; k++) dot += ties[a][k] * main[k];
         rhs[a] = rightExtra[a] - dot;
-        for (let b = 0; b <= a; b++) { let sum = 0; for (let k = 0; k < count; k++) sum += ties[a][k] * answers[b][k]; small[a][b] = small[b][a] = (a === b ? own[a] : 0) - sum; }
+        for (let b = 0; b <= a; b++) { let sum = 0; for (let k = 0; k < count; k++) sum += ties[a][k] * answers[b][k]; small[a][b] = small[b][a] = own[a][b] - sum; }
       }
       const extras = solveSmall(small, rhs);
       for (let a = 0; a < extraCount; a++) for (let k = 0; k < count; k++) main[k] -= answers[a][k] * extras[a];
@@ -126,21 +138,86 @@ function solveSmall(matrix, rhs) {
 
 /* Sideways: every reading of an upright line lands on that line's own column. Returns null (too little to go
  * by), else { at(x, y), used, setAside, largest }. */
-function solveSideways(pageW, pageH, space, uprights) {
+/* Which staves' ends are to land on the page's shared left and right margins: { left: [staffEnd...], right: [...] }.
+ * A page that was not flattened evenly leaves its systems' ends drifting, a little more from each system to the
+ * next; a system that is meant to be short stands apart from its neighbors with a jump. So each system is
+ * compared with the systems next to it, above and below (passing over any already found to be short): it is
+ * meant to be short when its end sits toward the middle of the page from both of them (from the one, for the
+ * first and the last system) by more than SET_IN staff spaces, and misread when it sticks out past both by
+ * more than STICKS_OUT. */
+function sharedMargins(staffEnds, space) {
+  const middle = values => { const sorted = [...values].sort((a, b) => a - b); return sorted.length % 2 ? sorted[sorted.length >> 1] : (sorted[sorted.length / 2 - 1] + sorted[sorted.length / 2]) / 2; };
+  const shared = { left: [], right: [] };
+  for (const side of ['left', 'right']) {
+    const systems = new Map();   // in order down the page
+    for (const end of staffEnds) if (end[side] !== null) { if (!systems.has(end.system)) systems.set(end.system, []); systems.get(end.system).push(end); }
+    const order = [...systems.keys()], at = order.map(system => middle(systems.get(system).map(end => end[side])));
+    if (order.length < 2) continue;
+    const apart = new Array(order.length).fill(false);   // short on purpose, or misread
+    for (let round = 0; round < 3; round++) {
+      let changed = false;
+      for (let index = 0; index < order.length; index++) {
+        if (apart[index]) continue;
+        let above = index - 1, below = index + 1;
+        while (above >= 0 && apart[above]) above--;
+        while (below < order.length && apart[below]) below++;
+        // how far this system's end sits toward the middle of the page from each neighbor's, in staff spaces
+        const inward = [above, below].filter(other => other >= 0 && other < order.length).map(other => (side === 'left' ? 1 : -1) * (at[index] - at[other]) / space);
+        if (!inward.length) continue;
+        if (Math.min(...inward) > SET_IN || Math.max(...inward) < -STICKS_OUT) { apart[index] = true; changed = true; }
+      }
+      if (!changed) break;
+    }
+    order.forEach((system, index) => {
+      if (!apart[index]) for (const end of systems.get(system)) if (Math.abs(end[side] - at[index]) <= 0.5 * space) shared[side].push(end);   // (a staff whose own end was misread is left out)
+    });
+    if (new Set(shared[side].map(end => end.system)).size < 2) shared[side] = [];
+  }
+  return shared;
+}
+
+function solveSideways(pageW, pageH, space, uprights, staffEnds) {
   // only lines that are surely barlines or system lines: one seen in a single staff of a system of several may be
   // a long stem, a bracket around a time signature...
   let lines = uprights.filter(line => line.sure && line.rows.length >= 8);
-  if (lines.length < 2) return null;
+  const margins = sharedMargins(staffEnds, space);
+  if (lines.length < 2 && !margins.left.length && !margins.right.length) return null;
   const grid = surface(pageW, pageH, KNOTS_ALONG * space, KNOTS_DOWN * space), halfBand = 3 * grid.nx + 3, knots = new Int32Array(16), weights = new Float64Array(16), { nx, ny } = grid;
   const valueAt = (solution, x, y) => { grid.at(x, y, knots, weights); let t = 0; for (let n = 0; n < 16; n++) t += weights[n] * solution[knots[n]]; return t; };
   const termsAt = (x, y) => { grid.at(x, y, knots, weights); const terms = new Array(32); for (let n = 0; n < 16; n++) { terms[2 * n] = knots[n]; terms[2 * n + 1] = weights[n]; } return terms; };
   let keep = lines.map(line => new Uint8Array(line.rows.length).fill(1)), solution = null, setAside = 0;
   for (let round = 0; round < 2; round++) {
-    const system = leastSquares(grid.count, halfBand, lines.length);
+    const system = leastSquares(grid.count, halfBand, lines.length + 2);   // an unknown column for each line, and the two margins
     lines.forEach((line, index) => {
       for (let k = 0; k < line.rows.length; k++) if (keep[index][k]) system.add(termsAt(line.xs[k], line.rows[k]), -line.xs[k], 1, index, -1);
       system.add([], 0, 1e-3, index, 1);   // (a line with no readings left must not leave its column undetermined)
     });
+    // The margins. Left: the line that starts each system stands on the left margin's column (where a system has
+    // no such line, a staff on its own, the left ends of its five staff lines do). Right: the right ends of every
+    // staff's five lines land on the right margin's column. (A staff's end is read to a pixel or so, a barline
+    // far finer, so the ends count for little against the barlines: they settle where a system goes, not its shape.)
+    const leftColumn = lines.length, rightColumn = lines.length + 1, startOf = new Map();
+    lines.forEach((line, index) => { if (line.start && (!startOf.has(line.system) || line.rows.length > lines[startOf.get(line.system)].rows.length)) startOf.set(line.system, index); });
+    const tied = new Set();
+    for (const end of margins.left) {
+      if (startOf.has(end.system)) { if (!tied.has(end.system)) { system.tie(startOf.get(end.system), leftColumn, ON_MARGIN); tied.add(end.system); } }
+      else for (const row of end.rowsLeft) system.add(termsAt(end.left, row), -end.left, 1, leftColumn, -1);
+    }
+    // (where a system's last barline stands at the very end of its staves, that barline is held to the right margin instead)
+    const endOf = new Map();
+    for (const end of margins.right) {
+      if (endOf.has(end.system)) continue;
+      const among = margins.right.filter(other => other.system === end.system), edge = among.reduce((sum, other) => sum + other.right, 0) / among.length;
+      let last = -1;
+      lines.forEach((line, index) => { if (line.system === end.system && !line.start && Math.abs(line.xs[0] - edge) <= 0.5 * space && line.staves >= among.length && (last < 0 || line.rows.length > lines[last].rows.length)) last = index; });
+      endOf.set(end.system, last);
+    }
+    const tiedRight = new Set();
+    for (const end of margins.right) {
+      if (endOf.get(end.system) >= 0) { if (!tiedRight.has(end.system)) { system.tie(endOf.get(end.system), rightColumn, ON_MARGIN); tiedRight.add(end.system); } }
+      else for (const row of end.rowsRight) system.add(termsAt(end.right, row), -end.right, 1, rightColumn, -1);
+    }
+    system.add([], 0, 1e-3, leftColumn, 1); system.add([], 0, 1e-3, rightColumn, 1);
     // the cost of bends (each knot against the middle of its two neighbors: along the staves, down the page, and the twist between) and of size
     const along = Math.sqrt(BEND_ALONG), down = Math.sqrt(BEND_DOWN), twist = Math.sqrt(TWIST), small = Math.sqrt(SMALL);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
@@ -166,10 +243,14 @@ function solveSideways(pageW, pageH, space, uprights) {
     if (!changed) break;   // everything fits: the answer stands
     setAside = stays.filter(stay => !stay).length;
     keep = keep.filter((_, index) => stays[index]); lines = lines.filter((_, index) => stays[index]);
-    if (lines.length < 2) return null;
   }
-  let largest = 0; for (let k = 0; k < grid.count; k++) largest = Math.max(largest, Math.abs(solution[k]));
-  return { at: (x, y) => valueAt(solution, x, y), used: lines.length, setAside, largest };
+  // the largest move, taken where something was read (the surface runs on past the print, where its size means nothing)
+  let largest = 0;
+  for (const line of lines) for (let k = 0; k < line.rows.length; k += 8) largest = Math.max(largest, Math.abs(valueAt(solution, line.xs[k], line.rows[k])));
+  for (const end of margins.left) largest = Math.max(largest, Math.abs(valueAt(solution, end.left, end.rowsLeft[2])));
+  for (const end of margins.right) largest = Math.max(largest, Math.abs(valueAt(solution, end.right, end.rowsRight[2])));
+  const systemsOn = side => new Set(margins[side].map(end => end.system)).size;
+  return { at: (x, y) => valueAt(solution, x, y), used: lines.length, setAside, largest, systemsOnLeftMargin: systemsOn('left'), systemsOnRightMargin: systemsOn('right') };
 }
 
 /* Up and down: every reading of a staff line lands on its row. For each staff, the moves of its five lines
@@ -233,20 +314,21 @@ function solveUpDown(staffReadings) {
   return { at, used, largest };
 }
 
-/* Works out the correction. uprights and staffReadings: from findLines. space: a staff space on the page, pixels.
+/* Works out the correction. uprights, staffReadings and staffEnds: from findLines. space: a staff space on the page, pixels.
  * Returns null when there is nothing to go by, else { sideways(x, y), upDown(x, y), stats }: how far the print
  * at (x, y) of the page as first drawn is to move right, and down. */
-export function solveCorrection(pageW, pageH, space, uprights, staffReadings, log = () => {}) {
-  let sideways = solveSideways(pageW, pageH, space, uprights), upDown = solveUpDown(staffReadings);
+export function solveCorrection(pageW, pageH, space, uprights, staffReadings, staffEnds = [], log = () => {}) {
+  let sideways = solveSideways(pageW, pageH, space, uprights, staffEnds), upDown = solveUpDown(staffReadings);
   // a correction that wants to move something a long way has gone wrong (a false line): that direction is left alone
-  if (sideways && sideways.largest > MOST * space) { log(`Sideways correction too large (${sideways.largest.toFixed(1)} px): left out`); sideways = null; }
+  if (sideways && sideways.largest > MOST_SIDEWAYS * space) { log(`Sideways correction too large (${sideways.largest.toFixed(1)} px): left out`); sideways = null; }
   if (upDown && upDown.largest > MOST * space) { log(`Up-and-down correction too large (${upDown.largest.toFixed(1)} px): left out`); upDown = null; }
   if (!sideways && !upDown) return null;
   const stats = {
     uprightsUsed: sideways ? sideways.used : 0, uprightsSetAside: sideways ? sideways.setAside : 0, staffReadingsUsed: upDown ? upDown.used : 0,
     largestSideways: sideways ? sideways.largest : 0, largestUpDown: upDown ? upDown.largest : 0,
+    systemsOnLeftMargin: sideways ? sideways.systemsOnLeftMargin : 0, systemsOnRightMargin: sideways ? sideways.systemsOnRightMargin : 0,
   };
-  log(`Joint correction: ${stats.uprightsUsed} upright lines used, ${stats.uprightsSetAside} set aside (largest move ${stats.largestSideways.toFixed(1)} px); ${stats.staffReadingsUsed} of ${staffReadings.length} staff-line readings (largest move ${stats.largestUpDown.toFixed(1)} px)`);
+  log(`Joint correction: ${stats.uprightsUsed} upright lines used, ${stats.uprightsSetAside} set aside, ${stats.systemsOnLeftMargin} systems on the left margin and ${stats.systemsOnRightMargin} on the right (largest move ${stats.largestSideways.toFixed(1)} px); ${stats.staffReadingsUsed} of ${staffReadings.length} staff-line readings (largest move ${stats.largestUpDown.toFixed(1)} px)`);
   return { sideways: (x, y) => (sideways ? sideways.at(x, y) : 0), upDown: (x, y) => (upDown ? upDown.at(x, y) : 0), stats };
 }
 

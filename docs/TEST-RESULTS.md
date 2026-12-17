@@ -167,3 +167,60 @@ sets, so their worst tilt, bend and jog are not listed.
 and 3 with the known miss above. The ruler was corrected once on the way: of a double barline's two lines it now always keeps
 the left one (it kept whichever read thinner, and so reported a 9 px step on I Know Things Now p. 4 that is
 not on the page); its self-test passes and its reading of the eleven publisher's pages is unchanged.
+
+## Dec 16, 2026 (evening): shared margins, after Sean's first scan with the new engine
+
+Sean scanned I Know Things Now with the merged Milestone 2 build (web app, photos from the phone's own camera;
+now `test-photos/iktn6`). His PDF read within the bar on tilt (worst 0.01–0.24°), bend (0.4–2.2 px), jog
+(0.7–1.5 px) and, but for one page at 5.02%, wobble. But on the right-hand pages the systems did not begin on one
+line. The ruler had no measure for that; it has one now ("margins": against the PDF, how far any staff's left
+or right end stands out of line with the page's other staves; proposed bar 8 px).
+
+Before: main (Milestone 2 as merged). After: branch `shared-margins`. Ranges over each set's pages.
+
+| | Tilt worst | Bend worst | Jog worst | Wobble | Margins left / right | Off the PDF typ |
+| --- | --- | --- | --- | --- | --- | --- |
+| Into the Woods, before | 0.02–0.06° | 0.4–0.8 px | 0.7–1.9 px | 1.8–4.1% | 3–10 px / 1–56 px | 4.2–11.0 px |
+| Into the Woods, after | 0.02–0.06° | 0.4–1.0 px | 0.7–1.9 px | 1.6–4.1% | 1–4 px / 1–4 px | 2.6–7.8 px |
+| I Know Things Now (Dec 15 photos), before | 0.02–0.08° | 0.3–0.5 px | 0.5–0.9 px | 1.9–5.3% | 1–30 px / 4–20 px | 4.5–9.5 px |
+| I Know Things Now (Dec 15 photos), after | 0.02–0.09° | 0.5–0.6 px | 0.7–1.3 px | 2.0–5.8% | 0–1 px, p. 83: 26 px / 1–2 px | 4.7–9.1 px |
+| I Know Things Now v2 (Dec 16 photos), before | 0.02–2.03° | 0.5–4.2 px | 0.5–6.1 px | 2.4–5.5% | 1–82 px / 2–24 px | 5.4–14.6 px |
+| I Know Things Now v2 (Dec 16 photos), after | 0.02–0.05° | 0.5–1.1 px | 0.9–1.5 px | 2.4–6.3% | 1 px, p. 83: 39 px / 1–3 px | 4.5–14.5 px |
+
+- **Margins:** within 4 px on 14 of 16 pages. The two that miss are p. 83, whose first system is set in: it
+  is left as it comes (how far it should be set in cannot be told from the page) and comes out set in 26 and
+  39 px less than printed.
+- **Tilt, bend, jog:** within the bar on all 16 pages. (The "before" row for the Dec 16 photos is those photos
+  run on the test computer with main: p. 85's start line stayed leaning 2° in one system there, because near
+  the binding it leaned 5–6° before the correction, more than the line finder allowed. In Sean's own run of the
+  same build in the browser that page read 0.18°: the engine's steps before the correction are touchy enough
+  that the two runs differ. The limit is raised.)
+- **Wobble:** four pages over 5% (5.1, 5.1 and 5.8% on the Dec 15 photos; 6.3% on p. 84 of the Dec 16 photos,
+  where the right end of one staff, under a large time signature and beside the fingers holding the page, curls
+  up 1 px). Spacing on that page reads 5.8%.
+- **Off the PDF** got better where margins were far out (Into the Woods p. 90: 11.0 → 7.8 px) and is otherwise
+  unchanged; on the Dec 16 photos' right-hand pages it is still 11–15 px typical (Milestone 4).
+
+How a system meant to be short is told from one that drifted: it is compared with the systems next to it,
+above and below. Set in from both by more than 3 staff spaces: meant (left alone). Otherwise it shares the
+margin. A first try compared each system with the middle value of all the others; it left the lower half of
+Do You Hear p. 3 short of the upper half by 84 px, taking a steady drift for two short systems.
+
+Older sets and the sax exercises (28 pages, no PDF): every system's ends listed before and after by hand.
+After, systems begin and end within a few pixels of each other on every page, and every set-in system is kept
+(first lines of pieces; the start of each exercise on the Rubank, Small and sax pages). Examples, left ends
+down the page: Small 13 p. 1 was 438–492 px, now 468–474 (first line, set in, 564); Let It Snow was 192–306,
+now 246 (first line 318; the last staff, which is not traced, stays at 300); Do You Hear p. 3 right ends were
+2442–2550, now 2478–2484. Staff lines: wobble and spacing moved by a point or less either way on every page
+(six pages up by 0.3–1.1 points, the rest level or down); no page that was within 5% went over it.
+
+Two faults found and fixed on the way: a penciled ring around the exercise number on the sax page had been
+taken for the start of the first staff (a staff's end now counts only when two ways of finding it agree), and
+on one staff the engine gave no starting point at all (the end is then looked for from where the other staves
+begin).
+
+Time: no change that can be measured (a page takes 11–14 s on the test computer today with or without the
+correction; its times vary by a second or two between runs).
+
+`npm test` 60/60 (3 more), `check` 10/10, `check:model` 12/12, `test:ruler` passes (4 more checks, for margins),
+`check:ruler` on the three sets with a PDF: 11 pages within the bar, 5 with a known miss, none new.
