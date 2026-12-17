@@ -388,7 +388,8 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
       own. Corrected later the same day (Milestone 0). Wade in the Water's "publisher's PDF" is itself a scan
       (its own lines read up to 0.24°).
     - *Put right after the ruler was corrected:* the step of 2.4 px on Into the Woods p. 91 and the 6.0% wobble
-      on p. 92 were the ruler's own (1.4 px and 2.0% now). The other way round: Wade in the Water p. 20 in
+      on p. 92 were the ruler's own (1.4 px and 2.0% now), and so was the start line said just above to lean
+      still on White Christmas v2 p. 2: the ruler had read the brace (0.16° and 0.5 px now). The other way round: Wade in the Water p. 20 in
       Sean's own scan, made before this fix, was first put down to the ruler; its third system does stand
       3.6 px to the side in the vocal staff. With this fix that page reads 0.6 px.
     - *Not fixed:* on Wade in the Water p. 23 the second system, beside the fingers, has its start line 3 px to
