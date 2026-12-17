@@ -6,7 +6,9 @@
 // kept, so new words need no "Add" line (Sean, Nov 30, 2026).
 //
 // Keyboard: ↓ and ↑ move through the list; Enter picks the lit one, or
-// with none lit keeps the words typed; either way the list closes. Escape
+// with none lit keeps the words typed; either way the list closes (in a box
+// that holds several, Composers and Instruments, it comes back with what is
+// left, for the next one; Enter in the empty box closes it). Escape
 // closes it and keeps the words. Screen readers hear it as a combo box with
 // a list (role="combobox", aria-expanded, aria-activedescendant).
 //
@@ -89,13 +91,14 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
     if (touchScreen) input.blur();
   }
 
-  // Keeps a value: a box with its own onPick (Composers, Instruments) handles it and keeps the
-  // keyboard for the next one; any other box is finished with.
+  // Keeps a value: a box with its own onPick (Composers, Instruments) handles it, keeps the
+  // keyboard, and shows what is left to choose from, ready for the next one (Voice, then Piano:
+  // two taps); any other box is finished with.
   function pick(value) {
     input.value = value;
     if (onPick) {
-      close();
       onPick(value);
+      open();
     } else {
       finish();
     }
@@ -175,6 +178,9 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
 
   input.addEventListener('input', open, { signal });
   input.addEventListener('focus', open, { signal });
+  // A box that already has the keyboard, tapped again with its list closed: the list comes back.
+  // (No "focus" is sent then, and the list stayed shut until the box was left and tapped anew.)
+  input.addEventListener('click', () => { if (box.hidden) open(); }, { signal });
   input.addEventListener('blur', close, { signal });
   input.addEventListener('keydown', (event) => {
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
