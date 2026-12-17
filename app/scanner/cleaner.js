@@ -44,6 +44,8 @@ const ADDRESS_OPTIONS = new URLSearchParams(globalThis.location ? globalThis.loc
 const SHOW_TIMING = ADDRESS_OPTIONS.has('timing');
 // Add ?timing&onepass to try the quicker way: the model sees each page once instead of twice.
 const ONE_PASS = ADDRESS_OPTIONS.has('onepass');
+// Add ?timing&threads=1 (or 2, 3...) to set how many processor cores the model uses, for comparing times.
+const THREADS = Number(ADDRESS_OPTIONS.get('threads')) || 0;
 
 export function isWaiting(page) {
   return Boolean(page.retakeKey) || (Boolean(page.photoKey) && !page.cleanKey && !page.failed);
@@ -205,7 +207,7 @@ export function createCleaner(host) {
       failure = 'Its photo is missing.';
     } else {
       try {
-        answer = await ask({ type: 'clean', photo, otherWidths, onePass: ONE_PASS }, (fraction) => {
+        answer = await ask({ type: 'clean', photo, otherWidths, onePass: ONE_PASS, threads: THREADS }, (fraction) => {
           current.fraction = fraction;
           tell({ pieceId, progress: true });
         });
@@ -314,7 +316,7 @@ export function createCleaner(host) {
     }
     if (SHOW_TIMING && answer && answer.timing) {
       const seconds = (milliseconds) => (milliseconds / 1000).toFixed(1);
-      const how = answer.timing.usedModel ? `model ${seconds(answer.timing.model)} s, engine ${seconds(answer.timing.engine)} s` : 'engine alone, no model file';
+      const how = answer.timing.usedModel ? `model ${seconds(answer.timing.model)} s on ${answer.timing.threads === 1 ? '1 thread' : `${answer.timing.threads} threads`}, engine ${seconds(answer.timing.engine)} s` : 'engine alone, no model file';
       host.toast({ kind: 'success', text: `Photo ${photoNumber}: ${seconds(answer.timing.total)} s (${how}).` }); // fades by itself
     }
     const failedHere = replacements.filter((made) => made.failed);
@@ -422,7 +424,7 @@ export function createCleaner(host) {
     // Finds every page still waiting (after the app was closed mid-way) and carries on.
     async start() {
       // Get the flattening model loaded now, so the first photo doesn't wait for it.
-      ask({ type: 'warm' }).catch(() => {});
+      ask({ type: 'warm', threads: THREADS }).catch(() => {});
       const all = await host.library.list();
       let added = 0;
       for (const piece of all) added += queuePiece(piece);
