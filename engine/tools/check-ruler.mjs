@@ -23,11 +23,11 @@ const sets = [
   { set: 'itw5', name: 'Into the Woods', known: [] },
   {
     set: 'iktn5', name: 'I Know Things Now', known: [
-      // Dec 16, 2026 (Milestone 2). One staff on each of three pages strays 0.85 to 0.95 px at one spot (the bar is
+      // Dec 16, 2026 (Milestone 2). One staff on each of two pages strays 0.85 to 0.95 px at one spot (the bar is
       // 0.83 px at this size); every other staff reads 0.9 to 4.6%. On page 5 a beam lies along the staff's top line
-      // there and the ruler reads the beam.
+      // there and the ruler reads the beam. (A third page, 4, read 5.1% until the ruler was corrected on Dec 17: a
+      // single stray reading at the very end of a staff line, which the ruler is meant to pass over.)
       { page: 1, key: 'wobble', upTo: 5.5 },
-      { page: 4, key: 'wobble', upTo: 5.5 },
       { page: 5, key: 'wobble', upTo: 6.0 },
       // Dec 16, 2026. The first system of the song is set in. A system that is meant to be short is not moved (how
       // far it should be set in cannot be told from the page), and here it comes out set in 26 px less than printed.
@@ -38,20 +38,19 @@ const sets = [
     set: 'iktn6', name: 'I Know Things Now v2 (Dec 16 photos)', known: [
       // Dec 16, 2026. The set-in first system again: 39 px less than printed.
       { page: 1, key: 'margins', upTo: 45 },
-      // Dec 16, 2026. The right end of one staff, under a large time signature and beside the fingers that held the
-      // page, curls up 1 px over its last 60 px.
-      { page: 2, key: 'wobble', upTo: 6.8 },
     ],
   },
   {
     set: 'itw6', name: 'Into the Woods v2 (Dec 17 photos, fingers at the binding)', known: [
       // Dec 17, 2026. The set-in first system: 9 px less than printed (as on I Know Things Now, less far out).
       { page: 1, key: 'margins', upTo: 12 },
-      // Dec 17, 2026. One barline of the last system steps 2.4 px between two staves (2.9 px in Sean's own run of
-      // these photos in the browser). Cause not yet looked into.
-      { page: 4, key: 'jog', upTo: 3.0 },
-      // Dec 17, 2026. One staff strays 1 px at one spot. Cause not yet looked into.
-      { page: 5, key: 'wobble', upTo: 6.5 },
+    ],
+  },
+  {
+    set: 'gtky1', name: 'Getting to Know You (Dec 17 photos, fingers at the binding)', known: [
+      // Dec 17, 2026. One barline of the top system stands 2.1 px to the side in the vocal staff (the bar is 2);
+      // the same in Sean's own run of these photos in the browser. Cause not yet looked into.
+      { page: 3, key: 'jog', upTo: 2.6 },
     ],
   },
 ];

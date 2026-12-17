@@ -2,7 +2,10 @@
 #
 # A clean page of three systems is drawn (staff lines, barlines, the line that starts each system), then bent in
 # known ways: leaned sideways by a set angle, one staff of each system pushed sideways by a set number of
-# pixels, the staff lines bowed by a set height. The ruler must read back what was put in.
+# pixels, the staff lines bowed by a set height. The ruler must read back what was put in. Then pages with the
+# things that are not faults but were once read as faults (Dec 17, 2026): a double barline of which one staff
+# shows a single line, a repeat sign, a brace against the start line, a slur that turns one piece of a barline,
+# and, on staves that stand alone, a note stem and a pencil mark. The ruler must read no fault into them.
 #   python3 engine/tools/ruler_selftest.py        (prints one line per check; exits 1 if any fails)
 # No real music is used. Needs numpy and opencv, like the ruler.
 import sys, os
@@ -17,21 +20,54 @@ SYSTEM_TOPS = [400, 1500, 2600]
 STAFF_OFFSETS = [0, 260, 480]                 # three staves in each system
 
 
-def clean_page(push=0, out=0):
-    """The made-up page. `push`: the middle staff of each system, with its barlines, is moved this many pixels right.
-    `out`: the last system begins this many pixels farther left than the others (its left margin is out of line)."""
+def clean_page(push=0, out=0, pushed_staff=1, double=False, repeat=False, brace=False, slur=False):
+    """The made-up page. `push`: one staff of each system (the middle one, or `pushed_staff`), with its barlines,
+    is moved this many pixels right. `out`: the last system begins this many pixels farther left than the others
+    (its left margin is out of line). Things that are not faults: `double`: the third barline is a double one,
+    of which the bottom staff shows only the right line; `repeat`: a thick stroke stands left of the second
+    barline, and the top staff shows the thick stroke alone; `brace`: ink lies against the left side of the
+    start line in the lower two staves, and those staves' lines begin a little early, as where a brace touches
+    them; `slur`: something lies across the fourth barline in the top staff and turns its reading there."""
     page = np.full((HEIGHT * 2, WIDTH * 2), 255, np.uint8)             # drawn at double size, then shrunk, for soft edges
     def box(x0, y0, x1, y1): page[int(round(y0 * 2)):int(round(y1 * 2)), int(round(x0 * 2)):int(round(x1 * 2))] = 0
     for top in SYSTEM_TOPS:
         for number, offset in enumerate(STAFF_OFFSETS):
-            shift = push if number == 1 else 0
+            shift = push if number == pushed_staff else 0
             begins = LEFT - (out if top == SYSTEM_TOPS[-1] else 0)
+            staff_top, staff_bottom = top + offset, top + offset + 4 * SPACE + THICK
+            braced = brace and number > 0
             for line in range(5):
-                box(begins + shift, top + offset + line * SPACE, RIGHT + THICK + shift, top + offset + line * SPACE + THICK)
+                box(begins + shift - (8 if braced else 0), staff_top + line * SPACE, RIGHT + THICK + shift, staff_top + line * SPACE + THICK)
             for bar in [begins] + BARS[1:]:
-                box(bar + shift, top + offset, bar + THICK + shift, top + offset + 4 * SPACE + THICK)
+                if repeat and bar == BARS[1] and number == 0: continue        # the thin line cannot be seen in this staff
+                box(bar + shift, staff_top, bar + THICK + shift, staff_bottom)
+            if double and number < 2: box(BARS[2] - 12, staff_top, BARS[2] - 12 + THICK, staff_bottom)   # the left line of the double barline
+            if repeat: box(BARS[1] - 18, staff_top, BARS[1] - 8, staff_bottom)                            # the thick stroke
+            if braced: box(begins - 6, staff_top + 8, begins, staff_bottom - 8)                           # against the start line
+            if slur and number == 0:                                             # a thin wedge against the barline's right side
+                for row in range(4 * SPACE):
+                    if row % SPACE > THICK + 2: box(BARS[3] + THICK, staff_top + row, BARS[3] + THICK + 3 * row / (4 * SPACE), staff_top + row + 1)
         box(begins, top, begins + THICK, top + STAFF_OFFSETS[1])                              # the start line runs on between the staves
         box(begins, top + STAFF_OFFSETS[1] + 4 * SPACE, begins + THICK, top + STAFF_OFFSETS[2] + 4 * SPACE + THICK)
+    return cv2.resize(page, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
+
+
+def single_staves():
+    """Six staves that each stand alone (no line starts them), four barlines in each. On the second: a note stem
+    that runs the height of the staff with its head on the top line, and one that runs on below the staff. On the
+    fourth: a pencil stroke at the staff's beginning, leaning, over its upper two thirds."""
+    page = np.full((HEIGHT * 2, WIDTH * 2), 255, np.uint8)
+    def box(x0, y0, x1, y1): page[int(round(y0 * 2)):int(round(y1 * 2)), int(round(x0 * 2)):int(round(x1 * 2))] = 0
+    for number in range(6):
+        top = 400 + number * 500
+        for line in range(5): box(LEFT, top + line * SPACE, RIGHT + THICK, top + line * SPACE + THICK)
+        for bar in BARS[1:]: box(bar, top, bar + THICK, top + 4 * SPACE + THICK)
+        if number == 1:
+            box(1200, top + 9, 1200 + THICK, top + 4 * SPACE + THICK)                      # a stem...
+            cv2.ellipse(page, (int((1200 - 9) * 2), int((top + 2) * 2)), (22, 15), -20, 0, 360, 0, -1)   # ...with its head on the top line
+            box(1800, top, 1800 + THICK, top + 6 * SPACE)                                    # a stem that runs on below
+        if number == 3:
+            for row in range(int(2.7 * SPACE)): box(LEFT + 4 + 0.09 * row, top + 2 + row, LEFT + 4 + 0.09 * row + THICK, top + 3 + row)
     return cv2.resize(page, (WIDTH, HEIGHT), interpolation=cv2.INTER_AREA)
 
 
@@ -93,6 +129,35 @@ numbers = ruler.summary(ragged)
 check('last system begins 30 px early: left margin out of line', numbers['margins'][0], 28, 32)
 check('last system begins 30 px early: right margin (it was not moved)', numbers['margins'][1], 0, 1.5)
 check('last system begins 30 px early: worst tilt (nothing leans)', numbers['tilt'][1], 0, 0.05)
+
+numbers = ruler.summary(ruler.measure_page(lean(clean_page(), 0.5)))
+check('leaned 0.5 degrees: worst jog (a lean is not a step)', numbers['jog'][1], 0, 0.3)
+numbers = ruler.summary(ruler.measure_page(lean(clean_page(push=4), 0.5)))
+check('leaned 0.5 degrees and the middle staff pushed 4 px: worst jog', numbers['jog'][1], 3.5, 4.5)
+check('leaned 0.5 degrees and the middle staff pushed 4 px: typical tilt', numbers['tilt'][0], 0.40, 0.60)
+pushed_top = ruler.measure_page(clean_page(push=4, pushed_staff=0)); ruler.compare_with_truth(pushed_top, truth)
+check('top staff pushed 4 px: worst jog', ruler.summary(pushed_top)['jog'][1], 3.5, 4.5)
+
+# Not faults: the ruler must read these as the clean page.
+for what, page in (('a double barline, one staff showing only its right line', clean_page(double=True)),
+                   ('a repeat sign, one staff showing only its thick stroke', clean_page(repeat=True)),
+                   ('ink against the start line (a brace)', clean_page(brace=True))):
+    numbers = ruler.summary(ruler.measure_page(page))
+    check(f'{what}: upright lines found', numbers['lines'], 15, 15)
+    check(f'{what}: worst tilt, degrees', numbers['tilt'][1], 0, 0.05)
+    check(f'{what}: worst bend, pixels', numbers['bend'][1], 0, 0.6)
+    check(f'{what}: worst jog, pixels', numbers['jog'][1], 0, 0.6)
+# The wedge drawn against the barline thickens it by up to 3 px on one side, so that piece's middle truly sits
+# 0.75 px to the side: that much is there to be read. It must not be carried on into a step of 3 px, as it was.
+numbers = ruler.summary(ruler.measure_page(clean_page(slur=True)))
+check('something across one piece of a barline (a slur): upright lines found', numbers['lines'], 15, 15)
+check('something across one piece of a barline (a slur): worst jog, pixels', numbers['jog'][1], 0, 1.0)
+check('something across one piece of a barline (a slur): worst tilt, degrees', numbers['tilt'][1], 0, 0.1)
+
+alone = ruler.summary(ruler.measure_page(single_staves()))
+check('staves that stand alone: staves found', alone['staves'], 6, 6)
+check('staves that stand alone: barlines counted (not the two stems, not the pencil stroke)', alone['lines'], 24, 24)
+check('staves that stand alone: worst tilt, degrees', alone['tilt'][1], 0, 0.05)
 
 print('\nall checks passed' if not failures else f'\n{failures} check(s) FAILED')
 sys.exit(1 if failures else 0)

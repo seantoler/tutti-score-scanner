@@ -17,8 +17,8 @@ crosses. It must clearly beat vFlat Scan. Everything still runs on the device; p
 | --- | --- | --- |
 | Upright-line tilt | How far each barline or system line leans | typical 0.15° or less, worst 0.3° |
 | Upright-line bend | Farthest any point of the line sits from a straight line, over the whole system | typical 3 px or less, worst 5 px |
-| Jog between staves | Sideways step in one system line where it passes from staff to staff | 2 px or less |
-| Staff-line wobble | Farthest any point of a staff line strays from straight | 5% of a staff space or less (the PDF reads up to 1.2%; today's pages 5–15%) |
+| Jog between staves | Sideways step in one system line where it passes from staff to staff: where its piece in one staff stands against its piece in the next, less what the lean of that system's lines accounts for (measured so since Dec 17; see Milestone 0) | 2 px or less |
+| Staff-line wobble | Farthest any point of a staff line strays from straight | 5% of a staff space or less (the PDF reads up to 0.8%; the pages before Milestone 2, 5–15%) |
 | Staff spacing | How even the four gaps in a staff are | within 5% of a staff space (the PDF itself reads up to 3.8%: its own pixel grid) |
 | Margins | How far any staff's left or right end stands out of line with the page's other staves, against how they line up in the PDF | 8 px or less (half a staff space; the PDF reads 0). Added Dec 16; a proposal, like the rest |
 | Whole page against the PDF | After laying the page over the PDF: how far print sits from where it should | typical 2 px or less, 95 in 100 points within 5 px |
@@ -90,23 +90,30 @@ the photo), then the engine's "fine pass", then three repair steps, then the pag
 No ready-made engine or model fixes this (section 9). vFlat itself describes the page with only two
 numbers for its curve, which is why it is decent and never exact.
 
-### After Milestone 2 (Dec 16, 2026: the joint correction with shared margins, same ruler)
+### After Milestone 2 (the joint correction with shared margins and the dents left by fingers; measured Dec 17, 2026 with the corrected ruler)
 
 | | Tilt, typical | Tilt, worst | Bend, worst | Jog, worst | Wobble, worst | Margins, left / right | Off the PDF, typical / 95 in 100 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Tutti, Into the Woods (6 pages) | 0.01° | 0.02–0.06° | 0.4–1.0 px | 0.7–1.8 px | 1.6–4.1% | 1–4 px / 1–4 px | 3–8 px / 6–19 px |
-| Tutti, I Know Things Now 5 (5 pages) | 0.00–0.01° | 0.02–0.09° | 0.4–0.6 px | 0.7–0.9 px | 2.0–5.8% | 0–1 px (26 px on p. 83) / 1–2 px | 5–9 px / 9–17 px |
-| Tutti, I Know Things Now v2 (Sean's photos of Dec 16, 5 pages) | 0.00–0.01° | 0.02–0.06° | 0.5–1.1 px | 0.9–1.5 px | 2.4–5.6% | 1 px (39 px on p. 83) / 1–4 px | 5–15 px / 9–32 px |
-| Tutti, Into the Woods v2 (Sean's photos of Dec 17, fingers at the binding, 6 pages) | 0.01–0.02° | 0.01–0.07° | 0.3–1.2 px | 0.7–2.4 px | 2.2–6.0% | 1 px (9 px on p. 88) / 1–3 px | 3–10 px / 5–16 px |
+| Tutti, Into the Woods (6 pages) | 0.01° | 0.02–0.07° | 0.4–0.9 px | 0.2–0.4 px | 1.5–3.9% | 1–4 px / 1–4 px | 3–8 px / 6–19 px |
+| Tutti, I Know Things Now 5 (5 pages) | 0.00–0.01° | 0.02–0.09° | 0.4–0.5 px | 0.2–0.7 px | 2.0–5.5% | 0–1 px (26 px on p. 83) / 1–2 px | 5–9 px / 9–17 px |
+| Tutti, I Know Things Now v2 (Sean's photos of Dec 16, 5 pages) | 0.00–0.01° | 0.02–0.06° | 0.4–1.0 px | 0.2–0.7 px | 2.0–4.9% | 1 px (39 px on p. 83) / 1–4 px | 5–14 px / 9–32 px |
+| Tutti, Into the Woods v2 (Sean's photos of Dec 17, fingers at the binding, 6 pages) | 0.01–0.02° | 0.01–0.07° | 0.3–1.2 px | 0.4–1.4 px | 2.0–2.6% | 1 px (9 px on p. 88) / 1–3 px | 3–10 px / 5–16 px |
+| Tutti, Getting to Know You (Sean's photos of Dec 17, a piece new to the engine, fingers at the binding, 3 pages) | 0.01° | 0.06–0.22° | 0.4–1.7 px | 0.4–2.1 px | 2.1–2.9% | 0–3 px / 0–2 px | 5–14 px / 9–34 px |
 
-Every barline and system line the ruler pairs with the PDF's is within the bar for tilt and bend on all 22
-pages, and for jog on 21 (one barline on p. 91 of the Dec 17 photos steps 2.4 px; before Milestone 2, 73 of
-140 lines missed the bar). Staff lines: 17 pages of 22 are within 5%; on five pages one staff strays about
-1 px at one spot (5.1 to 6.0%). Margins: within 4 px on 19 pages; on the three first pages (pp. 83 and 88)
-the first system, which is set in, is set in 26, 39 and 9 px less than printed. "Off the
-PDF" is better where margins were brought into line and otherwise unchanged: where things sit along a staff
-between two barlines, and down the page, is Milestone 4's job. Details and the older sets:
-`docs/TEST-RESULTS.md`.
+Every barline and system line the ruler pairs with the PDF's is within the bar for tilt and bend on all 25
+pages, and for jog on 24: on Getting to Know You p. 101 one barline stands 2.1 px to the side in the vocal
+staff (before Milestone 2, 73 of 140 lines missed the bar). Staff lines: 23 pages of 25 are within 5%; on two
+pages of I Know Things Now one staff strays about 1 px at one spot (5.1% and 5.5%). Margins: within 4 px on
+22 pages; on the three first pages whose first system is set in (pp. 83 and 88) it is set in 26, 39 and 9 px
+less than printed. "Off the PDF" is better where margins were brought into line and otherwise unchanged:
+where things sit along a staff between two barlines, and down the page, is Milestone 4's job. Details and the
+older sets: `docs/TEST-RESULTS.md`.
+
+These are the same pages as in the write-ups below, measured again after the ruler was corrected on Dec 17
+(Milestone 0). Jog reads lower than it did (it was 0.7–2.4 px on the first four sets) because the old way of
+measuring it added up to a pixel or two of its own; wobble reads lower on nine pages (by 3 to 4 points on
+two), where a stray reading at the very end of a staff line had set the page's worst. Tilt and bend are as
+they were.
 
 ## 3. What stays and what goes
 
@@ -205,6 +212,39 @@ and a staff too faint to trace is reported as not found instead of measured.
 How good the ruler is: on the publisher's PDF it reads tilt 0.00–0.01°, bend 0.3 px or less, jog 0.4 px or
 less, on all 11 pages, with every staff, system and barline found. On made-up pages it reads back a 0.5°
 lean as 0.50°, a 4 px step as 4.0 px, and a bowed staff line within the expected range.
+
+**Corrected Dec 17, 2026**, after it marked straight lines red on Sean's scans of Wade in the Water. Each
+fault was traced on a real page, drawn on a made-up page for `npm run test:ruler` (which the ruler as it was
+fails in 11 places), and the publisher's pages measured again (14 pages of three songs: tilt 0.00–0.01°,
+bend 0.2 px or less, bar one line at 2.0 px; jog 0.2 px or less; every line found, as before).
+
+- *A double barline* could be read as its left line in two staves and its right line in the third, where only
+  one of the two could be followed there: "a lean of 1.3°, a step of 14 px". The staves that show both now
+  take the one the third staff shows.
+- *A repeat sign:* where the thin line could not be followed in one staff, the thick stroke beside it was
+  joined to the thin line of the staves below: "a step of 12 px". Pieces are joined only when alike in
+  thickness.
+- *A brace beside the start line* was read in place of the line (leaning 8°, "a step of 32 px") where it
+  touches the staff's lines, because the search began left of the line; and where a brace lies against the
+  line itself the two were read as one thick line. The search now begins at the staff's true left end, and
+  rows a brace has run into are placed by the line's right side.
+- *The step between staves (jog)* was measured by carrying each piece of a line on to the middle of the gap
+  by its own lean. A piece is one staff tall; a slur or a note against it turns its reading by half a degree,
+  and carried on 150 rows that made steps of 1 to 3 px that are not on the page: the publisher's own PDF read
+  3.4 px on one page. It is now where the pieces stand against each other, less what the lean of that
+  system's lines (the middle value over all their pieces) accounts for. A real step still reads in full: a
+  staff pushed 4 px reads 4.0 px, leaning or not, whichever staff it is.
+- *One stray reading at the very end of a line* set the page's worst bend or wobble (the smoothing that
+  passes over stray readings did not work in a line's first and last place). Wobble on the publisher's pages
+  now reads 0.3–0.8% (it read up to 1.2%).
+- *On a staff that stands alone* a pencil mark at its beginning and a note stem with its head on an outer
+  line were counted as lines (4.4°, 1.4°). A line there counts only when it runs cleanly from the top line to
+  the bottom line and stops.
+
+What it still gets wrong: on pages with no PDF to pair with, two stems or marks in neighboring staves of a
+system, within a staff space and a half of each other, are taken for one line with a large step (two such
+on the older sets, 21 and 26 px). A barline in a staff that stands alone is 70 px tall, and its lean is read
+to about 0.4° (half a pixel), so the worst tilt on such a page says little under that.
 
 ### Milestone 1 — Draw once, smoothly
 
@@ -342,14 +382,23 @@ lean as 0.50°, a 4 px step as 4.0 px, and a bowed staff line within the expecte
       each was looked at: a repeat sign the ruler newly misreads (the page is the same there, pixel for pixel),
       a note stem, and White Christmas v2 p. 2's top system, whose step went from 24 to 8 px while its start
       line still leans. Staff lines unchanged.
-    - *What the ruler got wrong on these pages, checked by eye at full size:* a double barline followed by a
-      key change, a repeat sign, a brace beside a start line, and a penciled ring were each read as a leaning
-      or stepped line (up to 1.7° and 32 px) on pages whose lines are straight. Wade in the Water's "publisher's
-      PDF" is itself a scan (its own lines read up to 0.24°). The ruler is to be corrected next; until then a
-      red line on those pages is looked at before it is believed.
-    - *Not fixed:* one barline on Into the Woods p. 91 steps 2.4 px (bar: 2); one staff on p. 92 and one on Wade
-      in the Water p. 23 read 6.0% and 9.4% wobble; a start line on p. 23 is printed so faintly after cleanup
-      that it is broken (Milestone 6). Causes not yet looked into.
+    - *What the ruler got wrong on these pages:* a double barline followed by a key change, a repeat sign, a
+      brace beside a start line, and a penciled ring were each read as a leaning or stepped line (up to 1.7° and
+      32 px) on pages whose lines are straight; and its way of measuring a step added a pixel or two of its
+      own. Corrected later the same day (Milestone 0). Wade in the Water's "publisher's PDF" is itself a scan
+      (its own lines read up to 0.24°).
+    - *Put right after the ruler was corrected:* the step of 2.4 px on Into the Woods p. 91 and the 6.0% wobble
+      on p. 92 were the ruler's own (1.4 px and 2.0% now), and so was the start line said just above to lean
+      still on White Christmas v2 p. 2: the ruler had read the brace (0.16° and 0.5 px now). The other way round: Wade in the Water p. 20 in
+      Sean's own scan, made before this fix, was first put down to the ruler; its third system does stand
+      3.6 px to the side in the vocal staff. With this fix that page reads 0.6 px.
+    - *Not fixed:* on Wade in the Water p. 23 the second system, beside the fingers, has its start line 3 px to
+      the side in the bass staff and printed so faintly after cleanup that it is broken, and one staff reads
+      8.4 to 9.0% wobble; on Getting to Know You p. 101 one barline stands 2.1 px to the side in the vocal
+      staff. Causes not yet looked into.
+    - *Sean's scans with this fix (web app, Pixel 6, fingers beside the music in every photo):* Into the Woods
+      a third time, all six pages within the bar on every measure (p. 90: worst lean 0.04°, right margin 4 px);
+      Getting to Know You, new to the engine, within the bar but for the 2.1 px above.
     - *Checks:* `npm test` 63/63 (3 more), `check` 10/10, `check:model` 12/12, `check:ruler` now also runs the
       Dec 17 photos of Into the Woods (`test-photos/itw6`): 14 pages of 22 within the bar, 8 with a known miss,
       none new.
@@ -411,7 +460,8 @@ never in the repository.
 | Piece | Photos | Truth to compare with |
 | --- | --- | --- |
 | I Know Things Now, pp. 83–87 | `test-photos/iktn5/` (Dec 15, full size); `test-photos/iktn6/` (Dec 16, full size, taken with the phone's own camera and held less squarely: the right-hand pages come out narrower toward the bottom); `test-photos/iktn4/` (shrunk) | Publisher's PDF (Sean's book folder); vFlat's PDF |
-| Into the Woods, pp. 88–93 | `test-photos/itw5/` (Dec 15, full size); `test-photos/itw6/` (Dec 17, full size, the phone's own camera, fingers holding the page at the binding in every photo) | Publisher's PDF (Sean's book folder) |
+| Into the Woods, pp. 88–93 | `test-photos/itw5/` (Dec 15, full size); `test-photos/itw6/` (Dec 17, full size, the phone's own camera, fingers holding the page at the binding in every photo); `test-photos/itw7/` (Dec 17, the same again after the fix for fingers) | Publisher's PDF (Sean's book folder) |
+| Getting to Know You, pp. 99–101 (same book; a piece the engine had not seen) | `test-photos/gtky1/` (Dec 17, full size, fingers at the binding) | Publisher's PDF (Sean's book folder) |
 | Wade in the Water, pp. 16–23 of Spirituals for Solo Singers (Medium Low) | `test-photos/wade1/` (Dec 17, full size, fingers at the binding) | The book's PDF, which is itself a scan: a rough yardstick, not in `check:ruler` |
 | Twenty-Seven Melodious & Rhythmical Exercises, pp. 8–9 (sax, one staff per system) | `test-photos/sax5/` (Dec 15, full size); `test-photos/sax6/` (Dec 17) | None: judged on straightness alone |
 | The 12 older phone sets (`npm run check:model`) | `test-photos/*-phone/` | None: must not get worse |
@@ -464,9 +514,9 @@ This is not legal advice; ask before any commercial launch.
 
 | Milestone | State | Date | Notes |
 | --- | --- | --- | --- |
-| 0 Ruler | **Done** (Sean agrees with the Into the Woods card) | Dec 16, 2026 | Reads the PDF at 0.00–0.01° and 0.3 px. Bar for wobble and spacing changed to 5% (section 1) |
+| 0 Ruler | **Done** (Sean agrees with the Into the Woods card); corrected Dec 17 after it marked straight lines red | Dec 17, 2026 | Reads the PDF at 0.00–0.01°, jog 0.2 px or less. Bar for wobble and spacing changed to 5% (section 1) |
 | 1 Draw once | Built; **missed its pass numbers** (geometry unchanged, print only a little sharper); kept as groundwork for 2 | Dec 16, 2026 | Waiting for Sean's look and a timing on the Pixel 6 |
-| 2 Joint correction | Built; shared margins added Dec 16 and the dents left by fingers handled Dec 17, each after Sean's scans. Barlines and system lines **within the bar on 21 of 22 pages** (one step of 2.4 px); staff lines on 17 of 22 (five read 5.1–6.0% against 5%); margins on 19 of 22 (a set-in first system comes out set in too little). Sean (Dec 17): consistently better than before; the old row stretch and barline step may be deleted | Dec 17, 2026 | Next: correct the ruler's misreadings, delete the old code, then speed (16 s a page on the Pixel 6 in the web app) |
+| 2 Joint correction | Built; shared margins added Dec 16 and the dents left by fingers handled Dec 17, each after Sean's scans. Measured with the corrected ruler on 25 pages of five sets: barlines and system lines **within the bar on 24** (one stands 2.1 px to the side in one staff); staff lines on 23 (two read 5.1% and 5.5% against 5%); margins on 22 (a set-in first system comes out set in too little). Sean (Dec 17): consistently better than before; the old row stretch and barline step may be deleted | Dec 17, 2026 | Next: delete the old code, then speed (16 s a page on the Pixel 6 in the web app). The bar's 5% and 8 px are still Sean's to set |
 | 3 Line finding | Partly in place (came early with Milestone 2) | | Left: staves that are missed and tilted or faint; the found/false count against the PDF |
 | 4 Page model | Not started | | |
 | 5 Camera help | Not started | | |
