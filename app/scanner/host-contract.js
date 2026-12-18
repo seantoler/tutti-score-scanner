@@ -47,8 +47,11 @@
 //                          close() }, or { problem: 'refused' | 'unavailable' } when there is none.
 //                        The host asks the camera to keep itself in focus where it can.
 //                        Without it, Take photos uses pickPhotos({ camera: true }), one photo at a time.
-//   saveFile(blob, fileName)  saves any file where the device keeps downloads. Used only for
-//                        handing over a piece's original photos when testing (?originals).
+//   saveFile(blob, fileName, way)  saves any file where the device keeps downloads; with way
+//                        'share' it may offer the Share menu instead where the device can share
+//                        such a file. → Promise of 'downloaded', 'shared' or 'cancelled'. Used only
+//                        for handing over a piece's original photos, or its photos and PDF in one
+//                        .zip file, when testing (?originals).
 //   showWork(entries)    the top bar's status line while pages are cleaned; [] takes it away.
 //                        Each entry: { id, kind: 'running' | 'ended', words ("Cleaning 2 of 3"),
 //                        who (the piece's title), address (its page), here (true on that page),

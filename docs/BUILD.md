@@ -188,3 +188,14 @@ After the speed steps a page takes about 11 s on the Pixel 6, and the engine can
 
 Sean, with a piece called "When I Get My Name In Lights (One Core)": the title ran off the right of the screen, the messages at the foot were cut off or not seen at all, and the page went on below the bottom buttons. One cause: the title on a piece's page is a button (tap to rename), and a button keeps its words on one line, so a title of some forty letters made the whole page 196 px wider than a 412 px screen; everything pinned to the screen's foot then sat on that wider page. The title now goes on to a second line (`app/css/scanner.css`). Checked at phone width in Chrome: the page is no wider than the screen, the title takes two lines, and the message and the bottom bar are inside the screen.
 
+
+## The photos and the PDF in one file, for testing (Dec 18, 2026)
+
+Sean, after getting a piece off the iPad: each photo had to be saved by hand, one after another, and then the PDF ("a terrible hassle"). For testing there is now one more entry in the Export menu, shown where "Save the photos" is shown (with `?originals` in the address, and always in the Android app): **Save photos and PDF together**. It puts every photo of the piece, as it was taken, and the piece's PDF into one `.zip` file named after the piece.
+
+- **Where the file goes.** On an iPad or iPhone the Share menu opens with the one file, where Safari lets a `.zip` through it; from there "Save to Files", Google Drive or AirDrop takes it in one step. Everywhere else it goes to Downloads (Chrome on Android does not share `.zip` files; the Android app writes to Downloads as it does for the photos).
+- **Nothing is changed on the way.** The photos are the stored files, byte for byte, and the PDF is the one Export makes (grayscale or black and white, whichever is ticked). The `.zip` only stores them; it does not squeeze them again.
+- **Nothing leaves the device** unless Sean sends the file somewhere himself.
+- The writer is `app/scanner/zip.js` (plain JavaScript, no library). `host.saveFile` takes a third word, `'share'`, to ask for the Share menu where the device can share such a file (`app/scanner/host-contract.js`).
+- Like "Save the photos", this is a testing aid and not part of the designed menu.
+- Tests (`engine/test/zip.test.mjs`): what goes in comes out (names with accents, order, every byte, the check numbers); two files of one name do not hide each other; and Python's own unpacker reads the file and finds nothing wrong with it.

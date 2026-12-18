@@ -24,6 +24,7 @@ import { element, button, icon } from '../dom.js';
 import { isWaiting } from '../cleaner.js';
 import { goTo } from '../router.js';
 import { exportFileName, composersOf, namesAsLine } from '../pieces.js';
+import { zipOf } from '../zip.js';
 
 // The kind of pages last chosen in Export's menu, kept while the app is open
 // (Settings, step 8, will keep it for good).
@@ -169,6 +170,35 @@ export function pieceScreen({ host, address, signal, cleaner }) {
         return;
       }
       host.toast({ kind: 'success', text: saved === 1 ? '1 photo is in your Downloads folder.' : `${saved} photos are in your Downloads folder.` });
+    }, { signal });
+    // Also for testing only (Sean, Dec 18, 2026: getting six photos and a PDF off an iPad one by one
+    // is a hassle): the photos and the PDF in one .zip file, through the Share menu where the device
+    // lets a .zip through it (iPad, iPhone), otherwise to Downloads.
+    const togetherEntry = exportEntry(icon('download'), 'Save photos and PDF together', 'For testing: one .zip file with every photo and the PDF.');
+    togetherEntry.setAttribute('role', 'menuitem');
+    const togetherRow = element('li');
+    togetherRow.append(togetherEntry);
+    exportWays.append(togetherRow);
+    togetherEntry.addEventListener('click', async () => {
+      exportMenu.hidePopover();
+      const title = (piece.title || 'Sheet music').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Sheet music';
+      const zipName = `${title}.zip`;
+      try {
+        const files = [];
+        const keys = [...new Set((piece.pages || []).map((page) => page.photoKey).filter(Boolean))];
+        for (const key of keys) {
+          const photo = await host.files.get(key);
+          if (photo) files.push({ name: `${title} photo ${files.length + 1}.jpg`, bytes: new Uint8Array(await photo.arrayBuffer()) });
+        }
+        const pdf = await pdfFor(exportMode);
+        const pdfName = fileNameFor(piece);
+        files.push({ name: pdfName.toLowerCase().endsWith('.pdf') ? pdfName : `${pdfName}.pdf`, bytes: new Uint8Array(await pdf.arrayBuffer()) });
+        const outcome = await host.saveFile(new Blob([zipOf(files)], { type: 'application/zip' }), zipName, 'share');
+        if (outcome === 'downloaded') host.toast({ kind: 'success', text: `“${zipName}” is in your Downloads folder.` });
+      } catch (error) {
+        console.error('The photos and the PDF couldn’t be put in one file:', error);
+        host.toast({ kind: 'error', text: 'The photos and the PDF couldn’t be put in one file. There may not be enough memory free on this device.' });
+      }
     }, { signal });
   }
   function showExportMode() {
