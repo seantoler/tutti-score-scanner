@@ -475,9 +475,18 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
   blanked.
 - **Pass:** no broken staff lines in the top third of any test page; as much fine detail as today side by
   side with the PDF; no streaks at page edges.
-- *Also belongs here (Dec 18, 2026):* **gray boxes and pictures.** The cleaning makes everything black or
-  white. In a method book a gray-shaded box loses its shade and a tinted drawing turns into a black blob. Even
-  gray areas should stay gray.
+- *Also belongs here (Dec 18, 2026):* **tinted boxes and pictures.** The cleaning makes everything black or
+  white. In a method book a shaded box loses its shade and a colored drawing turns into a black blob, or is
+  erased with the fingers (anything colored was taken for a finger).
+- **Printed color kept: built as a trial the same day** (`engine/src/color-layer.js`, the engine's `keepColor`;
+  in the scan tool `--color`). The finished page is looked at once more in color; printed tints and pictures
+  are found (areas, clear of the sheet's sides, with a crisp outline, and colored) and laid over the
+  black-and-white page in color, with the page's own crisp print kept on light tints. A finger is then told
+  from print by reaching the sheet's side or by the color of skin. On the eight piano pages all 14 colored
+  boxes and pictures are kept; on 109 pages of ordinary music nothing is taken for print and every page is the
+  same file as without it (docs/TEST-RESULTS.md). *Not yet:* in the app (the pages it stores and shows, and
+  its PDFs, are gray); gray boxes without color; thin colored print; a color PDF's size (a page with color is
+  stored whole in color, about 1 MB).
 
 ### Milestone 7 — A line finder trained on music (later, optional)
 
@@ -543,8 +552,79 @@ This is not legal advice; ask before any commercial launch.
 - AADD, axis-aligned dewarping: https://arxiv.org/html/2507.15000
 - Leptonica dewarping notes: https://tpgit.github.io/UnOfficialLeptDocs/leptonica/dewarping.html
 - smude: https://github.com/sonovice/smude · muskew: https://github.com/BreezeWhite/muskew · StaffRect: https://github.com/trungnq1999/camera-omr-staffrect
+- How vFlat runs its flattening model on the phone (TensorFlow blog, Aug 2019): https://blog.tensorflow.org/2019/08/how-vflat-used-tflite-gpu-delegate-for-realtime-interference-scan-books.html
+- Google's ML Kit document scanner (finger and shadow removal on the device): https://developers.google.com/ml-kit/vision/doc-scanner
+- Page shape from the sheet's edges: Cao, Ding, Liu, "A cylindrical surface model to rectify the bound document image" (ICCV 2003); Brown and Tsoi, "Geometric and shading correction for images of printed materials using boundary" (2006): https://www.eecs.yorku.ca/~mbrown/pdf/tip_tsoi_2006.pdf; He et al., "A book dewarping system by boundary-based 3D surface reconstruction" (ICDAR 2013)
+- Page shape from two or more photos: Ulges, Lampert, Breuel, "Document capture using stereo vision" (2004): https://pub.ista.ac.at/~chl/papers/ulges-doceng2004.pdf; You, Matsushita, Sinha, Bou, Ikeuchi, "Multiview rectification of folded documents" (2016): https://arxiv.org/abs/1606.00166; "Dewarping book page spreads captured with a mobile phone camera" (CBDAR 2013)
 - ARCore depth accuracy: https://developers.google.com/ar/reference/java/com/google/ar/core/Frame
 - PDMX (public-domain scores, for Milestone 7): https://arxiv.org/abs/2409.10831 · Verovio (rendering tool, used offline only): https://www.verovio.org/
+
+## 11. Pages that are not all music: method books and children's books (added Dec 18, 2026)
+
+Sean, after his first piano method book: "this music is far less uniform… many children's books will not have
+consistent lines. Figuring out how to handle that is super important." And: do not be too constrained by this
+plan. This section is what was measured and what is proposed; nothing in it is decided until Sean says so.
+
+### What was measured
+
+The engine's guides are staff lines and barlines. Where a page has few, it has little to go by, and where it
+has none the page is simply as the model left it. How far print sits from where the book's own PDF has it,
+with the best fit that moves, turns and stretches the whole page taken out first (matching points between the
+two pages; 300 dpi pixels; "typical" is the middle value):
+
+| Pages | Typical |
+| --- | --- |
+| Into the Woods, I Know Things Now, What If (music from top to bottom; 16 pages) | 2 to 8 px |
+| Piano Adventures Units 5 and 6, the six pages with two to four systems | 4 to 12 px |
+| The same book, p. 36 (words, a chart, no staff at all) and p. 41 (the sheet's edges set wrongly) | 16 and 17 px |
+
+On p. 36 the lines of words visibly rise and fall, and the bottom left corner sits about 125 px (0.4 inch) from
+its place. Besides the warps, the piano pages are stretched a little as a whole (width against height off by
+up to 2.8%), which comes from where the model puts the sheet's edges.
+
+### Ideas, most promising first
+
+1. **Words as guides.** A line of words is as good a level line as a staff line; a column of words that all
+   start at the same margin is an upright one. This is what the published methods the page model is built on
+   use (Kim 2015, Kil 2017: section 10). The joint correction already takes "lines that must be level" and
+   "lines that must be upright"; what is missing is finding the lines of words. Tested by: the table above,
+   before and after, with p. 36 as the page to beat.
+2. **The sheet's own edges.** In nearly every photo the top and bottom edge of the paper show against the
+   table. On a sheet that curls around the binding, those two curves *are* the page's shape, whatever is
+   printed on it (Cao 2003; Brown and Tsoi 2006; He 2013). The model uses the edges loosely; the engine does
+   not use them at all on the phone path. This would also fix where the sheet ends (Milestone 4's note).
+   It needs the paper's edge told from the edges of the pages lying under it.
+3. **Two photos instead of one.** Sean: "I very much wish there was some way to utilize the camera's focus or
+   angle to determine the exact curve… without extra hardware like the laser lights from the book scanner."
+   There is one: take the page twice from two places a couple of inches apart. Anything nearer the camera
+   moves more between the two pictures, so the two together give the page's real shape, print or no print
+   (stereo: Ulges 2004; You 2016; a 2013 study with phone video). The arithmetic is kind: at 14 inches, with
+   the phone moved 2 inches, a third of a pixel of shift is a hundredth of an inch of height, which is the
+   order of accuracy a curl needs. The camera screen could take the second picture by itself as the phone
+   moves. **A first test needs only photos:** the same page twice, book untouched, phone moved about 2 inches
+   sideways between the two. Not possible from the photos on hand (each page was taken once).
+4. **What the phone's own sensors give.** Its tilt (which way is down) is known to a fraction of a degree
+   and is free in a web app: it pins the camera's angle, which helps the page model, and it is the level on
+   the camera screen (Milestone 5). It says nothing about the curl. The lens's focus distance is one rough
+   number for the whole picture, and everything from a foot away is in focus at once, so it cannot tell a
+   quarter inch of curl. Depth sensing: section 9.
+5. **A second size of staff** on a page (Milestone 3's note): the teacher-duet staves.
+6. **Fingers found by a small model instead of by color.** vFlat erases fingers very reliably, and it
+   certainly runs neural networks on the phone: its makers described doing so for the flattening in 2019
+   (section 10). How it finds fingers is not published; the usual way is a small network that marks every
+   pixel of a hand, and the paper filled in behind it. Google's own document scanner for Android also takes
+   fingers out on the device. An open model of that kind exists (MediaPipe's multiclass selfie segmenter,
+   Apache-2.0, about 16 MB, with a class for skin). Not tried yet: its file could not be fetched from the
+   test computer. Until then fingers are told by color, and with the color trial also by where they are
+   (docs/TEST-RESULTS.md).
+7. **Color kept.** Built as a trial on Dec 18 (`engine/src/color-layer.js`, Milestone 6's note,
+   docs/TEST-RESULTS.md).
+
+### Proposed order
+
+Color kept (a trial is built; into the app once Sean has looked) → words and the sheet's edges as guides
+(1 and 2, which is Milestone 4 with more to go by) → small staves → the two-photo test → fingers by a model.
+The camera screen (Milestone 5) can go alongside, since it is app work.
 
 ## Status
 
@@ -556,7 +636,7 @@ This is not legal advice; ask before any commercial launch.
 | 3 Line finding | Partly in place (came early with Milestone 2). Dec 18: a staff's five lines vote before its shape is fitted (Sean's piano pages) | | Left: staves that are missed and tilted or faint; small staves; staves not read on a dim photo; which way up on a dim photo; the ruler on long slurs; the found/false count against the PDF |
 | 4 Page model | Not started | | |
 | 5 Camera help | Not started | | |
-| 6 Print quality | Not started | | |
+| 6 Print quality | Not started, but for one trial: printed color kept (Dec 18), in the engine and the scan tool only | | Waiting for Sean's look at the piano pages in color; then the app |
 | 7 Trained line finder | Later, optional | | |
 
 **Speed (Dec 17, 2026; not a milestone).** Sean: about 16 s a page on the Pixel 6, which is long. Two steps

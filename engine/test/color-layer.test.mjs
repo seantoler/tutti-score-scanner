@@ -1,0 +1,181 @@
+// color-layer.test.mjs — printed color kept (src/color-layer.js, the engine's keepColor option): tinted boxes and
+// colored pictures are found on the finished page and drawn in color; shadows, blurred notes and whatever lies
+// at the sheet's side are not. Made-up pages only, never real scans.  npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { gridMap, columnMap } from '../src/page-map.js';
+import { printedColor, layColorOver, smoothPaper, quarterPage } from '../src/color-layer.js';
+import { processImage, compose, composeColor, DPI } from '../src/score-engine.js';
+import { modelFlatten, MODEL_INPUT } from '../src/model-flatten.js';
+import { fakePhoto, addColoredMark } from './fake-music.mjs';
+
+const [GRID_WIDTH, GRID_HEIGHT] = MODEL_INPUT.grid;
+// The model's answer for a page that is already flat: every point stays where it is.
+function flatGrid() {
+  const values = new Float32Array(2 * GRID_WIDTH * GRID_HEIGHT);
+  for (let row = 0; row < GRID_HEIGHT; row++) for (let column = 0; column < GRID_WIDTH; column++) {
+    values[row * GRID_WIDTH + column] = (2 * column + 1) / GRID_WIDTH - 1;
+    values[GRID_WIDTH * GRID_HEIGHT + row * GRID_WIDTH + column] = (2 * row + 1) / GRID_HEIGHT - 1;
+  }
+  return values;
+}
+
+const WIDTH = 1200, HEIGHT = 1600;
+/* A made-up finished page and its "photo" (the same picture: the maps move nothing).
+ * Paper that is lit unevenly (brighter at the top left, a little warm), with thin black staff-like lines.
+ * `paint(set)` draws on it: set(x, y, [red, green, blue] as shares of the paper there) or set(x, y, null, darkBy).
+ */
+function madeUpPage(paint = () => {}) {
+  const shares = new Float32Array(WIDTH * HEIGHT * 3).fill(1);
+  const set = (x, y, share) => { if (x < 0 || y < 0 || x >= WIDTH || y >= HEIGHT) return; const i = (Math.round(y) * WIDTH + Math.round(x)) * 3; shares[i] = share[0]; shares[i + 1] = share[1]; shares[i + 2] = share[2]; };
+  const darken = (x, y, by) => { const i = (y * WIDTH + x) * 3; shares[i] *= by; shares[i + 1] *= by; shares[i + 2] *= by; };
+  // staff-like lines, 2 pixels thick, in groups of five
+  for (let staff = 0; staff < 6; staff++) for (let line = 0; line < 5; line++) for (let x = 150; x < 1050; x++) for (let t = 0; t < 2; t++) set(x, 150 + staff * 240 + line * 14 + t, [0.12, 0.12, 0.12]);
+  paint({ set, darken });
+  const rgba = new Uint8Array(WIDTH * HEIGHT * 4), gray = new Uint8Array(WIDTH * HEIGHT);
+  for (let y = 0; y < HEIGHT; y++) for (let x = 0; x < WIDTH; x++) {
+    const i = y * WIDTH + x, lit = 228 * (1 - 0.12 * x / WIDTH - 0.08 * y / HEIGHT);
+    rgba[i * 4] = Math.min(255, lit * 1.02 * shares[i * 3]); rgba[i * 4 + 1] = Math.min(255, lit * shares[i * 3 + 1]); rgba[i * 4 + 2] = Math.min(255, lit * 0.96 * shares[i * 3 + 2]); rgba[i * 4 + 3] = 255;
+    // the black-and-white page the engine would make of it: whatever is clearly darker than paper black (ink,
+    // and a strong color with it), everything else white (a light tint too)
+    gray[i] = (shares[i * 3] + shares[i * 3 + 1] + shares[i * 3 + 2]) / 3 < 0.75 ? 0 : 255;
+  }
+  const values = flatGrid(), count = GRID_WIDTH * GRID_HEIGHT;
+  const toPhoto = gridMap(values.subarray(0, count), values.subarray(count), GRID_WIDTH, GRID_HEIGHT, WIDTH, HEIGHT, WIDTH, HEIGHT);
+  const toFlat = columnMap(WIDTH, HEIGHT), xs = new Float32Array(HEIGHT), ys = new Float32Array(HEIGHT);
+  for (let x = 0; x < WIDTH; x++) if (toFlat.wants(x)) { for (let row = 0; row < HEIGHT; row++) { xs[row] = x; ys[row] = row; } toFlat.take(x, xs, ys, 1, 0); }
+  return { photo: { rgba, w: WIDTH, h: HEIGHT }, toPhoto, toFlat, bad: new Uint8Array(WIDTH * HEIGHT), gray };
+}
+const box = (set, x0, y0, x1, y1, share) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) set(x, y, share); };
+const LAVENDER = [0.88, 0.84, 0.92], MAGENTA = [0.75, 0.25, 0.5];
+const pixel = (page, x, y) => [page[(y * WIDTH + x) * 3], page[(y * WIDTH + x) * 3 + 1], page[(y * WIDTH + x) * 3 + 2]];
+
+test('a plain page of music has no printed color', () => {
+  assert.equal(printedColor(madeUpPage()), null);
+});
+
+test('the paper is read as one smooth surface, and its color with it', () => {
+  const page = madeUpPage(({ set }) => box(set, 300, 500, 900, 900, LAVENDER));
+  const cells = quarterPage(page.photo, page.toPhoto, page.toFlat, page.bad), paper = smoothPaper(cells);
+  // brightness at three places against what was painted (the mean of the three channels): within 2%
+  for (const [x, y] of [[100, 100], [600, 700], [1100, 1500]]) {
+    const lit = 228 * (1 - 0.12 * x / WIDTH - 0.08 * y / HEIGHT) * (1.02 + 1 + 0.96) / 3;
+    assert.ok(Math.abs(paper.at(x / 4, y / 4) / lit - 1) < 0.02, `at ${x}, ${y}: ${paper.at(x / 4, y / 4).toFixed(1)} for ${lit.toFixed(1)}`);
+  }
+  // the large tinted box did not pull the surface down (it would then pass for paper)
+  assert.ok(paper.tone[0] > paper.tone[2] + 0.03, `the paper is a little warm: ${paper.tone.join(', ')}`);
+});
+
+test('a light tinted box with print on it is found, and drawn as tint with the page\'s own crisp print', () => {
+  const page = madeUpPage(({ set }) => {
+    box(set, 300, 520, 900, 860, LAVENDER);
+    for (let x = 340; x < 860; x += 9) box(set, x, 600, x + 3, 640, [0.1, 0.1, 0.1]);   // "words" in it: thin dark strokes
+  });
+  const color = printedColor(page);
+  assert.ok(color, 'something was found');
+  const print = color.found.filter(group => group.print);
+  assert.equal(print.length, 1, JSON.stringify(color.found));
+  assert.ok(print[0].cells > 4000 && print[0].step >= 0.08 && !print[0].touchesEdge, JSON.stringify(print[0]));
+  assert.equal(color.regions.length, 1); assert.equal(color.regions[0].lightTint, true);
+  const inColor = layColorOver(page.gray, WIDTH, HEIGHT, color.regions);
+  const [r, g, b] = pixel(inColor, 600, 760);
+  assert.ok(b > g + 8 && r > g && g > 180 && g < 245, `inside the box the page is lavender: ${r}, ${g}, ${b}`);
+  const stroke = pixel(inColor, 341, 620);
+  assert.ok(stroke[0] < 40 && stroke[1] < 40 && stroke[2] < 40, `a stroke in the box is black, from the page: ${stroke}`);
+  const between = pixel(inColor, 346, 620);
+  assert.ok(between[1] > 170, `between two strokes the tint shows, not a smear of the strokes: ${between}`);
+  // away from the box nothing changes: a staff line is still black, paper still white
+  assert.deepEqual(pixel(inColor, 600, 150), [0, 0, 0]); assert.deepEqual(pixel(inColor, 600, 300), [255, 255, 255]); assert.deepEqual(pixel(inColor, 100, 700), [255, 255, 255]);
+});
+
+test('a small strongly colored picture is found, and drawn from the photo', () => {
+  const page = madeUpPage(({ set }) => { for (let y = 0; y < 130; y++) for (let x = -y / 2; x < y / 2; x++) set(700 + x, 1000 + y, MAGENTA); });
+  const color = printedColor(page);
+  assert.ok(color && color.found.some(group => group.print && group.color > 0.3), JSON.stringify(color && color.found));
+  assert.equal(color.regions[0].lightTint, false);
+  const [r, g, b] = pixel(layColorOver(page.gray, WIDTH, HEIGHT, color.regions), 700, 1090);
+  assert.ok(r > b + 30 && b > g + 30, `the picture is magenta: ${r}, ${g}, ${b}`);
+});
+
+test('a shadow is not print: it fades out at its rim', () => {
+  // a broad soft shadow, darkest in its middle (a fifth darker), a little bluish
+  const page = madeUpPage(({ darken }) => { for (let y = 500; y < 1100; y++) for (let x = 250; x < 950; x++) { const d = Math.hypot((x - 600) / 350, (y - 800) / 300); if (d < 1) darken(x, y, 1 - 0.2 * (1 - d * d)); } });
+  assert.equal(printedColor(page), null);
+});
+
+test('blurred noteheads are not print: gray, small, however sharp their outline', () => {
+  const page = madeUpPage(({ set }) => { for (let n = 0; n < 12; n++) for (let y = -24; y <= 24; y++) for (let x = -30; x <= 30; x++) if ((x / 30) ** 2 + (y / 24) ** 2 <= 1) set(200 + n * 70 + x, 420 + (n % 3) * 240 + y, [0.6, 0.6, 0.6]); });
+  assert.equal(printedColor(page), null);
+});
+
+test('what lies at the sheet\'s side or beside something erased is not print', () => {
+  // a skin-colored strip at the left edge (a finger's rim), and a colored patch against an erased area
+  const page = madeUpPage(({ set }) => { box(set, 20, 600, 110, 900, [0.9, 0.7, 0.6]); box(set, 700, 1200, 860, 1330, MAGENTA); });
+  for (let y = 1180; y < 1350; y++) for (let x = 860; x < 1000; x++) page.bad[y * WIDTH + x] = 1;   // erased right beside the patch
+  const color = printedColor(page);
+  assert.equal(color, null, JSON.stringify(color && color.found));
+  // the same patch with nothing erased beside it is print
+  page.bad.fill(0);
+  assert.ok(printedColor(page).found.some(group => group.print));
+});
+
+test('laying color over the page: nothing where a region lays nothing, all of it where it lays all, and no harm past the page\'s edge', () => {
+  const gray = new Uint8Array(40 * 30).fill(255);
+  const region = { x: 30, y: 20, w: 20, h: 20, rgb: new Uint8Array(20 * 20 * 3).fill(100), alpha: new Uint8Array(20 * 20) };
+  for (let y = 0; y < 20; y++) for (let x = 0; x < 20; x++) region.alpha[y * 20 + x] = x < 5 ? 255 : 0;
+  const page = layColorOver(gray, 40, 30, [region]);
+  assert.equal(page.length, 40 * 30 * 3);
+  assert.equal(page[(22 * 40 + 31) * 3], 100); assert.equal(page[(22 * 40 + 37) * 3], 255); assert.equal(page[(5 * 40 + 5) * 3], 255);
+});
+
+test('the sheet in color: the regions land where the page itself was put', () => {
+  // a page set on the sheet as it is (the usual case): 270 x 356 on a 270 x 360 sheet, two rows down
+  const region = { x: 100, y: 200, w: 8, h: 8, rgb: Uint8Array.from({ length: 8 * 8 * 3 }, (_, i) => [200, 50, 120][i % 3]), alpha: new Uint8Array(64).fill(255) };
+  const page = { pre: true, once: true, W: 270, H: 356, X0: 0, Wr: 270, buf: new Uint8Array(270 * 356).fill(255), color: { regions: [region] } };
+  page.buf[204 * 270 + 104] = 0;
+  const sheet = compose(page, 270, 360, 0), inColor = composeColor(page, sheet, 270, 360);
+  assert.equal(sheet[206 * 270 + 104], 0, 'the page sits two rows down on the sheet');
+  assert.deepEqual([...inColor.subarray((206 * 270 + 104) * 3, (206 * 270 + 104) * 3 + 3)], [200, 50, 120]);
+  assert.deepEqual([...inColor.subarray((201 * 270 + 104) * 3, (201 * 270 + 104) * 3 + 3)], [255, 255, 255], 'above the region the sheet is as it was');
+  // a page fitted to the sheet (twice the size here): the region is fitted with it
+  const small = { pre: true, once: false, W: 135, H: 180, X0: 0, Wr: 135, buf: new Uint8Array(135 * 180).fill(255), color: { regions: [{ ...region, x: 50, y: 100 }] } };
+  const fitted = composeColor(small, compose(small, 270, 360, 0), 270, 360);
+  assert.deepEqual([...fitted.subarray((208 * 270 + 108) * 3, (208 * 270 + 108) * 3 + 3)], [200, 50, 120]);
+  assert.deepEqual([...fitted.subarray((190 * 270 + 108) * 3, (190 * 270 + 108) * 3 + 3)], [255, 255, 255]);
+  // no color, no color sheet
+  assert.equal(composeColor({ ...page, color: undefined }, sheet, 270, 360), null);
+});
+
+test('the engine with keepColor: a colored picture inside the page is kept, a colored thing at the sheet\'s side is still erased, and a page without printed color comes out the same', async () => {
+  const run = async (photo, keepColor) => {
+    const flat = await modelFlatten(photo.rgba, photo.width, photo.height, () => flatGrid(), { outH: 3200 });
+    const [page] = processImage(flat.data, flat.w, flat.h, { profile: 'phone', parts: [[0, 1]], eraseColor: true, pageW: 9, pageH: 12, preflattened: true, keepColor, source: { rgba: photo.rgba, w: photo.width, h: photo.height, map: flat.map } });
+    assert.equal(page.error, undefined, `the engine gave up: ${page.error}`);
+    return page;
+  };
+  // a finger-colored thing lying across the sheet's right edge, between two staves
+  const atTheSide = fakePhoto({ width: 2400, height: 3200, staves: 8 });
+  addColoredMark(atTheSide, { left: 2010, top: 1130, width: 190, height: 150, red: 205, green: 150, blue: 120 });
+  const plain = await run(atTheSide, false), kept = await run(atTheSide, true);
+  assert.equal(kept.color, undefined, 'nothing printed in color on this page');
+  assert.deepEqual(kept.buf, plain.buf, 'the page is the same, pixel for pixel, with and without keepColor');
+  // the same page with a magenta picture in the middle, between two other staves
+  const withPicture = fakePhoto({ width: 2400, height: 3200, staves: 8 });
+  addColoredMark(withPicture, { left: 2010, top: 1130, width: 190, height: 150, red: 205, green: 150, blue: 120 });
+  addColoredMark(withPicture, { left: 1000, top: 1420, width: 400, height: 130, red: 190, green: 60, blue: 130 });
+  const erased = await run(withPicture, false), page = await run(withPicture, true);
+  assert.equal(erased.color, undefined);
+  assert.ok(page.color && page.color.regions.length === 1, `one region: ${JSON.stringify(page.color && page.color.found)}`);
+  const inColor = layColorOver(page.buf, page.W, page.H, page.color.regions);
+  let magenta = 0, magentaAtTheSide = 0;
+  for (let y = 0; y < page.H; y++) for (let x = 0; x < page.W; x++) { const i = (y * page.W + x) * 3; if (inColor[i] > inColor[i + 1] + 60 && inColor[i + 2] > inColor[i + 1] + 30) { magenta++; if (x > 0.8 * page.W) magentaAtTheSide++; } }
+  const expected = 400 * 130 * (page.W / 2400) ** 2;
+  assert.ok(magenta > 0.7 * expected && magenta < 1.4 * expected, `the picture is there in color: ${magenta} pixels for about ${Math.round(expected)}`);
+  assert.equal(magentaAtTheSide, 0);
+  // the thing at the side is gone from both: the page is paper there
+  const sideX = Math.round(2060 / 2400 * page.W), sideRows = [0.36, 0.37, 0.38].map(share => Math.round(share * page.H));
+  for (const y of sideRows) for (const one of [page, erased]) assert.ok(one.buf[y * one.W + sideX] > 200, `paper at the side (${one.buf[y * one.W + sideX]})`);
+  // without keepColor the picture is erased, as it always was: paper where it stood
+  const middle = erased.buf[Math.round(1485 / 3200 * erased.H) * erased.W + Math.round(1200 / 2400 * erased.W)];
+  assert.ok(middle > 200, `without keepColor the colored picture is erased (${middle})`);
+});

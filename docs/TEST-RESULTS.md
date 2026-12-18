@@ -569,3 +569,68 @@ five said "this way up". A first rule was tried on a copy (where the spaces betw
 too for more than two line gaps, the staff has ended): 112 of the 114 test photos read exactly as before, but
 this page still came out wrong, because the shadow's edge is ragged. Not kept. What it needs: ink judged
 against the paper around it instead of against a fixed gray. The app also has no way to turn a page by hand.
+
+## Dec 18, 2026 (later): printed color kept, a trial
+
+Sean, on the piano method book: "all of the images are slightly colored. Removing these colors greatly
+diminishes the quality of these scans", and: is there another way to remove fingers? The book is printed in
+black and one or two colors: lavender panels and boxes, a gold picture, magenta pictures and triangles. Until
+now two things happened to them. Anything colored and larger than a thumbnail was **erased** as a finger (half
+the gold bird on p. 38, most of the basketball picture on p. 42, every "Discovery" triangle). What was left
+went through the black-and-white cleaning: a light tint turned white, a strong one black (the train's pink
+ground on p. 43).
+
+**What was built** (`engine/src/color-layer.js`; off unless asked for: the engine's `keepColor`, in the scan
+tool `--color` or `KEEP_COLOR=1`). Nothing about the black-and-white page changes. After it is finished:
+
+1. The page is looked at once more, in color, at a quarter of its size. The paper's brightness is fitted as
+   one smooth surface over the whole page, so that a tinted box, however large, stands out against it.
+2. Printed tint or picture is: an area (not a thin line), clear of the sheet's sides and of anything erased,
+   with a crisp outline (paper steps to tint within a few pixels; a shadow fades out), and colored (strongly,
+   or weakly over at least a square inch).
+3. Those places are drawn from the photo in color and laid over the page. On a light tint the page's own crisp
+   black print is kept and the photo gives only the tint; in a picture, black outlines come from the page too.
+4. **Fingers:** with the trial on, a colored thing is erased when it reaches the sheet's side or anything
+   beyond the paper (a finger comes in from outside), or when it is the color of skin (the fingers in Sean's
+   photos, against the paper: red 1.37 to 1.73 times green, green 1.06 to 1.20 times blue; the gold picture
+   1.08 and 1.46; the magenta ones 1.6 to 1.9 and 0.7 to 0.8). Everything else colored is print.
+
+**The eight piano pages (Units 5 and 6):** all 14 colored things are kept: the Rhythm Flag's four lavender
+panels with their words crisp and black, the "mp" box, the swoosh over "French Minuet", the gold bird, the
+banjo, the basketball picture, the train on its pink ground, five triangles. Outside those places each page is
+the same, pixel for pixel, as without the trial; p. 41, which has no color, is the same file.
+
+**Every other page, with the trial on:** 109 pages of 29 sets of ordinary music (the 12 older phone sets, the
+five ruler sets, and 12 more, among them the iPad's dim photos and the blurry early ones).
+
+- **Nothing is taken for printed color on any of them, and all 29 PDFs are the same files, byte for byte**, as
+  without the trial. So the new way of telling fingers erases exactly what the old one did on these pages.
+- `check:model` 12/12 and `check:ruler` 20 of 25 with 5 known misses and none new, both run with the trial on.
+- With the trial off: `check` 10/10 and `check:model` 12/12, all 22 PDFs the same files as before.
+- `npm test` 86/86; ten new tests in `engine/test/color-layer.test.mjs` (a tinted box with words, a small
+  strongly colored picture, a shadow, blurred noteheads, a thing at the sheet's side, a thing beside something
+  erased, the sheet in color, and the engine itself with and without `keepColor`).
+
+**Two wrong turns on the way:**
+
+1. *Gray tints cannot be told from blurred notes yet.* The first rule took any mid-tone area with a crisp
+   outline: on the blurry early photos of Where Are You Christmas that was over 80 noteheads and clefs. They are
+   gray and small; print that is kept must now be colored, and weakly colored print must be large. A printed
+   gray box with no color in it is therefore not kept yet (this book has none; its boxes are lavender).
+2. *"Comes in from the side" alone is not enough for fingers.* On the Android app's older photos (Do You Hear
+   What I Hear) the flat picture runs on past the fingers, so they reach no side, and they came back onto the
+   page. The color of skin was added; those pages are the same files again.
+
+**What it costs:** under a second on a page with no color or a small picture, about 2 s on a page with a large
+tinted box (test computer, three pages timed twice each way; not yet made quick). A page with color is stored whole in color in the PDF:
+the six pages of Unit 5 are 7.7 MB instead of 2.9 MB.
+
+**Limits, said plainly:**
+
+- Not in the app yet: the app stores, shows and exports gray pages. That is the next step, once Sean has
+  looked at these.
+- Skin-colored print (a face in a picture book) is still erased, as before. A finger is still found by its
+  color; a small model that knows what a hand looks like would be surer (docs/ENGINE-PLAN.md, section 11).
+- A printed tint within a third of an inch of the sheet's side is left out. Thin colored print (a colored line
+  of words) stays black. Gray boxes without color: above.
+- A hard-edged, colored shadow in the middle of a page would be kept as if printed. Not seen on 109 pages.
