@@ -15,6 +15,9 @@
 //   --report                  print one line per page: name and staves found (used by tools/check.mjs)
 //   --flat                    the pictures are pages a flattening model has already unrolled and turned upright
 //   --model FILE.onnx         flatten each page first with the Flattener model (dewarp.onnx), then let the staves do the fine work
+//   --color                   a trial, with --model: keep printed tints and pictures in color (engine/src/color-layer.js); a finger or a
+//                             clip is then told from print by coming in from the sheet's side. LOG=1 also prints what was found.
+//                             KEEP_COLOR=1 in the environment does the same (for running the checks with it)
 //
 // With --model, for comparing (set in the environment): LOG=1 prints what the joint correction went by on each
 // page; NO_JOINT=1 leaves the joint correction out (the page comes out as the model and the fine pass leave
@@ -25,7 +28,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { processImage, compose, detectLayout, buildPdf, deflate, toBits600, DPI } from '../src/score-engine.js';
+import { processImage, compose, composeColor, detectLayout, buildPdf, deflate, toBits600, DPI } from '../src/score-engine.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../src/model-flatten.js';
 
 const args = process.argv.slice(2), files = [];
@@ -42,6 +45,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--report') opt.report = true;
   else if (a === '--flat') opt.flat = true;
   else if (a === '--model') opt.model = args[++i];
+  else if (a === '--color') opt.color = true;
   else files.push(a);
 }
 if (!files.length) { console.error('Give one or more photos. See the top of this file for options.'); process.exit(1); }
@@ -87,7 +91,8 @@ for (const f of files) {
       const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map } : undefined;
       // LOG=1 and NO_JOINT=1: see the top of this file
       const say = process.env.LOG ? text => { if (/correction|Finding barlines/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
-      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE }, say);
+      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
+      if (process.env.LOG && pg.color) for (const group of pg.color.found) console.log(`  ${path.basename(f)}: color ${group.print ? 'kept' : 'left'}: ${group.cells} cells at ${group.box.join(',')}, step ${group.step.toFixed(2)}, color ${group.color.toFixed(3)}${group.touchesEdge ? ', at the edge' : ''}`);
       out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });
     }
   } else out = processImage(full.data, full.w, full.h, { layout: 'auto', eraseColor: true, pageW, pageH, parts, profile: opt.profile, preflattened: opt.flat });
@@ -109,7 +114,7 @@ for (const k of keep) {
   const c = compose(k.pg, PW, PH, staffPx);
   if (opt.pgm) fs.writeFileSync(path.join(opt.pgm, k.name + '.pgm'), Buffer.concat([Buffer.from(`P5 ${PW} ${PH} 255\n`), Buffer.from(c)]));
   if (opt.bw) { const b = toBits600(c, PW, PH); imgs.push({ data: await deflate(b.data), w: b.w, h: b.h, bpc: 1 }); }
-  else imgs.push({ data: await deflate(c), w: PW, h: PH, bpc: 8 });
+  else { const inColor = composeColor(k.pg, c, PW, PH); imgs.push(inColor ? { data: await deflate(inColor), w: PW, h: PH, bpc: 8, rgb: true } : { data: await deflate(c), w: PW, h: PH, bpc: 8 }); }
 }
 fs.writeFileSync(opt.out, await buildPdf(imgs, pageW, pageH));
 console.log(`${keep.length} page${keep.length === 1 ? '' : 's'} → ${opt.out}`);
