@@ -8,6 +8,12 @@
 // (a page's spinner, the Library's "1 still cleaning") and the status line
 // in the top bar ("Cleaning 2 of 3").
 //
+// A trial (Dec 17, 2026): with ?two in the app's address, two photos are cleaned
+// at once, each by its own worker ("lane"). The pages come out the same; only the
+// wait for a whole piece is shorter. The status line still names one page, the
+// one that started first. If a worker breaks while two are busy (a phone out of
+// memory), its photo goes back in the queue and the rest are done one at a time.
+//
 // Nothing is lost if the app is closed mid-way: a page counts as cleaned
 // only once its clean copy is saved, so start() finds every page still
 // waiting and carries on.
@@ -46,6 +52,9 @@ const SHOW_TIMING = ADDRESS_OPTIONS.has('timing');
 const ONE_PASS = ADDRESS_OPTIONS.has('onepass');
 // Add ?timing&threads=1 (or 2, 3...) to set how many processor cores the model uses, for comparing times.
 const THREADS = Number(ADDRESS_OPTIONS.get('threads')) || 0;
+// Add ?two to clean two photos at once (a trial: it needs about twice the memory while it works).
+// ?two&threads=2 gives each of the two models two cores instead of up to four, to compare.
+const MOST_LANES = ADDRESS_OPTIONS.has('two') ? 2 : 1;
 
 export function isWaiting(page) {
   return Boolean(page.retakeKey) || (Boolean(page.photoKey) && !page.cleanKey && !page.failed);
@@ -56,17 +65,23 @@ export function createCleaner(host) {
   const waiting = [];            // [{ pieceId, pageId }] in the order they came
   const pieces = new Map();      // the latest copy of each piece being cleaned
   const ended = new Map();       // pieceId → { count, timer }: just finished
-  let current = null;            // { pieceId, pageId, fraction }
-  let running = false;
+  let current = null;            // { pieceId, pageId, fraction }: the page the status line names
+  const active = [];             // every page being cleaned right now (one, or two with ?two), oldest first
+  let lanes = MOST_LANES;        // how many photos may be cleaned at once (drops to 1 if a worker breaks)
+  const laneBusy = [false, false];
+  const pieceStarted = new Map(); // pieceId → { at, pages }: when its first waiting photo was begun and how many pages came of it since (for the ?timing total)
   let stopped = false;
 
-  // --- The worker -----------------------------------------------------------------
-  let worker = null;
+  // --- The workers ------------------------------------------------------------------
+  // One worker for each lane. Lane 0's also draws previews and makes PDFs; lane 1's is started only
+  // when a second photo is waiting.
+  const workers = [null, null];
   let jobCount = 0;
-  const answers = new Map();     // job → { resolve, reject, onProgress }
+  const answers = new Map();     // job → { resolve, reject, onProgress, lane }
 
-  function startWorker() {
-    worker = new Worker(new URL('./cleaning-worker.js', import.meta.url), { type: 'module' });
+  function startWorker(lane) {
+    const worker = new Worker(new URL('./cleaning-worker.js', import.meta.url), { type: 'module' });
+    workers[lane] = worker;
     worker.onmessage = (event) => {
       const message = event.data;
       const waiter = answers.get(message.job);
@@ -83,21 +98,35 @@ export function createCleaner(host) {
     // it was doing and start a fresh one for the next page.
     worker.onerror = (event) => {
       event.preventDefault();
-      for (const waiter of answers.values()) waiter.reject(new Error('The phone ran out of memory cleaning this photo.'));
-      answers.clear();
+      for (const [job, waiter] of [...answers]) {
+        if (waiter.lane !== lane) continue;
+        answers.delete(job);
+        const error = new Error('The phone ran out of memory cleaning this photo.');
+        error.workerBroke = true;
+        waiter.reject(error);
+      }
       worker.terminate();
-      worker = null;
+      if (workers[lane] === worker) workers[lane] = null;
     };
   }
 
-  function ask(message, onProgress = () => {}, handOver = []) {
-    if (!worker) startWorker();
+  function ask(message, onProgress = () => {}, handOver = [], lane = 0) {
+    if (!workers[lane]) startWorker(lane);
     jobCount += 1;
     const job = jobCount;
     return new Promise((resolve, reject) => {
-      answers.set(job, { resolve, reject, onProgress });
-      worker.postMessage({ ...message, job }, handOver);
+      answers.set(job, { resolve, reject, onProgress, lane });
+      workers[lane].postMessage({ ...message, job }, handOver);
     });
+  }
+
+  // Changing a piece (read it, change its pages, save it) is done by one at a time, so that two pages
+  // finishing together, or a page and the piece's last tidy-up, never save over each other.
+  let pieceChanges = Promise.resolve();
+  function oneAtATime(change) {
+    const result = pieceChanges.then(change);
+    pieceChanges = result.catch(() => {});
+    return result;
   }
 
   // --- Telling the listeners -----------------------------------------------------
@@ -120,6 +149,7 @@ export function createCleaner(host) {
     const seen = new Set();
     const order = [];
     if (current) order.push(current.pieceId);
+    for (const task of active) order.push(task.pieceId);
     for (const item of waiting) order.push(item.pieceId);
     for (const pieceId of order) {
       if (seen.has(pieceId)) continue;
@@ -127,12 +157,18 @@ export function createCleaner(host) {
       const piece = pieces.get(pieceId);
       if (!piece) continue;
       const pages = piece.pages || [];
-      const waitingPageIds = waiting.filter((item) => item.pieceId === pieceId).map((item) => item.pageId);
       const isCurrent = current && current.pieceId === pieceId;
+      // (a page a second lane is cleaning is not the one the status line names: it counts as waiting)
+      const alongside = active.filter((task) => task.pieceId === pieceId && !(isCurrent && task.pageId === current.pageId));
+      const waitingPageIds = [...alongside, ...waiting.filter((item) => item.pieceId === pieceId)].map((item) => item.pageId);
       const activeIndex = isCurrent ? pages.findIndex((page) => page.id === current.pageId) : -1;
       const done = pages.filter((page) => page.cleanKey || page.failed).length;
       const activePage = activeIndex >= 0 ? pages[activeIndex] : null;
-      const partDone = activePage && isWaiting(activePage) ? current.fraction : 0;
+      let partDone = activePage && isWaiting(activePage) ? current.fraction : 0;
+      for (const task of alongside) {
+        const page = pages.find((candidate) => candidate.id === task.pageId);
+        if (page && isWaiting(page)) partDone += task.fraction;
+      }
       const fraction = pages.length ? Math.min(1, (done + partDone) / pages.length) : 0;
       entries.push({
         pieceId,
@@ -159,7 +195,7 @@ export function createCleaner(host) {
     let added = 0;
     for (const page of piece.pages || []) {
       if (!isWaiting(page)) continue;
-      const already = waiting.some((item) => item.pageId === page.id) || (current && current.pageId === page.id);
+      const already = waiting.some((item) => item.pageId === page.id) || active.some((task) => task.pageId === page.id);
       if (already) continue;
       waiting.push({ pieceId: piece.id, pageId: page.id });
       added += 1;
@@ -188,15 +224,32 @@ export function createCleaner(host) {
     waiting.push({ pieceId, pageId: page.id });
   }
 
-  async function cleanOne({ pieceId, pageId }) {
+  // Cleans one photo in a lane. Returns 'again' when the photo was put back in the queue (see the top).
+  async function cleanOne({ pieceId, pageId }, lane) {
     let piece = await host.library.get(pieceId);
-    if (!piece) return;
+    if (!piece) return null;
     pieces.set(pieceId, piece);
     const page = (piece.pages || []).find((candidate) => candidate.id === pageId);
-    if (!page || !isWaiting(page)) return;
+    if (!page || !isWaiting(page)) return null;
 
-    current = { pieceId, pageId, fraction: 0 };
+    const task = { pieceId, pageId, fraction: 0 };
+    active.push(task);
+    // The status line names this page unless it is still naming one that is being cleaned.
+    if (!current || !active.includes(current)) current = task;
+    if (!pieceStarted.has(pieceId)) pieceStarted.set(pieceId, { at: performance.now(), pages: 0 });
     tell({ pieceId });
+    try {
+      return await cleanTask(task, piece, page, lane);
+    } finally {
+      active.splice(active.indexOf(task), 1);
+      // The status line moves on to a page still being cleaned, if there is one; otherwise it stays on
+      // this one until the next starts, so it goes straight from "Cleaning 1 of 3" to "Cleaning 2 of 3".
+      if (current === task && active.length > 0) current = active[0];
+    }
+  }
+
+  async function cleanTask(task, piece, page, lane) {
+    const { pieceId, pageId } = task;
 
     const retaking = Boolean(page.retakeKey);
     const photo = await host.files.get(retaking ? page.retakeKey : page.photoKey);
@@ -208,10 +261,18 @@ export function createCleaner(host) {
     } else {
       try {
         answer = await ask({ type: 'clean', photo, otherWidths, onePass: ONE_PASS, threads: THREADS }, (fraction) => {
-          current.fraction = fraction;
+          task.fraction = fraction;
           tell({ pieceId, progress: true });
-        });
+        }, [], lane);
       } catch (error) {
+        // A worker broke while two photos were being cleaned: most likely there was not the memory for
+        // two. This photo waits again, and from here on photos are cleaned one at a time.
+        if (error.workerBroke && lanes > 1) {
+          lanes = 1;
+          waiting.unshift({ pieceId, pageId });
+          if (SHOW_TIMING) host.toast({ kind: 'info', text: 'Two at once ran out of memory. Going on one at a time.' });
+          return 'again';
+        }
         failure = error.message;
       }
     }
@@ -234,8 +295,13 @@ export function createCleaner(host) {
       }
     }
     if (madePages.length === 0) madePages.push({ failed: failure || 'No page was found in this photo.' });
+    return oneAtATime(() => putIntoPiece(task, page, retaking, madePages, answer));
+  }
 
-    piece = await host.library.get(pieceId);
+  // What came back for a photo is put into its piece as the piece is now, and the piece saved.
+  async function putIntoPiece(task, page, retaking, madePages, answer) {
+    const { pieceId, pageId } = task;
+    let piece = await host.library.get(pieceId);
     const pages = piece ? [...(piece.pages || [])] : [];
     const index = pages.findIndex((candidate) => candidate.id === pageId);
     if (!piece || index === -1) {
@@ -245,7 +311,7 @@ export function createCleaner(host) {
         if (made.previewKey) await host.files.remove(made.previewKey);
       }
       tell({ pieceId, pageChanged: true });
-      return;
+      return null;
     }
     const before = pages[index];
 
@@ -259,7 +325,7 @@ export function createCleaner(host) {
       await host.files.remove(page.retakeKey).catch(() => {});
       waitAgainIfNeeded(pieceId, before);
       tell({ pieceId, pageChanged: true });
-      return;
+      return null;
     }
 
     // A retake whose new photo couldn't be cleaned: the old page stays as it was.
@@ -268,10 +334,10 @@ export function createCleaner(host) {
       pages.splice(index, 1, kept);
       piece = await savePiece({ ...piece, pages });
       await host.files.remove(retakeKey).catch(() => {});
-      current.fraction = 1;
+      task.fraction = 1;
       host.toast({ kind: 'error', text: `The new photo of page ${index + 1} couldn’t be cleaned, so the old page is kept. ${madePages[0].failed}` });
       tell({ pieceId, pageChanged: true });
-      return;
+      return null;
     }
 
     // A retake that worked: the new photo stands in for the old one, which is let go below.
@@ -303,9 +369,9 @@ export function createCleaner(host) {
         if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
       }
     }
-    // current stays on this page until the next one starts, so the status
-    // line goes straight from "Cleaning 1 of 3" to "Cleaning 2 of 3".
-    current.fraction = 1;
+    task.fraction = 1;
+    const run = pieceStarted.get(pieceId);
+    if (run) run.pages += replacements.filter((made) => !made.failed).length;
 
     const position = index + 1;
     // Messages name the photo by its own number: a photo of an open book makes two pages,
@@ -327,13 +393,21 @@ export function createCleaner(host) {
       host.toast({ kind: 'error', text: `Page ${position} of “${piece.title}” couldn’t be cleaned. ${failedHere[0].failed}` });
     }
     tell({ pieceId, pageChanged: true });
+    return null;
   }
 
   // When a piece's last page is done: draw again any preview whose staff
   // width is no longer the one the piece's pages share.
   async function finishPiece(pieceId) {
+    const run = pieceStarted.get(pieceId);
+    pieceStarted.delete(pieceId);
     let piece = await host.library.get(pieceId);
     if (!piece) return;
+    if (SHOW_TIMING && run && run.pages > 1) {
+      const seconds = ((performance.now() - run.at) / 1000).toFixed(1);
+      const how = MOST_LANES === 1 ? 'one at a time' : lanes > 1 ? 'two at once' : 'one at a time after running out of memory';
+      host.toast({ kind: 'success', text: `${run.pages} pages cleaned in ${seconds} s, ${how}.` });
+    }
     const cleaned = (piece.pages || []).filter((page) => page.clean);
     const widths = cleaned.map((page) => sizeOf(page.clean));
     const shared = sharedStaffWidth(widths);
@@ -347,14 +421,18 @@ export function createCleaner(host) {
         const answer = await ask({ type: 'preview', page: { ...page.clean, pixels }, staffWidths: widths }, () => {}, [pixels]);
         const previewKey = `preview-${newId()}`;
         await host.files.put(previewKey, answer.preview);
-        piece = await host.library.get(pieceId);
-        if (!piece) return;
-        const pages = (piece.pages || []).map((candidate) => {
-          if (candidate.id !== page.id) return candidate;
-          return { ...candidate, previewKey, previewWidth: shared };
+        const gone = await oneAtATime(async () => {
+          piece = await host.library.get(pieceId);
+          if (!piece) return true;
+          const pages = (piece.pages || []).map((candidate) => {
+            if (candidate.id !== page.id) return candidate;
+            return { ...candidate, previewKey, previewWidth: shared };
+          });
+          piece = await savePiece({ ...piece, pages });
+          return false;
         });
+        if (gone) return;
         const old = page.previewKey;
-        piece = await savePiece({ ...piece, pages });
         if (old) await host.files.remove(old);
         changed = true;
       } catch (error) {
@@ -370,26 +448,37 @@ export function createCleaner(host) {
     tell({ pieceId, pageChanged: changed, finished: true });
   }
 
-  async function run() {
-    if (running) return;
-    running = true;
+  // Starts every lane that is idle while photos wait (one lane, or two with ?two).
+  function run() {
+    for (let lane = 0; lane < lanes; lane += 1) {
+      if (!laneBusy[lane] && waiting.length > 0 && !stopped) runLane(lane);
+    }
+  }
+
+  async function runLane(lane) {
+    laneBusy[lane] = true;
     try {
-      while (waiting.length > 0 && !stopped) {
+      while (waiting.length > 0 && !stopped && lane < lanes) {
         const next = waiting.shift();
+        let outcome = null;
         try {
-          await cleanOne(next);
+          outcome = await cleanOne(next, lane);
         } catch (error) {
           console.error('Cleaning stopped on a page:', error);
           host.toast({ kind: 'error', text: 'A page couldn’t be cleaned. Its photo is kept.' });
         }
-        const morePages = waiting.some((item) => item.pieceId === next.pieceId);
+        if (outcome === 'again') continue;
+        // The piece is finished when none of its pages waits or is being cleaned in the other lane.
+        const morePages = waiting.some((item) => item.pieceId === next.pieceId) || active.some((task) => task.pieceId === next.pieceId);
         if (!morePages) {
-          current = null;
+          if (current && current.pieceId === next.pieceId) current = active.length > 0 ? active[0] : null;
           if (!stopped) await finishPiece(next.pieceId);
         }
       }
     } finally {
-      running = false;
+      laneBusy[lane] = false;
+      // (a photo may have been put back, or added, just as this lane was leaving)
+      if (waiting.length > 0 && !stopped) run();
     }
   }
 
@@ -454,8 +543,10 @@ export function createCleaner(host) {
     stop() {
       stopped = true;
       for (const finished of ended.values()) clearTimeout(finished.timer);
-      if (worker) worker.terminate();
-      worker = null;
+      for (let lane = 0; lane < workers.length; lane += 1) {
+        if (workers[lane]) workers[lane].terminate();
+        workers[lane] = null;
+      }
       listeners.clear();
     },
   };

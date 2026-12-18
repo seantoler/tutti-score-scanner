@@ -169,3 +169,18 @@ Sean: about 16 seconds a page in the web app on the Pixel 6, which is long. Meas
 
   The extra cores take 2.5 s off the model step. The pages are the same, pixel for pixel, both ways. Before the speed steps Sean counted about 16 s a page.
 
+## Two photos cleaned at once: a trial behind `?two` (Dec 17, 2026)
+
+After the speed steps a page takes about 11 s on the Pixel 6, and the engine cannot be made quicker without costing straightness (docs/TEST-RESULTS.md). What can still shrink is the wait for a whole piece when several photos arrive together (from the gallery, or a quick run of shots): five pages is about a minute.
+
+- **With `?two` in the app's address, two photos are cleaned at the same time**, each by its own worker (`app/scanner/cleaner.js`). Without it nothing changes: one at a time, as before.
+- **The pages are the same.** Each photo is cleaned exactly as it is alone (checked in Chrome: the four pages of a piece have the same fingerprint both ways).
+- The second worker is started only when a second photo is waiting, so a single photo costs no more memory than before.
+- The status line still names one page, the one that started first ("Cleaning 1 of 5"); it may skip a number when two finish close together.
+- Two pages that finish together can no longer save over each other: changes to a piece are made one at a time (this also covers a page finishing during a piece's last tidy-up).
+- **If a worker breaks while two are busy** (a phone out of memory), its photo goes back in the queue and the rest of the session is cleaned one at a time. With `?timing` a message says so.
+- `?timing` now also gives the whole run: "5 pages cleaned in 38.2 s, two at once".
+- `?two&threads=2` gives each of the two models two cores instead of up to four, to compare.
+- **Measured in Chrome on the test computer (two cores), four photos of What If:** 41.4 s one at a time, 30.8 s two at once (two runs each; 1.3 times quicker). A phone has more cores, so it may gain more; it also has less memory to spare. **It has to be tried on the Pixel 6 and the iPad** before it becomes the usual way.
+- Tests (`engine/test/cleaner-queue.test.mjs`, with stand-ins for the worker and the host): one at a time is never two at once and the status line counts up; two at once uses both workers and loses no page when two finish together (the test fails if the saves do not wait for each other); a worker that breaks puts its photo back and the rest go one at a time; one at a time, a broken worker fails that page as before.
+
