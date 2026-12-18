@@ -436,6 +436,16 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
   photo (Android app only); a "flat under clear acrylic" mode.
 - **Pass:** over a 20-page session, more pages pass the bar on the first photo than before (recorded).
 - Screens are designed in Doop and approved before building, as always.
+- **Sean, Dec 17, 2026: the web app's own camera should be usable again, soon.** For quality he now takes
+  photos in the phone's camera app and brings them in from the gallery. What he asks of the in-app camera,
+  with vFlat's as the mark to reach ("exceptionally well" there):
+  - *Sharp photos.* The in-app camera's are often not sharp enough (16 of 25 out of focus on Dec 11,
+    docs/BUILD.md), which is also why Auto rarely fires.
+  - *A steady outline.* The outline around the page is inconsistent in its shape.
+  - *An Auto that works* once the two above do.
+  - *A level like Google Camera's:* two small crosshairs that meet when the phone is held level (this is
+    the "level guide" above, with its look now chosen).
+  This comes next after the speed work. It may wait if it has to.
 
 ### Milestone 6 — Print quality
 
@@ -539,3 +549,8 @@ takes **11.4 s on average** (10.1 to 13.2): reading the photo 1.4 s, the model 4
 engine 6.0 s, the small picture 0.1 s. With the model held to one core: 14.3 s (the model 6.5 s). The pages
 are the same, pixel for pixel, both ways. Before these steps Sean counted about 16 s. The engine is now the
 largest part (a little over half), the model a third.
+
+**Tried and not kept (Dec 17, docs/TEST-RESULTS.md):** a half-size working copy (barlines outside the bar on
+4 pages of 30), and the flat copy drawn the plain way (as good on the 30 pages with a PDF, but single staves
+go wrong on the older photos). The engine's speed is left where it is: what remains would cost straightness.
+Both trials showed that on harder photos the fine pass's staff tracing turns on small things (Milestone 3).
