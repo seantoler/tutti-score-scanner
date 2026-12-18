@@ -476,3 +476,96 @@ So nothing is gained on average and single pages go wrong that were right: for a
 slightly softer working copy flips single staves from right to wrong and back. That is not a speed matter but
 a weakness in the staff tracing, and belongs to Milestone 3 (line finding you can trust).
 
+
+## Dec 18, 2026: Sean's first piano method book, and a staff's five lines made to vote
+
+Sean scanned Unit 5 of *Accelerated Piano Adventures for the Older Beginner*, Lesson Book 1 (pp. 36–41) in the
+web app: "utterly abysmal. Completely unusable." On three of the six pages the end of a system swept up the
+page into a black wedge and the title above it leaned over. The photos and the purchased PDF of the same pages
+are now a test set (`test-photos/piano1/`).
+
+**What went wrong.** The fine pass traces each of a staff's five lines and fits one smooth curve to all five:
+the staff's shape. These pages have phrase slurs that run the width of a system and cross the staff at a
+shallow angle. On some staves the tracing of one line followed the slur down and finished two line gaps low
+(44 px). The fit then threw out the good points near that end and was carried on past them by its own slope:
+at the end of the staff it stood 149 px, and on another staff 263 px, from where the other four lines were.
+The page was drawn to that shape. The model's flat copy was good; the damage was all in this one step.
+
+**The fix** (`engine/src/staff-shape.js`). A staff's five lines move together. So before the curve is fitted,
+the lines are asked, place by place, where each puts the staff. A line that stands more than half a line gap
+from where most of the others put it is nearer to a neighboring line's place than to its own: its points
+there are left out. Where the lines settle nothing (two against two), all their points there are left out.
+The same curve is then fitted to the rest. A staff on which no line is outvoted is fitted to exactly the
+points it always was. `eachLineAlone: true` (in the scan tool: `EACH_LINE_ALONE=1`) fits as before, for
+comparing. Only the phone path with the model is touched.
+
+**The piano pages.** How far the staff lines still had to be moved after this step (the joint correction's
+"largest move" for staff lines; a small number means the fine pass left them level):
+
+| Page | Before | After |
+| --- | --- | --- |
+| 37 | 1.7 px | 1.7 px (the same page) |
+| 38 | 19.9 px | 3.0 px |
+| 39 | 2.2 px | 2.2 px (the same page) |
+| 40 | 14.1 px | 2.7 px |
+| 41 | 15.6 px | 2.7 px |
+
+Looked at beside the PDF: the swept ends, the wedges and the leaning title are gone on all three pages, and
+the main systems are level and usable. Page 36 has no staves and is kept as the model left it.
+
+**Every other page.** Run both ways on every set that goes through the model: 115 pages of 30 sets (the 12
+older phone sets, the five ruler sets, and 13 more, among them the new piano pages, What If, and When I Get My
+Name in Lights from the Pixel 6 and from the iPad).
+
+- **93 pages are the same, pixel for pixel.**
+- **22 pages change:** the three piano pages above, and 19 others.
+  - *Visibly better:* White Christmas p. 143. The right end of a staff bulged upward over a group of ties,
+    and the line under the lyric with it; it is straight now (wobble 3.0% → 2.2%). Nobody had noticed it.
+  - *Better by the ruler:* Where Are You Christmas p. 3, an early blurry photo (worst upright line 6.7° →
+    0.16°, 16.7 px → 5.4 px to the side); I Know Things Now from the Android app p. 2 (wobble 5.0% → 3.4%).
+  - *The other 16:* between 3 and 20,544 pixels of a page's 9.7 million differ clearly. The ruler reads the
+    same numbers within its slack, and at full size, at the spot that changed most on each page, there is
+    nothing to see (on one, a faint speck in the margin is gone).
+  - *The ruler calls two pages worse, and it is wrong about them:* piano pp. 40 and 41 (bend 2.9 → 10.8 px;
+    wobble 103% → 109%). On these pages it takes the long slurs for lines (tilts of 4 to 8° before and
+    after), so its numbers mean little there. By eye against the PDF both pages are plainly better.
+- **The 30 pages that have the publisher's PDF:** none better, none worse. `check:ruler` 20 of 25 within the
+  bar, 5 with a known miss, none new, as before; 19 of those 25 pages are the same pixel for pixel.
+- `check` 10/10 (the same ten files: that path is not touched), `check:model` 12/12 (11 of the 12 PDFs are the
+  same files). `npm test` 76/76; seven new tests in `engine/test/staff-shape.test.mjs`.
+- No time to speak of: the vote is a few thousand comparisons a staff.
+
+**Three wrong turns on the way, each caught by looking at pages:**
+
+1. *A black bar down page 38.* The first version fitted the curve to the mean of the agreeing lines. Where two
+   lines stood against two it took the middle of the four, found no line near it, and divided nothing by
+   nothing. Now two against two settles nothing, and there is a test for it.
+2. *Too eager.* That version called a line strayed at a sixth of a gap. On pages that were already good it
+   left out points on about half the staves, and one page crossed the bar by a hair (I Know Things Now v2
+   p. 2, wobble 4.9% → 5.1%). At half a gap only real strays are left out, and 93 pages do not change at all.
+3. *The iPad photos.* They are dimmer and softer than the Pixel's, and on 11 staves the tracing had bunched
+   all five lines onto one or two printed lines (the gap between them measured as 8 to 11 px where it is 20).
+   The vote then threw out 60 to 88 in 100 of those staves' points, and staves that had come out straight
+   came out bent. A vote can only outvote a minority, two lines of five: so where more than 40 in 100 of a
+   staff's points would be left out, the staff was not read as one, the vote does not count, and everything
+   is fitted as before. A real stray costs a staff at most 25 in 100 on these 115 pages. With that rule the
+   five iPad pages are the same, pixel for pixel, as without the vote.
+
+**Still wrong on the piano pages** (docs/ENGINE-PLAN.md has where each belongs):
+
+- *The small teacher-duet staves* at the foot of pp. 37–41 are not found (the engine knows one staff size a
+  page), so they are as the model left them: wavy on pp. 39 and 41.
+- *Page 41's edges.* The photo shows a good part of p. 40 as well, and the model set the sheet wrongly: a
+  strip of p. 40 down the left, the outer edge and the page number cut off. The joint correction moved a
+  system 102 px sideways on this page and 50 px on p. 39.
+- *Gray.* Shaded boxes lose their shade (p. 36's rhythm chart, p. 37's "mp" box) and tinted drawings turn
+  into black blobs (pp. 38 and 40, and every "Discovery" triangle).
+- *Bits of the facing page* at the edge: side words, a brace, "FF1205" twice.
+
+**The iPad's page that came out upside down** (When I Get My Name in Lights p. 40). Not the photo's fault. The
+which-way-up check takes the busier end of each staff for the clef end, and on this dim photo the shadow at
+the binding read as solid ink at the other end of every staff. It could read only 5 of the 12 staves, and all
+five said "this way up". A first rule was tried on a copy (where the spaces between a staff's lines are ink
+too for more than two line gaps, the staff has ended): 112 of the 114 test photos read exactly as before, but
+this page still came out wrong, because the shadow's edge is ragged. Not kept. What it needs: ink judged
+against the paper around it instead of against a fixed gray. The app also has no way to turn a page by hand.
