@@ -623,6 +623,12 @@
   text-decoration-thickness: 1px;
   text-underline-offset: 0.2em;
   cursor: text;
+  /* A long title goes on to a second line. (A button keeps its words on one line unless told otherwise;
+     a title of some forty letters made the whole page wider than a phone's screen, which also pushed
+     the messages and the bottom buttons off its right edge: Sean, Dec 18, 2026.) */
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .score-scanner .scanner-title-button:hover {
