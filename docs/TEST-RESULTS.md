@@ -429,3 +429,50 @@ that was not kept.
 **Time:** the work for two pages 15.1 s → 14.0 s on the test computer (three runs each way, from 0.2 to 0.9 s
 a page): **about half a second a page**, one part in fifteen.
 
+## Dec 17, 2026: a half-size working copy, tried and not kept
+
+After the three speed steps a page took 11.4 s on the Pixel 6, a little over half of it in the engine, and
+most of the engine's time goes to a working copy that is never shown (the model's flat copy and the page drawn
+from it, on which the staves and lines are found). The idea: make that working copy half size. Before building
+it, it was tried the cheap way: the flat copy was drawn smaller from a shrunken photo and enlarged again, so
+the engine saw its usual sizes but only that much detail. 30 pages of six pieces with the publisher's PDF
+(What If now among them), each against the same engine with the usual flat copy.
+
+| Trial | What the ruler says, 30 pages |
+| --- | --- |
+| Half-size detail | **4 pages outside the bar.** A barline leaning up to 0.42° (bar 0.3°) or standing up to 2.6 px to the side (bar 2 px), and on one page a staff wandering 14.1% (bar 5%) |
+| Two-thirds-size detail | **Much the same:** barlines out on 2 pages (0.45° and 2.1 px; 0.37° and 2.9 px), two more at the limit (0.27° and 0.30°) |
+| Staves found on half-size detail, the working page drawn with full detail | Barlines as now. 29 pages as now; **on one page a staff comes out visibly wrong** (Getting to Know You p. 101, a bass staff whose lines spread apart toward its left end: 14.9%) |
+| Full size, the flat copy drawn the plain way | All 30 pages as now, but not safe on the older photos (below) |
+
+- *Why barlines suffer:* a barline is about 3 pixels wide. At half size a note stem or a sharp sign close
+  beside it blurs into it and pulls its reading to one side in that staff.
+- *The staff that went wrong* is the fine pass's tracing of one staff's lines; not looked into further.
+- *What it would have saved:* less than first guessed. With the lines read at full size (the third row),
+  about 1.2 s of 6.4 s a page on the test computer, not the 3 to 4 s hoped for on the phone: most of the
+  working copy's cost is on the side that has to stay full size.
+
+So the working copy stays at full size. Typical lines were untouched in every trial (0.01–0.02°); it is the
+worst line on a page that goes, which is what the bar is for.
+
+### The flat copy drawn the plain way: also not kept
+
+The model's flat copy is drawn the sharp way (each pixel from 16 photo pixels), though since Milestone 1 it is
+only looked at and never shown. Drawn the plain way (from 4), a page is about a third of a second quicker on
+the test computer (6.4 s → 6.1 s). It was built, tested and measured on every set that goes through the
+model, each run both ways:
+
+- *The 30 pages with the publisher's PDF:* as good. Four pages a little better, four a little worse, all
+  within the bar; `check:ruler` 21 of 25 within the bar, none new.
+- *The 74 pages of the older and other sets (no PDF to pair with):* 20 pages better and 20 worse, and some of
+  the worse ones plainly so. Have Yourself a Merry Little Christmas: a short staff's end bends downward
+  (staff wobble 2.8% → 26.6%). I Know Things Now from the Android app, p. 2: one barline 0.39° and 3.1 px
+  (was 0.02°, 0.3 px), wobble 5.0% → 7.6%. Pages with a staff over 5%: 8 → 11. Others improve as much
+  (Small p. 2: 8.5% → 4.3%).
+
+So nothing is gained on average and single pages go wrong that were right: for a third of a second, no.
+
+**What both trials show:** on the harder photos, how the fine pass traces a staff turns on small things. A
+slightly softer working copy flips single staves from right to wrong and back. That is not a speed matter but
+a weakness in the staff tracing, and belongs to Milestone 3 (line finding you can trust).
+
