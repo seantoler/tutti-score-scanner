@@ -1,0 +1,139 @@
+// Tests for the app's cleaning queue (app/scanner/cleaner.js): one photo at a time, and the trial of two at
+// once (?two in the app's address). No photo is cleaned here: a stand-in for the cleaning worker answers after
+// a short wait, and a stand-in host keeps pieces and files in memory. Run with:  npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+// A stand-in for the cleaning worker. Every worker made is kept in `made`; `busy` counts photos being
+// cleaned across all of them, and `mostBusy` remembers the most at once.
+function standInWorkers() {
+  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [] };
+  class StandInWorker {
+    constructor() { this.lane = state.made.length; state.made.push(this); this.ended = false; }
+    postMessage(message) {
+      if (message.type === 'warm') { setTimeout(() => this.answer({ job: message.job, type: 'warm', ready: true }), 1); return; }
+      if (message.type === 'preview') { setTimeout(() => this.answer({ job: message.job, type: 'preview', preview: new Blob(['preview']) }), 2); return; }
+      if (message.type !== 'clean') return;
+      state.busy += 1; state.mostBusy = Math.max(state.mostBusy, state.busy);
+      // (asked for in a test: this worker breaks, as a phone's does when it runs out of memory)
+      if (state.breakNext !== null && state.breakNext === state.made.indexOf(this) && state.busy === 2) {
+        state.breakNext = null;
+        setTimeout(() => { state.busy -= 1; if (!this.ended && this.onerror) this.onerror({ preventDefault() {} }); }, 5);
+        return;
+      }
+      setTimeout(() => this.answer({ job: message.job, type: 'progress', fraction: 0.5 }), 3);
+      setTimeout(() => {
+        state.busy -= 1; state.cleanedBy.push(state.made.indexOf(this));
+        const pixels = new Uint8Array([1, 2, 3]).buffer;
+        this.answer({
+          job: message.job, type: 'cleaned', rotation: 0,
+          pages: [{ side: 'single', data: { pixels, W: 10, H: 10, Wr: 8, pre: true, ct: 1, cb: 9 }, preview: new Blob(['p']), staffWidth: 8 }],
+          timing: { total: 10, read: 1, model: 4, engine: 5, preview: 0, usedModel: true, threads: 1 },
+        });
+      }, 12 + 7 * (message.job % 3)); // photos take different times, so they do not finish in the order they began
+    }
+    answer(message) { if (!this.ended && this.onmessage) this.onmessage({ data: message }); }
+    terminate() { this.ended = true; }
+  }
+  return { state, StandInWorker };
+}
+
+// A stand-in host: pieces and files in memory, each read and save taking a moment (as IndexedDB does), so
+// that two saves made carelessly would overwrite each other.
+function standInHost(piece) {
+  const pieces = new Map([[piece.id, structuredClone(piece)]]), files = new Map(), toasts = [];
+  for (const page of piece.pages) files.set(page.photoKey, new Blob(['photo']));
+  return {
+    toasts, pieces, files,
+    library: {
+      async get(id) { await wait(2); return pieces.has(id) ? structuredClone(pieces.get(id)) : null; },
+      async save(changed) { await wait(3); pieces.set(changed.id, structuredClone(changed)); return structuredClone(changed); },
+      async list() { await wait(1); return [...pieces.values()].map((one) => structuredClone(one)); },
+    },
+    files: {
+      async get(key) { await wait(1); return files.get(key) || null; },
+      async put(key, blob) { await wait(1); files.set(key, blob); },
+      async remove(key) { await wait(1); files.delete(key); },
+    },
+    toast(message) { toasts.push(message); },
+  };
+}
+
+function pieceOf(pageCount) {
+  const pages = [];
+  for (let number = 1; number <= pageCount; number++) pages.push({ id: `page-${number}`, photoKey: `photo-${number}` });
+  return { id: 'piece-1', title: 'A made-up piece', pages };
+}
+
+// Runs a piece's photos through a fresh cleaner. `address` is what follows the app's address ('' or '?two').
+let copy = 0;
+async function cleanPiece(pageCount, address, { breakLane = null } = {}) {
+  const { state, StandInWorker } = standInWorkers();
+  state.breakNext = breakLane;
+  globalThis.Worker = StandInWorker;
+  globalThis.location = { search: address };
+  copy += 1;
+  const { createCleaner } = await import(`../../app/scanner/cleaner.js?copy=${copy}`); // a fresh copy reads the address again
+  const host = standInHost(pieceOf(pageCount));
+  const cleaner = createCleaner(host);
+  const statusLines = [];
+  cleaner.subscribe((status) => { const running = status.find((entry) => entry.kind === 'running'); if (running && running.position) statusLines.push(running.position); });
+  await cleaner.start();
+  for (let tries = 0; tries < 400; tries++) { await wait(10); if (cleaner.status().every((entry) => entry.kind === 'ended') && cleaner.status().length > 0) break; }
+  const piece = host.pieces.get('piece-1');
+  cleaner.stop();
+  delete globalThis.Worker; delete globalThis.location;
+  return { state, host, piece, statusLines };
+}
+
+test('one at a time: every page is cleaned, never two at once, and the status line counts up', async () => {
+  const { state, piece, statusLines } = await cleanPiece(5, '');
+  assert.equal(piece.pages.length, 5);
+  assert.ok(piece.pages.every((page) => page.cleanKey && page.clean && page.previewKey && !page.failed), 'every page has its clean copy');
+  assert.equal(state.mostBusy, 1);
+  assert.equal(state.made.length, 1, 'one worker');
+  assert.deepEqual([...new Set(statusLines)], [1, 2, 3, 4, 5]);
+});
+
+test('two at once (?two): two photos are cleaned at a time, and no page is lost when two finish together', async () => {
+  const { state, piece, host } = await cleanPiece(7, '?two');
+  assert.equal(state.mostBusy, 2);
+  assert.equal(state.made.length, 2, 'two workers');
+  assert.equal(piece.pages.length, 7);
+  assert.deepEqual(piece.pages.map((page) => page.id), ['page-1', 'page-2', 'page-3', 'page-4', 'page-5', 'page-6', 'page-7'], 'the pages keep their order');
+  assert.ok(piece.pages.every((page) => page.cleanKey && page.clean && !page.failed), 'every page has its clean copy');
+  assert.equal(new Set(piece.pages.map((page) => page.cleanKey)).size, 7, 'each page has its own clean copy');
+  assert.ok(piece.pages.every((page) => host.files.get(page.cleanKey) !== null));
+  assert.ok(state.cleanedBy.includes(0) && state.cleanedBy.includes(1), 'both workers cleaned photos');
+});
+
+test('two at once: a worker that breaks puts its photo back, and the rest are cleaned one at a time', async () => {
+  const { state, piece, host } = await cleanPiece(5, '?two&timing', { breakLane: 1 });
+  assert.ok(piece.pages.every((page) => page.cleanKey && !page.failed), 'no page is marked as failed');
+  assert.equal(piece.pages.length, 5);
+  assert.ok(host.toasts.some((toast) => /one at a time/.test(toast.text)), 'the timing message says what happened');
+  // after the break only the first worker cleans: every photo but the one already under way there
+  assert.ok(state.cleanedBy.filter((lane) => lane === 1).length === 0, 'the broken worker cleaned nothing more');
+});
+
+test('one at a time: a worker that breaks fails that page, as before', async () => {
+  const { state, StandInWorker } = standInWorkers();
+  class BreaksOnce extends StandInWorker {
+    postMessage(message) {
+      if (message.type === 'clean' && !state.broke) { state.broke = true; setTimeout(() => this.onerror({ preventDefault() {} }), 3); return; }
+      super.postMessage(message);
+    }
+  }
+  globalThis.Worker = BreaksOnce; globalThis.location = { search: '' };
+  copy += 1;
+  const { createCleaner } = await import(`../../app/scanner/cleaner.js?copy=${copy}`);
+  const host = standInHost(pieceOf(3)), cleaner = createCleaner(host);
+  await cleaner.start();
+  for (let tries = 0; tries < 300; tries++) { await wait(10); if (cleaner.status().length > 0 && cleaner.status().every((entry) => entry.kind === 'ended')) break; }
+  const piece = host.pieces.get('piece-1');
+  cleaner.stop(); delete globalThis.Worker; delete globalThis.location;
+  assert.match(piece.pages[0].failed, /ran out of memory/);
+  assert.ok(piece.pages[1].cleanKey && piece.pages[2].cleanKey, 'the pages after it are cleaned');
+});
