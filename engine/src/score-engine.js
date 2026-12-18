@@ -11,6 +11,7 @@ import { drawOnce, grayOf } from './render.js';
 import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
+import { staffShape } from './staff-shape.js';
 
 const DPI = 300;
 let INK_T = 215; // set per call from the profile: phone 215, scanner 140
@@ -351,7 +352,11 @@ function flattenPage(src, opt, log) {
     const o = st.map(l => interp(xm, l.x, l.y)), om = median(o), od = median([o[1] - o[0], o[2] - o[1], o[3] - o[2], o[4] - o[3]]);
     const X = [], Y = [];
     st.forEach((l, i) => { const off = om + (i - 2) * od; for (let k = 0; k < l.x.length; k++) { X.push(l.x[k]); Y.push(l.y[k] - off); } });
-    const base = robustSpline(X, Y, 350, 3);
+    // On a page from the model, the five lines first settle among themselves what the staff's shape is, so that
+    // one that strayed onto a slur is outvoted (staff-shape.js). opt.eachLineAlone: as before, for comparing.
+    const base = pre && !opt.eachLineAlone
+      ? staffShape(st, om, od, (agreeingX, agreeingY) => robustSpline(agreeingX, agreeingY, 350, 3))
+      : robustSpline(X, Y, 350, 3);
     for (const l of st) {
       const o2 = median(l.x.map((x, k) => l.y[k] - base(x)));
       // on a preflattened page a line is followed only as far as it was traced, then carried on level

@@ -418,6 +418,21 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
   page; a staff followed where it sags. *Still to do:* a staff that is missed and also tilted or faint
   (Let It Snow's last staff, the faint top staff of Into the Woods p. 89); counting found and false barlines
   against the PDF.
+- *Since Dec 18, 2026 (Sean's first piano method book):* a staff's five traced lines vote, place by place,
+  before its shape is fitted, and a line that strayed onto a slur or a neighboring line is left out there
+  (`engine/src/staff-shape.js`). Before, one strayed line could carry a system's end 150 to 260 px up or down
+  the page. A staff on which no line strays is fitted exactly as before.
+- *Found on the same day, still to do:*
+  - **Small staves.** The engine knows one size of staff on a page. The small teacher-duet staves at the foot of
+    a piano method's pages are not found, so they stay as the model left them: wavy.
+  - **Staves that are not read on a dim photo.** On Sean's iPad photos the tracing bunches a staff's five lines
+    onto one or two printed lines (11 staves on four pages; the line gap measured as 8 to 11 px where it is
+    20). The curve fit copes with some of them and not with others.
+  - **Which way up, on a dim photo.** The shadow at the binding counts as ink, so the end of every staff beside
+    it looks like the busy (clef) end: one iPad page came out upside down. The check should judge ink against
+    the paper around it, not against a fixed gray.
+  - **The ruler on pages with long slurs.** It takes a phrase mark that runs the width of a system for a line
+    (tilts of 4 to 8° on the piano pages), so those pages are judged by eye against the PDF for now.
 
 ### Milestone 4 — The page model
 
@@ -428,6 +443,11 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
   is kept.
 - **Pass:** Milestone 2's numbers on at least 9 pages in 10 of all test sets; the joint correction's
   largest move at least halved; 10 s or less per page on the Pixel 6.
+- *Also belongs here (Dec 18, 2026):* **where the sheet ends when the facing page is in the photo.** On a photo
+  that shows a good part of the facing page, the model can set the sheet's edges wrongly: piano p. 41 came out
+  with a strip of p. 40 down its left side and its outer edge and page number cut off. Words and marks of the
+  facing page also show at the edge of other pages. The sheet's own edges (the fold, the paper's edge) should
+  be found before the model sees the photo.
 
 ### Milestone 5 — Help at the camera
 
@@ -455,6 +475,9 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
   blanked.
 - **Pass:** no broken staff lines in the top third of any test page; as much fine detail as today side by
   side with the PDF; no streaks at page edges.
+- *Also belongs here (Dec 18, 2026):* **gray boxes and pictures.** The cleaning makes everything black or
+  white. In a method book a gray-shaded box loses its shade and a tinted drawing turns into a black blob. Even
+  gray areas should stay gray.
 
 ### Milestone 7 — A line finder trained on music (later, optional)
 
@@ -474,6 +497,8 @@ never in the repository.
 | Getting to Know You, pp. 99–101 (same book; a piece the engine had not seen) | `test-photos/gtky1/` (Dec 17, full size, fingers at the binding) | Publisher's PDF (Sean's book folder) |
 | Wade in the Water, pp. 16–23 of Spirituals for Solo Singers (Medium Low) | `test-photos/wade1/` (Dec 17, full size, fingers at the binding) | The book's PDF, which is itself a scan: a rough yardstick, not in `check:ruler` |
 | What If, pp. 11–15 (same book; new to the engine) | `test-photos/whatif1/` (Dec 17, full size, taken in the web app with all three speed steps in) | Publisher's PDF (Sean's book folder). All five pages within the bar on every measure; on p. 13 the ruler joins two note stems into one "line", in the PDF as well. Not yet in `check:ruler` |
+| Accelerated Piano Adventures for the Older Beginner, Lesson Book 1, Unit 5, pp. 36–41 (a piano method: words, pictures, gray boxes, phrase slurs the width of a system, small teacher-duet staves) | `test-photos/piano1/` (Dec 17, full size; pp. 40 and 41 taken with the phone turned) | The purchased digital PDF. Judged by eye against it: the ruler does not read these pages properly yet (Milestone 3). Not in `check:ruler` |
+| When I Get My Name in Lights, pp. 39–43 (same anthology as I Know Things Now) | `test-photos/lights1/` (Dec 17, Pixel 6); `test-photos/lights-ipad/` (Dec 17, iPad: dimmer and softer, the hardest photos so far) | Publisher's PDF in Sean's book folder (not yet paired) |
 | Twenty-Seven Melodious & Rhythmical Exercises, pp. 8–9 (sax, one staff per system) | `test-photos/sax5/` (Dec 15, full size); `test-photos/sax6/` (Dec 17) | None: judged on straightness alone |
 | The 12 older phone sets (`npm run check:model`) | `test-photos/*-phone/` | None: must not get worse |
 
@@ -528,7 +553,7 @@ This is not legal advice; ask before any commercial launch.
 | 0 Ruler | **Done** (Sean agrees with the Into the Woods card); corrected Dec 17 after it marked straight lines red | Dec 17, 2026 | Reads the PDF at 0.00–0.01°, jog 0.2 px or less. Bar for wobble and spacing changed to 5% (section 1) |
 | 1 Draw once | Built; **missed its pass numbers** (geometry unchanged, print only a little sharper); kept as groundwork for 2 | Dec 16, 2026 | Waiting for Sean's look and a timing on the Pixel 6 |
 | 2 Joint correction | Built; shared margins added Dec 16 and the dents left by fingers handled Dec 17, each after Sean's scans. Measured with the corrected ruler on 25 pages of five sets: barlines and system lines **within the bar on 24** (one stands 2.1 px to the side in one staff); staff lines on 23 (two read 5.1% and 5.5% against 5%); margins on 22 (a set-in first system comes out set in too little). Sean (Dec 17): consistently better than before; the old row stretch and barline step may be deleted | Dec 17, 2026 | The old row stretch and barline step are deleted. Next: speed (16 s a page on the Pixel 6 in the web app). The bar's 5% and 8 px are still Sean's to set |
-| 3 Line finding | Partly in place (came early with Milestone 2) | | Left: staves that are missed and tilted or faint; the found/false count against the PDF |
+| 3 Line finding | Partly in place (came early with Milestone 2). Dec 18: a staff's five lines vote before its shape is fitted (Sean's piano pages) | | Left: staves that are missed and tilted or faint; small staves; staves not read on a dim photo; which way up on a dim photo; the ruler on long slurs; the found/false count against the PDF |
 | 4 Page model | Not started | | |
 | 5 Camera help | Not started | | |
 | 6 Print quality | Not started | | |
