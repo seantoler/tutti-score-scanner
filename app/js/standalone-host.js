@@ -495,9 +495,24 @@ function printPdf(blob) {
   return 'printing';
 }
 
-// Saves any file to the Downloads folder (used for the original photos, when testing).
-function saveFile(blob, name) {
+// Saves any file to the Downloads folder (used for the original photos, when testing). With
+// way 'share', the Share menu is tried first where the browser lets this kind of file through
+// it (Safari on an iPad or iPhone does for a .zip; Chrome on Android does not): from there the
+// file goes to Files, Drive or AirDrop in one step. Returns 'shared', 'cancelled' or 'downloaded'.
+async function saveFile(blob, name, way = 'save') {
   if (inAndroidApp) return saveToAndroidDownloads(blob, name);
+  if (way === 'share' && navigator.canShare) {
+    const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+    if (navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: name });
+        return 'shared';
+      } catch (error) {
+        if (error && error.name === 'AbortError') return 'cancelled';
+        // (refused after all, for one when gathering the files took too long after the tap: save it instead)
+      }
+    }
+  }
   return downloadPdf(blob, name);
 }
 
