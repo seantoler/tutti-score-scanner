@@ -534,6 +534,7 @@ vFlat's where he made one). Photos must be full size (3024 × 4032): pictures at
 | StaffRect | Perspective only, no curl |
 | Training our own flattening model | Better on average, still not exact; the geometric fit would still be needed |
 | Phone depth sensing (ARCore) | Errors of centimeters at reading distance; page shape needs fractions of a millimeter |
+| A model that guesses depth from one photo (Depth Anything V2 Small) | Tried Dec 20 on two pages whose shape was measured: its guess does not follow the page's curl (correlation 0.05 to 0.27). docs/TEST-RESULTS.md |
 | Redrawing staff lines as perfect rules; generative "redraw the page" models | Risk changing ink that matters |
 
 A note on patents: vFlat's patents claim a trained model that outputs the page's curve. Fitting a
@@ -556,6 +557,8 @@ This is not legal advice; ask before any commercial launch.
 - Google's ML Kit document scanner (finger and shadow removal on the device): https://developers.google.com/ml-kit/vision/doc-scanner
 - Page shape from the sheet's edges: Cao, Ding, Liu, "A cylindrical surface model to rectify the bound document image" (ICCV 2003); Brown and Tsoi, "Geometric and shading correction for images of printed materials using boundary" (2006): https://www.eecs.yorku.ca/~mbrown/pdf/tip_tsoi_2006.pdf; He et al., "A book dewarping system by boundary-based 3D surface reconstruction" (ICDAR 2013)
 - Page shape from two or more photos: Ulges, Lampert, Breuel, "Document capture using stereo vision" (2004): https://pub.ista.ac.at/~chl/papers/ulges-doceng2004.pdf; You, Matsushita, Sinha, Bou, Ikeuchi, "Multiview rectification of folded documents" (2016): https://arxiv.org/abs/1606.00166; "Dewarping book page spreads captured with a mobile phone camera" (CBDAR 2013)
+- Android's multi-camera API (two back cameras read together): https://developer.android.com/media/camera/camera2/multi-camera
+- Depth Anything V2 (the Small model is Apache-2.0): https://github.com/DepthAnything/Depth-Anything-V2
 - ARCore depth accuracy: https://developers.google.com/ar/reference/java/com/google/ar/core/Frame
 - PDMX (public-domain scores, for Milestone 7): https://arxiv.org/abs/2409.10831 · Verovio (rendering tool, used offline only): https://www.verovio.org/
 
@@ -603,6 +606,15 @@ up to 2.8%), which comes from where the model puts the sheet's edges.
    order of accuracy a curl needs. The camera screen could take the second picture by itself as the phone
    moves. **A first test needs only photos:** the same page twice, book untouched, phone moved about 2 inches
    sideways between the two. Not possible from the photos on hand (each page was taken once).
+   **Tested Dec 20 on Sean's first two pairs (Unit 6, pp. 42 and 43; docs/TEST-RESULTS.md):** it works. A
+   point's height is measured to 0.14–0.21 mm; the pages bow 4.6 and 6.2 mm around an axis within 4 degrees of
+   the binding; laid flat from that, print sits 2.5 and 3.8 px (typical) from the PDF with the page only
+   moved, turned and sized (1.3 and 1.8 px if a camera's tilt is allowed too), against 15 and 20 px for the
+   app's page from the same photo. The test used the PDF to pick out the page's print; an app must do that
+   itself, needs the phone's lens measured once, and needs a way to take the second photo. **Two of the
+   phone's cameras at once** (Sean's question): Android lets a native app read two back cameras together, but
+   they sit about half an inch apart, a fifth of how far Sean moved the phone, so each point is about five
+   times less sure; whether the Pixel 6 offers it has to be asked of the phone itself.
 4. **What the phone's own sensors give.** Its tilt (which way is down) is known to a fraction of a degree
    and is free in a web app: it pins the camera's angle, which helps the page model, and it is the level on
    the camera screen (Milestone 5). It says nothing about the curl. The lens's focus distance is one rough
@@ -627,9 +639,18 @@ up to 2.8%), which comes from where the model puts the sheet's edges.
 
 ### Proposed order
 
-Color kept (a trial is built; into the app once Sean has looked) → words and the sheet's edges as guides
-(1 and 2, which is Milestone 4 with more to go by) → small staves → the two-photo test → fingers by a model.
+Color kept (done, in the app since Dec 19) → words and the sheet's edges as guides
+(1 and 2, which is Milestone 4 with more to go by) → small staves → the two-photo test (done Dec 20) →
+fingers by a model (tried Dec 19: the model at hand does not replace the color rule).
 The camera screen (Milestone 5) can go alongside, since it is app work.
+
+**Proposed after the two-photo test (Dec 20; for Sean to decide):** the test showed two things. On method-book
+pages the app's page is 15 to 20 px from the PDF where a plain flat page would be 2.5 to 6: the largest fault
+is where the sheet is taken to end and how it is tilted, which one photo can cure (Milestone 4, the page
+model, with ideas 1 and 2). And a second photo measures the sheet's shape instead of guessing it. So:
+Milestone 4 next, built so that the sheet's shape may come either from the lines and edges of one photo or,
+where there is a second photo, from the two; then the camera screen (Milestone 5) gains "one more from a
+little to the side" for pages that need it.
 
 ## Status
 
