@@ -3,7 +3,7 @@
 // never real scans.  npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sightOf, meetingDirection, cameraView, pageModel, linesForCamera, respacedMap, cameraRespacing, USUAL_LENS } from '../src/page-model.js';
+import { sightOf, meetingDirection, cameraView, pageModel, linesForCamera, respacedMap, USUAL_LENS } from '../src/page-model.js';
 import { columnMap, columnMapAt } from '../src/page-map.js';
 import { processImage } from '../src/score-engine.js';
 import { modelFlatten, MODEL_INPUT } from '../src/model-flatten.js';
@@ -147,25 +147,6 @@ function stillMaps(pageW, pageH) {
   return { toFlat, toPhoto: { step, cols, rows, px, py, flatW: pageW, flatH: pageH, photoW: pageW, photoH: pageH } };
 }
 
-test('lines of words are taken for the camera only where the staff lines alone are too few', () => {
-  const pageW = 1600, pageH = 2400, { toFlat, toPhoto } = stillMaps(pageW, pageH);
-  const staffReadings = tops => tops.flatMap((top, staff) => [0, 1, 2, 3, 4].flatMap(line => { const out = []; for (let x = 200; x <= 1400; x += 8) out.push({ x, y: top + 16 * line, row: top + 16 * line, staff, line }); return out; }));
-  const upright = x => { const rows = [], xs = []; for (let row = 300; row <= 700; row++) { rows.push(row); xs.push(x); } return { rows: Float32Array.from(rows), xs: Float32Array.from(xs) }; };
-  const correction = { sideways: () => 0, upDown: () => 0, uprights: { lines: [200, 600, 1000, 1400].map(upright), onLeft: { lines: [], ends: [] }, onRight: { lines: [], ends: [] } } };
-  const wordLines = [800, 1100, 1400, 1700, 2000, 2200].map(row => { const readings = []; for (let x = 200; x <= 1400; x += 20) readings.push({ x, y: row }); return { readings, row, left: 200, right: 1400, height: 12 }; });
-  // one staff: five level lines, too few; the lines of words are taken as well, and it says so
-  let said = [];
-  const fewStaves = cameraRespacing({ found: { staffReadings: staffReadings([300]), wordLines }, correction, toFlat, map: toFlat, toPhoto }, text => said.push(text));
-  assert.ok(fewStaves && fewStaves.stats.withWords, `the page model was not used with the lines of words: ${said.join('; ')}`);
-  assert.ok(said.some(text => /trying again with the lines of words/.test(text)));
-  assert.ok(fewStaves.stats.levelLines >= 11, `${fewStaves.stats.levelLines} level lines`);
-  // three staves down the page: enough, so the lines of words are not taken
-  said = [];
-  const manyStaves = cameraRespacing({ found: { staffReadings: staffReadings([300, 1000, 1700]), wordLines }, correction, toFlat, map: toFlat, toPhoto }, text => said.push(text));
-  assert.ok(manyStaves && !manyStaves.stats.withWords && manyStaves.stats.levelLines === 15, `${manyStaves && manyStaves.stats.levelLines} level lines`);
-  assert.ok(!said.some(text => /lines of words/.test(text)));
-});
-
 test('the lines that start the systems on the shared left margin count as one long line, and so do those that end them', () => {
   const { toFlat, toPhoto } = stillMaps(800, 1200);
   const line = (column, from, to) => { const rows = [], xs = []; for (let row = from; row <= to; row++) { rows.push(row); xs.push(column); } return { rows: Float32Array.from(rows), xs: Float32Array.from(xs) }; };
@@ -183,6 +164,11 @@ test('the lines that start the systems on the shared left margin count as one lo
   // a point is given where it is in the photo (the page as first drawn) and where the correction puts it
   assert.ok(Math.abs(level[0].seen[0] - 100) < 1e-3 && Math.abs(level[0].seen[1] - 100.5) < 1e-3, `seen at ${level[0].seen[0]}, ${level[0].seen[1]}`);
   assert.ok(Math.abs(level[0].on[0] - 102) < 1e-6 && Math.abs(level[0].on[1] - 100) < 1e-6);
+  // a staff unlike the others (a teacher's duet, find-lines.js) is left out, with the barlines of its system: the camera goes by the usual staves
+  const duetReadings = []; for (let number = 0; number < 5; number++) for (let x = 100; x <= 700; x += 8) duetReadings.push({ x, y: 1100 + 12 * number, row: 1100 + 12 * number, staff: 1, line: number });
+  const withDuet = linesForCamera({ staffReadings: [...staffReadings, ...duetReadings], staves: [{}, { unlike: true }], systemOf: [0, 1] }, { ...correction, uprights: { ...correction.uprights, lines: [...lines.map(line => ({ ...line, system: 0 })), { ...line(400, 1100, 1148), system: 1 }] } }, toFlat, toPhoto);
+  assert.equal(withDuet.level.length, 5, 'the duet\'s five lines are left out');
+  assert.equal(withDuet.upright.length, 5, 'and so is its barline');
   // with nothing moved sideways (no upright lines used) there are no upright lines to go by
   assert.equal(linesForCamera({ staffReadings }, { ...correction, uprights: null }, toFlat, toPhoto).upright.length, 0);
 });

@@ -550,6 +550,13 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
     go wrong today: the page's own line comes out leaning and out of place (there is no staff beside it to go
     by, and the page curls most there), and the facing page's line and footer show on this page (on Unit 6's
     p. 43: "Theory" and a second "FF1205" at its left edge). Both are faults at the binding: steps 2 and 3.
+  - **Lines of words and the smaller and shorter staves (Dec 20, evening; docs/TEST-RESULTS.md).** Built after
+    Sean's look at step 1 (wavy lines of words, the duet line on p. 43 "especially bad"), ahead of step 2:
+    section 11's idea 1 and its small staves. Lines of words (`engine/src/word-lines.js`) are brought level by
+    the joint correction; a teacher's duet and a few bars beside a picture are found (`find-lines.js`). Lines of
+    words now rise and fall 0.2 to 0.4 px typical on all nine test sets (main 0.7 to 4.8; the books' PDFs 0.1
+    to 0.3); no set further from the PDF. The page model still goes by the usual staves only: given the lines of
+    words or the duets as well, it helped some method-book pages and badly hurt others (measured; written up).
 
 ### Milestone 5 — Help at the camera
 
@@ -689,7 +696,7 @@ up to 2.8%), which comes from where the model puts the sheet's edges.
 
 ### Ideas, most promising first
 
-1. **Words as guides.** A line of words is as good a level line as a staff line; a column of words that all
+1. **Words as guides.** (Level lines of words: built Dec 20, `engine/src/word-lines.js`; columns: not yet.) A line of words is as good a level line as a staff line; a column of words that all
    start at the same margin is an upright one. This is what the published methods the page model is built on
    use (Kim 2015, Kil 2017: section 10). The joint correction already takes "lines that must be level" and
    "lines that must be upright"; what is missing is finding the lines of words. Tested by: the table above,
@@ -761,8 +768,8 @@ little to the side" for pages that need it.
 | 0 Ruler | **Done** (Sean agrees with the Into the Woods card); corrected Dec 17 after it marked straight lines red | Dec 17, 2026 | Reads the PDF at 0.00–0.01°, jog 0.2 px or less. Bar for wobble and spacing changed to 5% (section 1) |
 | 1 Draw once | Built; **missed its pass numbers** (geometry unchanged, print only a little sharper); kept as groundwork for 2 | Dec 16, 2026 | Waiting for Sean's look and a timing on the Pixel 6 |
 | 2 Joint correction | Built; shared margins added Dec 16 and the dents left by fingers handled Dec 17, each after Sean's scans. Measured with the corrected ruler on 25 pages of five sets: barlines and system lines **within the bar on 24** (one stands 2.1 px to the side in one staff); staff lines on 23 (two read 5.1% and 5.5% against 5%); margins on 22 (a set-in first system comes out set in too little). Sean (Dec 17): consistently better than before; the old row stretch and barline step may be deleted | Dec 17, 2026 | The old row stretch and barline step are deleted. Next: speed (16 s a page on the Pixel 6 in the web app). The bar's 5% and 8 px are still Sean's to set |
-| 3 Line finding | Partly in place (came early with Milestone 2). Dec 18: a staff's five lines vote before its shape is fitted (Sean's piano pages) | | Left: staves that are missed and tilted or faint; small staves; staves not read on a dim photo; which way up on a dim photo; the ruler on long slurs; the found/false count against the PDF |
-| 4 Page model | **Step 1 built** Dec 20 (`engine/src/page-model.js`: the camera and a flat sheet): music pages 6–9 px → 3.5–5.1 px typical against the PDF (the bar is 2), every page better, no new miss on the ruler, no time to speak of. Method-book pages 17–18 px → 13–15: the model does not run on half of them (too few long lines). Waiting for Sean's look at full size | Dec 20, 2026 | Next: step 2, the sheet's own edges and the fold (the long upright lines the method-book pages lack). Left from step 1: the app reads the lens's length from the photo |
+| 3 Line finding | Partly in place (came early with Milestone 2). Dec 18: a staff's five lines vote before its shape is fitted (Sean's piano pages). Dec 20: smaller staves (a teacher's duet) and shorter ones (beside a picture) are found; lines of words are found and brought level | Dec 20, 2026 | Left: staves that are missed and tilted or faint; a staff too short for a half of the page (p. 42's two-bar staff); columns of words as upright lines; staves not read on a dim photo; which way up on a dim photo; the ruler on long slurs; the found/false count against the PDF |
+| 4 Page model | **Step 1 built** Dec 20 (`engine/src/page-model.js`: the camera and a flat sheet): music pages 6–9 px → 3.5–5.1 px typical against the PDF (the bar is 2), every page better, no new miss on the ruler, no time to speak of. Method-book pages 17–18 px → 13–15: the model does not run on half of them (too few long lines). Sean (Dec 20): before and after nearly the same at full size, after just barely better; the wavy lines of words and the duet line were what he saw, so those went first (Milestone 3 row) | Dec 20, 2026 | Next: step 2, the sheet's own edges and the fold (the long upright lines the method-book pages lack; most of what is left on those pages is the sheet's shape as a whole). Left from step 1: the app reads the lens's length from the photo; Pixel photos taken through the app come out about 1 in 100 too wide for their height |
 | 5 Camera help | Not started | | |
 | 6 Print quality | Not started, but for one piece: printed color kept (Dec 18), in the app since Dec 19, always on | | Left from the color step: gray boxes without color; the "Discovery" triangle in the black-and-white export |
 | 7 Trained line finder | Later, optional | | |

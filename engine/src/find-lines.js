@@ -27,7 +27,8 @@ export const READING_STEP = 8;   // a staff line is read every 8 pixels along it
  *                  it is meant to be at `row` (the staff's five lines evenly spaced).
  *   systemOf       for each staff, the number of its system.
  *   staffEnds      for each staff: { staff, system, left, right (the columns where its lines begin and end, or null),
- *                  rowsLeft, rowsRight (its five rows at those columns) }.
+ *                  rowsLeft, rowsRight (its five rows at those columns), follows (a staff unlike the others: it is
+ *                  brought onto the margins, but has no say in where they are) }.
  *   staves         the staves that were used, in order down the page: [{ rows, left, right, missed, unlike }]. missed:
  *                  the engine had not traced this one; it was found on the page here. unlike: it is smaller or shorter
  *                  than the others (a teacher's duet, a few bars beside a picture); short: it is shorter, and is kept off
@@ -331,9 +332,10 @@ export function findLines(page, pageW, pageH, staves) {
   // where each staff's lines begin and end, with the staff's rows there (for lining the systems up at the margins;
   // a shorter staff, set beside a picture or a box of words, need not begin on the margin, so it is left out of
   // that: in the book's own PDFs it is set in by a staff space or two. A smaller one, a teacher's duet, is not:
-  // it begins and ends on the margins as the other staves do.)
+  // it begins and ends on the margins as the other staves do; it follows the margins the usual staves agree on,
+  // without moving them: `follows`, solve-page.js.)
   const staffEnds = staves.map((staff, index) => ({
-    staff: index, system: systemOf[index], left: staff.short ? null : staff.leftEnd, right: staff.short ? null : staff.rightEnd,
+    staff: index, system: systemOf[index], left: staff.short ? null : staff.leftEnd, right: staff.short ? null : staff.rightEnd, follows: !!staff.unlike,
     rowsLeft: staff.leftEnd === null ? null : staff.rows.map(row => row + staff.shiftAt(staff.leftEnd)),
     rowsRight: staff.rightEnd === null ? null : staff.rows.map(row => row + staff.shiftAt(staff.rightEnd)),
   }));

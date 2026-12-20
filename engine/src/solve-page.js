@@ -199,14 +199,28 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
   // only lines that are surely barlines or system lines: one seen in a single staff of a system of several may be
   // a long stem, a bracket around a time signature...
   let lines = uprights.filter(line => line.sure && line.rows.length >= 8);
-  const margins = sharedMargins(staffEnds, space);
+  // the margins are settled by the usual staves; a staff unlike them (a teacher's duet) follows them: it is brought
+  // onto the margin the usual staves agree on, without having a say in where that is (in a photo its ends are often
+  // far off, where the page curls toward the binding: its say would drag every other system over too). One whose
+  // end is more than SET_IN staff spaces in from the nearest system's is set in on purpose, and is left as it is.
+  const margins = sharedMargins(staffEnds.filter(end => !end.follows), space), following = { left: [], right: [] };
+  for (const side of ['left', 'right']) for (const end of staffEnds) {
+    if (!end.follows || end[side] === null || !margins[side].length) continue;
+    const rows = side === 'left' ? 'rowsLeft' : 'rowsRight';
+    const nearest = margins[side].reduce((best, other) => (!best || Math.abs(other[rows][2] - end[rows][2]) < Math.abs(best[rows][2] - end[rows][2]) ? other : best), null);
+    if ((side === 'left' ? 1 : -1) * (end[side] - nearest[side]) <= SET_IN * space) following[side].push(end);
+  }
   if (lines.length < 2 && !margins.left.length && !margins.right.length) return null;
   const grid = surface(pageW, pageH, KNOTS_ALONG * space, KNOTS_DOWN * space), halfBand = 3 * grid.nx + 3, knots = new Int32Array(16), weights = new Float64Array(16), { nx, ny } = grid;
   const valueAt = (solution, x, y) => { grid.at(x, y, knots, weights); let t = 0; for (let n = 0; n < 16; n++) t += weights[n] * solution[knots[n]]; return t; };
   const termsAt = (x, y) => { grid.at(x, y, knots, weights); const terms = new Array(32); for (let n = 0; n < 16; n++) { terms[2 * n] = knots[n]; terms[2 * n + 1] = weights[n]; } return terms; };
   let keep = lines.map(line => new Uint8Array(line.rows.length).fill(1)), solution = null, setAside = 0;
   let onLeft = null, onRight = null;   // what stands on each shared margin (for the page model, page-model.js)
-  for (let round = 0; round < 2; round++) {
+  // the staves that follow the margins are brought onto them in one more round, the margins' columns then held
+  // where the rounds before put them (held: { left, right })
+  let held = null;
+  const follow = following.left.length > 0 || following.right.length > 0;
+  for (let round = 0; ; round++) {
     const system = leastSquares(grid.count, halfBand, lines.length + 2);   // an unknown column for each line, and the two margins
     lines.forEach((line, index) => {
       for (let k = 0; k < line.rows.length; k++) if (keep[index][k]) system.add(termsAt(line.xs[k], line.rows[k]), -line.xs[k], 1, index, -1);
@@ -237,6 +251,15 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
       if (endOf.get(end.system) >= 0) { if (!tiedRight.has(end.system)) { system.tie(endOf.get(end.system), rightColumn, ON_MARGIN); tiedRight.add(end.system); } }
       else for (const row of end.rowsRight) system.add(termsAt(end.right, row), -end.right, 1, rightColumn, -1);
     }
+    if (held) {   // the staves that follow: onto the margins' columns as they were settled (a start line by its column; else the staff's ends)
+      const startOfStaff = end => lines.findIndex(line => line.start && line.system === end.system);
+      for (const end of following.left) {
+        const start = startOfStaff(end);
+        if (start >= 0) system.add([], held.left, ON_MARGIN, start, 1);
+        else for (const row of end.rowsLeft) system.add(termsAt(end.left, row), held.left - end.left, 1);
+      }
+      for (const end of following.right) for (const row of end.rowsRight) system.add(termsAt(end.right, row), held.right - end.right, 1);
+    }
     system.add([], 0, 1e-3, leftColumn, 1); system.add([], 0, 1e-3, rightColumn, 1);
     onLeft = { lines: [...tied].map(number => startOf.get(number)), ends: margins.left.filter(end => !startOf.has(end.system)) };
     onRight = { lines: [...tiedRight].map(number => endOf.get(number)), ends: margins.right.filter(end => !(endOf.get(end.system) >= 0)) };
@@ -251,7 +274,9 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
     }
     const answer = system.solve();
     solution = answer.main;
-    if (round > 0) break;
+    if (held) break;   // the round with the staves that follow: the last
+    const followNext = () => { held = { left: answer.extras[leftColumn], right: answer.extras[rightColumn] }; };
+    if (round > 0) { if (follow) { followNext(); continue; } break; }
     // readings that do not fit are set aside, and a line many of whose readings do not fit is set aside whole
     let changed = false; const stays = [];
     lines.forEach((line, index) => {
@@ -262,7 +287,7 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
       }
       stays.push(off <= 0.4 * line.rows.length || line.start);
     });
-    if (!changed) break;   // everything fits: the answer stands
+    if (!changed) { if (follow) { followNext(); continue; } break; }   // everything fits: the answer stands
     setAside = stays.filter(stay => !stay).length;
     keep = keep.filter((_, index) => stays[index]); lines = lines.filter((_, index) => stays[index]);
   }
@@ -271,7 +296,9 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
   for (const line of lines) for (let k = 0; k < line.rows.length; k += 8) largest = Math.max(largest, Math.abs(valueAt(solution, line.xs[k], line.rows[k])));
   for (const end of margins.left) largest = Math.max(largest, Math.abs(valueAt(solution, end.left, end.rowsLeft[2])));
   for (const end of margins.right) largest = Math.max(largest, Math.abs(valueAt(solution, end.right, end.rowsRight[2])));
-  const systemsOn = side => new Set(margins[side].map(end => end.system)).size;
+  for (const end of following.left) largest = Math.max(largest, Math.abs(valueAt(solution, end.left, end.rowsLeft[2])));
+  for (const end of following.right) largest = Math.max(largest, Math.abs(valueAt(solution, end.right, end.rowsRight[2])));
+  const systemsOn = side => new Set([...margins[side], ...following[side]].map(end => end.system)).size;
   return { at: (x, y) => valueAt(solution, x, y), used: lines.length, setAside, largest, systemsOnLeftMargin: systemsOn('left'), systemsOnRightMargin: systemsOn('right'), lines, onLeft, onRight };
 }
 

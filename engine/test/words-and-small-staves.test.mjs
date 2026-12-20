@@ -73,6 +73,43 @@ test('a smaller staff (a teacher\'s duet) and a shorter, larger one beside a pic
   assert.equal(lines.staves.filter(staff => staff.unlike).length, 2);
 });
 
+// Four staves, each a system of its own, standing on shared margins (a start line at LEFT, barlines, an end line
+// at RIGHT); with `duet`, a smaller staff below whose lines and start line begin `off` px in from the margin, as
+// where the page curls toward the binding.
+function pageOnMargins(duet, off = 2 * SPACE) {
+  const made = blankPage(), staves = [];
+  const upright = (x, from, to) => { for (let y = Math.round(from); y <= Math.round(to); y++) for (let t = 0; t < THICK; t++) made.page[y * WIDTH + x + t] = 0; };
+  for (const top of [300, 600, 900, 1200]) {
+    staves.push(staffAt(made, top, LEFT, RIGHT, SPACE));
+    for (const x of [LEFT, 600, 1000, RIGHT - THICK]) upright(x, top, top + 4 * SPACE + THICK - 1);
+  }
+  if (duet) {
+    const gap = 0.7 * SPACE, top = 1600;
+    staffAt(made, top, LEFT + off, RIGHT, gap);
+    for (const x of [LEFT + off, 600, 1000, RIGHT - THICK]) upright(x, top, top + 4 * gap + THICK - 1);
+  }
+  return { made, staves };
+}
+
+test('a smaller staff whose start is off the margin is brought onto it, and the usual staves\' margin stays where they put it', () => {
+  const solved = duet => {
+    const { made, staves } = pageOnMargins(duet);
+    const lines = findLines(made.page, WIDTH, HEIGHT, staves.map(staff => ({ rows: staff.rows.slice(), left: staff.left, right: staff.right })));
+    return { lines, correction: solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings, lines.staffEnds) };
+  };
+  const alone = solved(false), withDuet = solved(true);
+  const duet = withDuet.lines.staves.find(staff => staff.unlike);
+  assert.ok(duet && !duet.short, 'the smaller staff is found, and is not a shorter one');
+  assert.ok(withDuet.lines.staffEnds[withDuet.lines.staves.indexOf(duet)].follows, 'it follows the margins');
+  const middle = (duet.rows[0] + duet.rows[4]) / 2, startAt = LEFT + 2 * SPACE + THICK / 2;
+  const moved = withDuet.correction.sideways(startAt, middle);
+  assert.ok(Math.abs(moved + 2 * SPACE) < 2, `its start line moves ${moved.toFixed(1)} px, not onto the margin (${-2 * SPACE})`);
+  for (const top of [300, 600, 900, 1200]) {
+    const row = top + 2 * SPACE, a = alone.correction ? alone.correction.sideways(LEFT, row) : 0, b = withDuet.correction.sideways(LEFT, row);
+    assert.ok(Math.abs(a - b) < 0.5, `the staff at ${top} moves ${b.toFixed(2)} px at the margin with the duet there, ${a.toFixed(2)} without`);
+  }
+});
+
 test('letters standing on one line are found as a line of words, letters that hang below it are passed over, and its feet are read to a fraction of a pixel', () => {
   const made = blankPage(), footAt = x => 600.3 + 3 * Math.sin(x / 250);
   const standing = wordsAlong(made, footAt, 200, 1400);

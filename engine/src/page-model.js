@@ -223,7 +223,7 @@ export function pageModel({ pageW, pageH, level, upright, lens, frame }, log = (
 /* ---------- from the engine's lines, and into its map ---------- */
 
 /* The lines the model goes by, from what find-lines.js found and what the joint correction did with them:
- *   level    every staff line, from its readings (and, withWords, every line of words, from its letters' feet);
+ *   level    every staff line, from its readings;
  *   upright  every barline and system line the correction used; the lines that start the systems on the shared
  *            left margin count together as ONE long line (they stand on one column of the paper, all down the
  *            page), and so do the lines that end the systems on the shared right margin (where a system has no
@@ -231,7 +231,7 @@ export function pageModel({ pageW, pageH, level, upright, lens, frame }, log = (
  * found: from findLines. correction: from solveCorrection. toFlat, toPhoto: the maps of the page as first drawn
  * (page -> flat picture -> photo), which is the page the lines were read on.
  * Each line: { on, seen }: its points where the correction puts them on the page, and in the photo. */
-export function linesForCamera(found, correction, toFlat, toPhoto, withWords = false) {
+export function linesForCamera(found, correction, toFlat, toPhoto) {
   const upper = new Float32Array(2), lower = new Float32Array(2), spot = new Float32Array(2), lastRow = toFlat.pageH - 1;
   const lineOf = points => {   // points: [x, y, ...] on the page as first drawn
     const on = new Float64Array(points.length), seen = new Float64Array(points.length);
@@ -244,21 +244,24 @@ export function linesForCamera(found, correction, toFlat, toPhoto, withWords = f
     }
     return { on, seen };
   };
+  // (a staff unlike the others, smaller or shorter, is left out here, with its barlines: it is straightened like the
+  // rest, but the camera goes by the usual staves only. Tried on the test sets, Dec 20, 2026: a teacher's duet at the
+  // foot of a page of words and pictures was enough for the model to run there, and it made those pages worse.)
+  const unlike = new Set(), unlikeSystems = new Set();
+  (found.staves || []).forEach((staff, index) => { if (staff.unlike) { unlike.add(index); unlikeSystems.add(found.systemOf[index]); } });
   const byLine = new Map();
-  for (const reading of found.staffReadings) { const key = reading.staff * 5 + reading.line; if (!byLine.has(key)) byLine.set(key, []); byLine.get(key).push(reading); }
+  for (const reading of found.staffReadings) { if (unlike.has(reading.staff)) continue; const key = reading.staff * 5 + reading.line; if (!byLine.has(key)) byLine.set(key, []); byLine.get(key).push(reading); }
   const level = [];
   for (const readings of byLine.values()) {
     if (readings.length < 5 * EVERY) continue;
     const points = []; for (let k = 0; k < readings.length; k += EVERY) points.push(readings[k].x, readings[k].y);
     level.push(lineOf(points));
   }
-  // with withWords, every line of words (word-lines.js) too: where its letters' feet are; printed level, as a staff line is
-  if (withWords) for (const words of found.wordLines || []) level.push(lineOf(words.readings.flatMap(reading => [reading.x, reading.y])));
   const upright = [], used = correction.uprights;
   if (used) {
     const pointsOf = line => { const points = []; for (let k = 0; k < line.rows.length; k += EVERY) points.push(line.xs[k], line.rows[k]); return points; };
     const onMargin = new Set([...used.onLeft.lines, ...used.onRight.lines]);
-    used.lines.forEach((line, index) => { if (!onMargin.has(index)) upright.push(lineOf(pointsOf(line))); });
+    used.lines.forEach((line, index) => { if (!onMargin.has(index) && !unlikeSystems.has(line.system)) upright.push(lineOf(pointsOf(line))); });
     for (const [margin, side, rows] of [[used.onLeft, 'left', 'rowsLeft'], [used.onRight, 'right', 'rowsRight']]) {
       const points = [];
       for (const index of margin.lines) points.push(...pointsOf(used.lines[index]));
@@ -298,15 +301,8 @@ export function respacedMap(map, model) {
  * down(y) }: the new map, and where the print at a column, at a row, of the page has gone (the engine's clean-up
  * looks for the staff lines where they now are). */
 export function cameraRespacing({ found, correction, toFlat, map, toPhoto, lens, frame }, log = () => {}) {
+  const { level, upright } = linesForCamera(found, correction, toFlat, toPhoto);
   const whole = frame || { x: 0, y: 0, w: toPhoto.photoW, h: toPhoto.photoH };
-  const tryWith = withWords => {
-    const { level, upright } = linesForCamera(found, correction, toFlat, toPhoto, withWords);
-    return pageModel({ pageW: map.pageW, pageH: map.pageH, level, upright, lens, frame: whole }, log);
-  };
-  // the staff lines first; the lines of words only where the staves alone cannot say how the camera was held (a
-  // page of words and pictures with a staff or two). Tried on the test sets (Dec 20, 2026): taken on every page,
-  // the lines of words helped the method book's pages and made some pages of music a little worse.
-  let model = tryWith(false);
-  if (!model && found.wordLines && found.wordLines.length) { log('Page model: trying again with the lines of words'); model = tryWith(true); if (model) model.stats.withWords = true; }
+  const model = pageModel({ pageW: map.pageW, pageH: map.pageH, level, upright, lens, frame: whole }, log);
   return model ? { map: respacedMap(map, model), stats: model.stats, along: model.along, down: model.down } : null;
 }
