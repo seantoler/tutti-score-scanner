@@ -614,9 +614,13 @@ up to 2.8%), which comes from where the model puts the sheet's edges.
    (section 10). How it finds fingers is not published; the usual way is a small network that marks every
    pixel of a hand, and the paper filled in behind it. Google's own document scanner for Android also takes
    fingers out on the device. An open model of that kind exists (MediaPipe's multiclass selfie segmenter,
-   Apache-2.0, about 16 MB, with a class for skin). Not tried yet: its file could not be fetched from the
-   test computer. Until then fingers are told by color, and with the color trial also by where they are
-   (docs/TEST-RESULTS.md).
+   Apache-2.0, about 16 MB, with a class for skin). **Tried Dec 19** on 79 of Sean's photos (he fetched the
+   file): it found most of the fingers on 40 of the 63 photos that have them, part of them on 15, and nearly
+   nothing on 8; it marked nothing on the 16 photos without fingers. It knows a whole hand well and a lone
+   fingertip at the page's edge poorly, which is what Sean's photos mostly have. The color rule found the
+   fingers on all 63. So this model does not replace the color rule; it could be a second opinion where color
+   cannot tell (a face printed in a picture book, a glove). A model taught on hands holding pages would be
+   the real answer; none with a usable license was found (docs/TEST-RESULTS.md, Dec 19).
 7. **Color kept.** Built as a trial on Dec 18 (`engine/src/color-layer.js`, Milestone 6's note,
    docs/TEST-RESULTS.md); in the app, always on, since Dec 19 (Sean: "Automatic sounds good";
    docs/BUILD.md).
