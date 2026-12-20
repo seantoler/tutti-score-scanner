@@ -482,6 +482,41 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
        print at the binding is kept (the vertical lines of words in Sean's piano book: below).
     3. **The curl**: the sheet bowed around the binding, fitted to the same lines (and to lines of words,
        section 11, idea 1). This is where a second photo can later give the shape instead (idea 3).
+  - **Step 1 tried outside the engine first (Dec 20; `engine/tools/camera_trial.py`, docs/TEST-RESULTS.md).**
+    Using only the photo and the finished page: the page's long level strokes and long upright strokes are
+    followed back into the photo; where their pictures meet, with the lens's length, gives the one camera and
+    flat sheet that fit; the page is then re-spaced along and down by a gentle curve each way to agree with
+    that camera (level lines stay level, upright lines upright). Against the PDF, typical / 95 in 100:
+
+    | Set | As it is | Re-spaced to the camera | The most a tilt could do (uses the PDF) |
+    | --- | --- | --- | --- |
+    | Into the Woods | 6.0 / 17.7 | 4.6 / 11.1 | 3.7 / 14.9 |
+    | I Know Things Now | 7.9 / 31.4 | 4.9 / 19.8 | 4.2 / 15.9 |
+    | What If | 5.8 / 20.6 | 3.6 / 9.9 | 3.3 / 11.8 |
+    | Getting to Know You | 9.3 / 27.3 | 5.0 / 13.0 | 5.7 / 17.9 |
+    | Piano Unit 5 | 16.6 / 46.9 | 12.0 / 62.7 | 8.0 / 31.4 |
+    | Piano Unit 6 (Pixel, Dec 20) | 18.2 / 79.2 | 12.6 / 65.8 | 5.3 / 28.8 |
+
+    On pages of music the proposed pass is met in the trial (within about 1 px of the last column). On the
+    method-book pages a third of the miss goes and the rest stays: they have few barlines, so the camera's tilt
+    up and down the page is poorly known. The sheet's own edges are the long upright lines those pages lack:
+    step 2.
+  - **What the build in the engine must do** (not started; `engine/src/page-model.js`, new):
+    1. Take the lines `find-lines.js` already has (staff lines; barlines and system lines; the shared left and
+       right margins as two long upright lines) and carry their points back to the photo through the page's map.
+    2. From where the level lines' pictures meet and where the upright lines' pictures meet, and the lens's
+       length, work out the camera's view of a flat sheet. The lens's length: handed in by the caller where the
+       photo's notes give it (a new option; the scan tool and the app can both read it), otherwise 26 mm on
+       35 mm film, the usual phone lens. The trial's camera tilts: 0.1 to 2 degrees on Sean's usual photos, 10
+       to 14 degrees on the second shots taken from the side.
+    3. Re-space the page: one curve along (x), one down (y), each a cubic, fitted to the camera's sheet at the
+       lines' points; height against width taken from the camera. Put it into the page's map before the page
+       is drawn (still drawn once).
+    4. Keep it off where it cannot be trusted: too few long lines, or the two directions more than a few
+       degrees from square in the camera's view. `camera: false` for comparing.
+    5. Measure: `against_pdf.py` on the six sets above, `npm run check:ruler` (no line measure worse),
+       `npm run check` and `check:model` (the pages will change; each set looked at), time per page.
+    Two ways that did not work are written at the top of `camera_trial.py`, so they are not tried again.
   - *Sean's question (Dec 20): the lines of words that run up the page at its edge in the piano book*
     ("Theory p. 30", "Technique pp. 28, 30"). At the outer edge they come out well. At the binding two things
     go wrong today: the page's own line comes out leaning and out of place (there is no staff beside it to go
@@ -699,7 +734,7 @@ little to the side" for pages that need it.
 | 1 Draw once | Built; **missed its pass numbers** (geometry unchanged, print only a little sharper); kept as groundwork for 2 | Dec 16, 2026 | Waiting for Sean's look and a timing on the Pixel 6 |
 | 2 Joint correction | Built; shared margins added Dec 16 and the dents left by fingers handled Dec 17, each after Sean's scans. Measured with the corrected ruler on 25 pages of five sets: barlines and system lines **within the bar on 24** (one stands 2.1 px to the side in one staff); staff lines on 23 (two read 5.1% and 5.5% against 5%); margins on 22 (a set-in first system comes out set in too little). Sean (Dec 17): consistently better than before; the old row stretch and barline step may be deleted | Dec 17, 2026 | The old row stretch and barline step are deleted. Next: speed (16 s a page on the Pixel 6 in the web app). The bar's 5% and 8 px are still Sean's to set |
 | 3 Line finding | Partly in place (came early with Milestone 2). Dec 18: a staff's five lines vote before its shape is fitted (Sean's piano pages) | | Left: staves that are missed and tilted or faint; small staves; staves not read on a dim photo; which way up on a dim photo; the ruler on long slurs; the found/false count against the PDF |
-| 4 Page model | **Started** Dec 20: its measure is built (`against_pdf.py`) and today's pages measured (music 6–9 px typical, method-book pages 17–20 px; the bar is 2) | Dec 20, 2026 | Next: step 1, the camera and a flat sheet |
+| 4 Page model | **Started** Dec 20: its measure is built (`against_pdf.py`) and today's pages measured (music 6–9 px typical, method-book pages 17–20 px; the bar is 2). Step 1 tried outside the engine: music pages come to 3.6–5.0 px, method-book pages to 12 | Dec 20, 2026 | Next: build step 1 into the engine (the list under Milestone 4) |
 | 5 Camera help | Not started | | |
 | 6 Print quality | Not started, but for one piece: printed color kept (Dec 18), in the app since Dec 19, always on | | Left from the color step: gray boxes without color; the "Discovery" triangle in the black-and-white export |
 | 7 Trained line finder | Later, optional | | |
