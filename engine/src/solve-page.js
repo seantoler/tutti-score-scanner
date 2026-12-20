@@ -200,6 +200,7 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
   const valueAt = (solution, x, y) => { grid.at(x, y, knots, weights); let t = 0; for (let n = 0; n < 16; n++) t += weights[n] * solution[knots[n]]; return t; };
   const termsAt = (x, y) => { grid.at(x, y, knots, weights); const terms = new Array(32); for (let n = 0; n < 16; n++) { terms[2 * n] = knots[n]; terms[2 * n + 1] = weights[n]; } return terms; };
   let keep = lines.map(line => new Uint8Array(line.rows.length).fill(1)), solution = null, setAside = 0;
+  let onLeft = null, onRight = null;   // what stands on each shared margin (for the page model, page-model.js)
   for (let round = 0; round < 2; round++) {
     const system = leastSquares(grid.count, halfBand, lines.length + 2);   // an unknown column for each line, and the two margins
     lines.forEach((line, index) => {
@@ -232,6 +233,8 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
       else for (const row of end.rowsRight) system.add(termsAt(end.right, row), -end.right, 1, rightColumn, -1);
     }
     system.add([], 0, 1e-3, leftColumn, 1); system.add([], 0, 1e-3, rightColumn, 1);
+    onLeft = { lines: [...tied].map(number => startOf.get(number)), ends: margins.left.filter(end => !startOf.has(end.system)) };
+    onRight = { lines: [...tiedRight].map(number => endOf.get(number)), ends: margins.right.filter(end => !(endOf.get(end.system) >= 0)) };
     // the cost of bends (each knot against the middle of its two neighbors: along the staves, down the page, and the twist between) and of size
     const along = Math.sqrt(BEND_ALONG), down = Math.sqrt(BEND_DOWN), twist = Math.sqrt(TWIST), small = Math.sqrt(SMALL);
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
@@ -264,7 +267,7 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
   for (const end of margins.left) largest = Math.max(largest, Math.abs(valueAt(solution, end.left, end.rowsLeft[2])));
   for (const end of margins.right) largest = Math.max(largest, Math.abs(valueAt(solution, end.right, end.rowsRight[2])));
   const systemsOn = side => new Set(margins[side].map(end => end.system)).size;
-  return { at: (x, y) => valueAt(solution, x, y), used: lines.length, setAside, largest, systemsOnLeftMargin: systemsOn('left'), systemsOnRightMargin: systemsOn('right') };
+  return { at: (x, y) => valueAt(solution, x, y), used: lines.length, setAside, largest, systemsOnLeftMargin: systemsOn('left'), systemsOnRightMargin: systemsOn('right'), lines, onLeft, onRight };
 }
 
 /* Up and down: every reading of a staff line lands on its row. For each staff, the moves of its five lines
@@ -329,8 +332,10 @@ function solveUpDown(staffReadings) {
 }
 
 /* Works out the correction. uprights, staffReadings and staffEnds: from findLines. space: a staff space on the page, pixels.
- * Returns null when there is nothing to go by, else { sideways(x, y), upDown(x, y), stats }: how far the print
- * at (x, y) of the page as first drawn is to move right, and down. */
+ * Returns null when there is nothing to go by, else { sideways(x, y), upDown(x, y), stats, uprights }: how far the
+ * print at (x, y) of the page as first drawn is to move right, and down. uprights (null when nothing was moved
+ * sideways): the upright lines that were used, and which of them, or which staves' ends, stand on the shared left
+ * and right margins ({ lines, onLeft: { lines: [numbers], ends }, onRight }), for the page model (page-model.js). */
 export function solveCorrection(pageW, pageH, space, uprights, staffReadings, staffEnds = [], log = () => {}) {
   let sideways = solveSideways(pageW, pageH, space, uprights, staffEnds), upDown = solveUpDown(staffReadings);
   // a correction that wants to move something a long way has gone wrong (a false line): that direction is left alone
@@ -343,7 +348,7 @@ export function solveCorrection(pageW, pageH, space, uprights, staffReadings, st
     systemsOnLeftMargin: sideways ? sideways.systemsOnLeftMargin : 0, systemsOnRightMargin: sideways ? sideways.systemsOnRightMargin : 0,
   };
   log(`Joint correction: ${stats.uprightsUsed} upright lines used, ${stats.uprightsSetAside} set aside, ${stats.systemsOnLeftMargin} systems on the left margin and ${stats.systemsOnRightMargin} on the right (largest move ${stats.largestSideways.toFixed(1)} px); ${stats.staffReadingsUsed} of ${staffReadings.length} staff-line readings (largest move ${stats.largestUpDown.toFixed(1)} px)`);
-  return { sideways: (x, y) => (sideways ? sideways.at(x, y) : 0), upDown: (x, y) => (upDown ? upDown.at(x, y) : 0), stats };
+  return { sideways: (x, y) => (sideways ? sideways.at(x, y) : 0), upDown: (x, y) => (upDown ? upDown.at(x, y) : 0), stats, uprights: sideways ? { lines: sideways.lines, onLeft: sideways.onLeft, onRight: sideways.onRight } : null };
 }
 
 /* The corrected page -> flat-picture map: for each point of the finished page, the place on the first drawing

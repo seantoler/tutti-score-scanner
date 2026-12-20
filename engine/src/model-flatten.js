@@ -93,6 +93,6 @@ export function cropPage(rgba, w, h, part, pad = 0.03) {
   const x0 = Math.max(0, Math.round((part[0] - pad) * w)), x1 = Math.min(w, Math.round((part[1] + pad) * w)), cw = x1 - x0;
   const out = new Uint8Array(cw * h * 4);
   for (let y = 0; y < h; y++) out.set(rgba.subarray((y * w + x0) * 4, (y * w + x1) * 4), y * cw * 4);
-  return { data: out, w: cw, h };
+  return { data: out, w: cw, h, x0 };   // x0: the photo's column where the cut begins
 }
 export const MODEL_INPUT = { width: IN_W, height: IN_H, grid: [G_W, G_H] };

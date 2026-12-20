@@ -19,8 +19,11 @@
 //                             clip is then told from print by coming in from the sheet's side. LOG=1 also prints what was found.
 //                             KEEP_COLOR=1 in the environment does the same (for running the checks with it)
 //
-// With --model, for comparing (set in the environment): LOG=1 prints what the joint correction went by on each
-// page; NO_JOINT=1 leaves the joint correction out (the page comes out as the model and the fine pass leave
+// With --model, the lens's length is read from the photo's own notes (EXIF: the length as on 35 mm film) and handed
+// to the engine for the page model (engine/src/page-model.js); a photo without it is taken as 26 mm, the usual phone lens.
+//
+// With --model, for comparing (set in the environment): LOG=1 prints what the joint correction and the page model
+// went by on each page; NO_CAMERA=1 leaves the page model out (the page as the joint correction leaves it); NO_JOINT=1 leaves the joint correction out (the page comes out as the model and the fine pass leave
 // it: staff lines level, nothing stood upright); OLD_DRAW=1 also redraws from the model's flat copy, as before
 // the page was drawn once from the photo; FULL_WORKING_COPY=1 cleans the working copy (the page
 // drawn from the flat copy, only used for finding lines) in full, as it was until Dec 17, 2026; EACH_LINE_ALONE=1
@@ -51,6 +54,20 @@ for (let i = 0; i < args.length; i++) {
 if (!files.length) { console.error('Give one or more photos. See the top of this file for options.'); process.exit(1); }
 const [pageW, pageH] = opt.page.split('x').map(Number);
 
+// The lens's length as on 35 mm film (mm), from the photo's own notes (EXIF tag A405 hex), or undefined when it is not there.
+function lensOf(exif) {
+  if (!exif) return undefined;
+  const start = exif.indexOf('Exif') === 0 ? 6 : 0;
+  if (exif.length < start + 8) return undefined;
+  const little = exif.toString('latin1', start, start + 2) === 'II';
+  const u16 = at => (start + at + 2 <= exif.length ? (little ? exif.readUInt16LE(start + at) : exif.readUInt16BE(start + at)) : 0);
+  const u32 = at => (start + at + 4 <= exif.length ? (little ? exif.readUInt32LE(start + at) : exif.readUInt32BE(start + at)) : 0);
+  // one list of notes: each entry is a tag, a kind, a count and a value (12 bytes)
+  const valueOf = (list, tag) => { for (let k = 0, count = u16(list); k < count; k++) { const entry = list + 2 + 12 * k; if (u16(entry) === tag) return u16(entry + 2) === 3 ? u16(entry + 8) : u32(entry + 8); } return 0; };
+  const cameraNotes = valueOf(u32(4), 0x8769);   // the camera's own list hangs off the first one
+  return (cameraNotes && valueOf(cameraNotes, 0xA405)) || undefined;
+}
+
 async function rgbaOf(img) { const { data, info } = await img.ensureAlpha().raw().toBuffer({ resolveWithObject: true }); return { data: new Uint8Array(data), w: info.width, h: info.height }; }
 
 // the model runs with onnxruntime-node here; the app will use onnxruntime-web with the same model file
@@ -65,6 +82,7 @@ for (const f of files) {
   const t0 = Date.now();
   const base = sharp(f).rotate(); // apply the camera's orientation tag, as browsers do
   const meta = await sharp(await base.clone().toBuffer()).metadata();
+  const lens = infer ? lensOf((await sharp(f).metadata()).exif) : undefined;
   let rot = 0, parts;
   if (opt.flat) parts = [[0, 1]];
   else if (opt.profile === 'phone') {
@@ -88,10 +106,12 @@ for (const f of files) {
       // own guess can cut a page short beside a hand); two pages: each is cut out for it
       const crop = parts.length === 1 && !process.env.CROP1 ? cropPage(full.data, full.w, full.h, [0, 1], 0) : cropPage(full.data, full.w, full.h, parts[i]);
       const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272, mirrorToo: !process.env.ONE_PASS });
-      const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map } : undefined;
+      // frame: where the whole photo lies in the cut-out's pixels (the middle of the whole photo is where the lens looked)
+      const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, frame: { x: -crop.x0, y: 0, w: full.w, h: full.h } } : undefined;
       // LOG=1 and NO_JOINT=1: see the top of this file
-      const say = process.env.LOG ? text => { if (/correction|Finding barlines/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
-      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
+      const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
+      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, lens, camera: !process.env.NO_CAMERA, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
+      if (process.env.LOG) console.log(`  ${path.basename(f)}: lens ${lens || 'not in the photo\'s notes (26 taken)'}`);
       if (process.env.LOG && pg.color) for (const group of pg.color.found) console.log(`  ${path.basename(f)}: color ${group.print ? 'kept' : 'left'}: ${group.cells} cells at ${group.box.join(',')}, step ${group.step.toFixed(2)}, color ${group.color.toFixed(3)}${group.touchesEdge ? ', at the edge' : ''}`);
       out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });
     }
