@@ -708,3 +708,25 @@ the curl of a page. 0.8 s a photo at its usual size, 6 s at twice that, on the t
 ("Depth Anything 3", 2.6 MB) is only the model's outline: its weights are a second file that was not with it,
 and its page on Hugging Face names no license.
 
+## Dec 20, 2026 (later): the page model's measure, and where today's pages stand
+
+`engine/tools/against_pdf.py` (a computer tool) measures how far everything printed on a finished page sits
+from where the book's PDF has it, with the best fit of the whole page taken out three ways. The table, what it
+shows and what follows from it are in docs/ENGINE-PLAN.md, Milestone 4. Pages measured: the engine as merged
+(main, with color kept), run on the test computer; the PDF against itself reads 0.0 everywhere.
+
+Page by page (typical / 95 in 100, pixels at 300 dpi; "sized" = moved, turned, sized):
+
+| Page | Sized | Also stretched | Also tilted |
+| --- | --- | --- | --- |
+| Into the Woods 88–93 | 5.9/15.5, 3.9/10.0, 13.7/22.4, 6.5/14.8, 8.5/19.5, 3.3/8.7 | 3.5/13.3, 2.2/6.4, 12.8/24.2, 5.2/11.3, 8.4/18.5, 2.6/9.0 | 3.2/14.7, 1.9/5.9, 8.3/24.1, 4.0/10.6, 6.3/19.1, 2.5/8.8 |
+| I Know Things Now 83–87 | 14.5/40.1, 5.4/22.1, 8.5/29.7, 4.8/15.9, 13.5/35.2 | 14.7/28.6, 4.5/15.0, 8.2/27.5, 3.8/9.4, 10.9/25.1 | 4.0/13.2, 3.8/16.4, 5.3/17.7, 3.2/8.6, 5.5/26.0 |
+| Getting to Know You 99–101 | 7.0/14.4, 10.5/21.2, 14.0/35.7 | 6.3/13.6, 10.4/19.3, 9.7/23.3 | 4.4/11.0, 7.3/19.5, 7.4/20.7 |
+| What If 11–15 | 3.2/7.3, 11.8/33.9, 3.6/7.4, 10.3/24.7, 8.6/16.9 | 2.3/6.5, 10.6/37.6, 3.4/7.4, 10.5/24.2, 8.9/16.1 | 1.9/6.5, 5.4/21.5, 2.8/6.8, 5.5/25.0, 3.7/9.7 |
+| Piano Unit 5, 36–41 | 30.3/96.8, 11.7/36.7, 15.8/34.4, 20.5/65.8, 17.6/44.0, 20.5/40.9 | 28.7/78.4, 9.4/33.8, 14.3/38.0, 17.1/62.7, 10.5/40.6, 18.3/50.1 | 5.8/19.2, 5.5/19.5, 6.7/21.3, 13.8/46.3, 8.8/35.9, 14.7/38.4 |
+| Piano Unit 6 (Pixel, Dec 20), 42, 43 and their second shots | 15.9/79.1, 13.5/47.9, 18.0/91.6, 38.8/93.7 | 14.9/77.1, 9.3/33.8, 16.6/67.8, 29.6/59.7 | 4.5/20.1, 4.5/25.9, 4.5/23.2, 10.6/40.5 |
+| Piano Unit 6 (iPad, Dec 20), 42, 43 | 18.3/44.9, 24.0/59.6 | 4.4/16.5, 19.0/39.5 | 4.3/20.0, 4.9/23.9 |
+
+Two pages already near the bar as they are: Into the Woods p. 89 (3.9, and 1.9 with a tilt allowed) and
+What If p. 11 (3.2 and 1.9).
+
