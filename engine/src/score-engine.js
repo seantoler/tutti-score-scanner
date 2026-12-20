@@ -12,7 +12,7 @@ import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
-import { printedColor, layColorOver } from './color-layer.js';
+import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
 
 const DPI = 300;
 let INK_T = 215; // set per call from the profile: phone 215, scanner 140
@@ -938,19 +938,31 @@ function compose(pg, PW, PH, staffPx) {
 
 
 /* ---------- previews, touch-up, PDF output ---------- */
-// The sheet in color (the color trial, color-layer.js): `gray` is the sheet compose() made of this page; the
-// page's color regions are laid over it where composeWhole put the page. Returns PW x PH x 3 bytes, or null for
-// a page with no color.
+// The sheet in color (color-layer.js): `gray` is the sheet compose() made of this page; the page's color
+// regions are laid over it where composeWhole put the page. Returns PW x PH x 3 bytes, or null for a page
+// with no color.
 function composeColor(pg, gray, PW, PH) {
+  const regions = regionsOnSheet(pg, PW, PH);
+  return regions ? layColorOver(gray, PW, PH, regions) : null;
+}
+// The same sheet for the black-and-white export: still one byte a pixel, but in each colored place the tint
+// counts as paper, so a picture on a pink ground prints as the picture and not as a black patch. Returns
+// PW x PH bytes, or null for a page with no color.
+function composeTintsAsPaper(pg, gray, PW, PH) {
+  const regions = regionsOnSheet(pg, PW, PH);
+  return regions ? tintsAsPaper(gray, PW, PH, regions) : null;
+}
+// A page's color regions where composeWhole put the page on the sheet, or null for a page with no color.
+function regionsOnSheet(pg, PW, PH) {
   if (!pg.color || !pg.pre) return null;
   const k = Math.min(PW / pg.W, PH / pg.H);
   if (pg.once && Math.abs(k - 1) < 0.003) {
     const left = Math.round((PW - pg.W) / 2), top = Math.round((PH - pg.H) / 2);
-    return layColorOver(gray, PW, PH, pg.color.regions.map(region => ({ ...region, x: region.x + left, y: region.y + top })));
+    return pg.color.regions.map(region => ({ ...region, x: region.x + left, y: region.y + top }));
   }
   // a page that was fitted to the sheet: each region is fitted the same way (the nearest pixel is near enough)
   const offX = (PW - pg.W * k) / 2, offY = (PH - pg.H * k) / 2;
-  return layColorOver(gray, PW, PH, pg.color.regions.map(region => {
+  return pg.color.regions.map(region => {
     const x = Math.floor(offX + region.x * k), y = Math.floor(offY + region.y * k), w = Math.ceil(region.w * k), h = Math.ceil(region.h * k);
     const rgb = new Uint8Array(w * h * 3), alpha = new Uint8Array(w * h);
     for (let ry = 0; ry < h; ry++) for (let rx = 0; rx < w; rx++) {
@@ -960,7 +972,7 @@ function composeColor(pg, gray, PW, PH) {
       rgb[to * 3] = region.rgb[from * 3]; rgb[to * 3 + 1] = region.rgb[from * 3 + 1]; rgb[to * 3 + 2] = region.rgb[from * 3 + 2]; alpha[to] = region.alpha[from];
     }
     return { x, y, w, h, rgb, alpha };
-  }));
+  });
 }
 
 // A preflattened page is the whole sheet: it is fitted to the page (the same amount both ways) and
@@ -1079,5 +1091,5 @@ async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (def
   return outB;
 }
 
-export { processImage, compose, composeColor, detectLayout, downscale, erase, toBits600, buildPdf, deflate, DPI };
+export { processImage, compose, composeColor, composeTintsAsPaper, detectLayout, downscale, erase, toBits600, buildPdf, deflate, DPI };
 

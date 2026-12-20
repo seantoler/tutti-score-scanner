@@ -634,3 +634,22 @@ the six pages of Unit 5 are 7.7 MB instead of 2.9 MB.
 - A printed tint within a third of an inch of the sheet's side is left out. Thin colored print (a colored line
   of words) stays black. Gray boxes without color: above.
 - A hard-edged, colored shadow in the middle of a page would be kept as if printed. Not seen on 109 pages.
+
+## Dec 19, 2026: a hand-finding model tried on the fingers
+
+Sean put the model's file in `models/ps-skin-seg` (MediaPipe's multiclass selfie segmenter, Apache-2.0,
+16 MB; it marks hair, skin, clothes). Run on the test computer only, nothing in the app.
+
+- **Photos:** 79 of the test photos (17 sets), each tried two ways: the whole photo at once, and in nine
+  overlapping tiles so that a finger is larger in the model's small picture (256 x 256).
+- **What counts as a finger:** a rough skin-color rule on the photo, looked over by eye on a sheet of twelve
+  photos (it had every finger and none of the piano book's magenta pictures). 63 photos have fingers, 16 none.
+- **Result:** most of the finger area (70% or more) found on 32 photos the whole-photo way and on 32 in tiles,
+  on 40 by one way or the other; part of it on 15; under 20% by both ways on 8 (two fingertips at the page's
+  edge, nothing marked at all). Nothing marked on the 16 photos without fingers. A whole hand lying on the page
+  (the three Do You Hear photos from the Android app) is outlined well.
+- **Speed:** about 1 s a photo for both ways together (ten runs of the model), on the test computer.
+- **Reading:** the model was taught on people in front of a camera. It knows a hand; a fingertip alone it
+  often does not. It does not replace the color rule. Kept as a possible second opinion for print that has the
+  color of skin (docs/ENGINE-PLAN.md, section 11, item 6).
+

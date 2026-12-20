@@ -614,11 +614,16 @@ up to 2.8%), which comes from where the model puts the sheet's edges.
    (section 10). How it finds fingers is not published; the usual way is a small network that marks every
    pixel of a hand, and the paper filled in behind it. Google's own document scanner for Android also takes
    fingers out on the device. An open model of that kind exists (MediaPipe's multiclass selfie segmenter,
-   Apache-2.0, about 16 MB, with a class for skin). Not tried yet: its file could not be fetched from the
-   test computer. Until then fingers are told by color, and with the color trial also by where they are
-   (docs/TEST-RESULTS.md).
+   Apache-2.0, about 16 MB, with a class for skin). **Tried Dec 19** on 79 of Sean's photos (he fetched the
+   file): it found most of the fingers on 40 of the 63 photos that have them, part of them on 15, and nearly
+   nothing on 8; it marked nothing on the 16 photos without fingers. It knows a whole hand well and a lone
+   fingertip at the page's edge poorly, which is what Sean's photos mostly have. The color rule found the
+   fingers on all 63. So this model does not replace the color rule; it could be a second opinion where color
+   cannot tell (a face printed in a picture book, a glove). A model taught on hands holding pages would be
+   the real answer; none with a usable license was found (docs/TEST-RESULTS.md, Dec 19).
 7. **Color kept.** Built as a trial on Dec 18 (`engine/src/color-layer.js`, Milestone 6's note,
-   docs/TEST-RESULTS.md).
+   docs/TEST-RESULTS.md); in the app, always on, since Dec 19 (Sean: "Automatic sounds good";
+   docs/BUILD.md).
 
 ### Proposed order
 
@@ -636,7 +641,7 @@ The camera screen (Milestone 5) can go alongside, since it is app work.
 | 3 Line finding | Partly in place (came early with Milestone 2). Dec 18: a staff's five lines vote before its shape is fitted (Sean's piano pages) | | Left: staves that are missed and tilted or faint; small staves; staves not read on a dim photo; which way up on a dim photo; the ruler on long slurs; the found/false count against the PDF |
 | 4 Page model | Not started | | |
 | 5 Camera help | Not started | | |
-| 6 Print quality | Not started, but for one trial: printed color kept (Dec 18), in the engine and the scan tool only | | Waiting for Sean's look at the piano pages in color; then the app |
+| 6 Print quality | Not started, but for one piece: printed color kept (Dec 18), in the app since Dec 19, always on | | Left from the color step: gray boxes without color; the "Discovery" triangle in the black-and-white export |
 | 7 Trained line finder | Later, optional | | |
 
 **Speed (Dec 17, 2026; not a milestone).** Sean: about 16 s a page on the Pixel 6, which is long. Two steps

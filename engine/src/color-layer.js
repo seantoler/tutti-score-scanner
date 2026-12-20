@@ -297,6 +297,87 @@ export function layColorOver(gray, pageW, pageH, regions) {
   return out;
 }
 
+/* The page for a black-and-white print: the gray page, but in each colored place the tint counts as paper.
+ * A place's tint is the usual brightness of its colored pixels (of all its pixels, where few are colored); what
+ * is clearly darker than that stays dark and the rest turns white. Made so that the black-and-white export's
+ * own cut (150 of 255, toBits600 in score-engine.js) falls at INK_SHARE of the tint. Returns pageW x pageH bytes.
+ *   gray      the finished page (pageW x pageH)
+ *   regions   from printedColor, placed on that page
+ */
+const COLORED_PIXEL = 24;   // a pixel is colored when its strongest and weakest of red, green and blue differ by this much
+const FEW_COLORED = 0.05;   // under this share of colored pixels, the place's tint is read from all its pixels
+const INK_SHARE = 0.7;      // print is what is darker than this share of the tint's brightness
+const PRINT_CUT = 150;      // where the black-and-white export cuts (toBits600)
+export function tintsAsPaper(gray, pageW, pageH, regions) {
+  const out = new Uint8Array(gray);
+  for (const region of regions) {
+    const count = region.w * region.h, light = new Float32Array(count), ofColored = new Uint32Array(256), ofAll = new Uint32Array(256);
+    let colored = 0, all = 0;
+    for (let i = 0; i < count; i++) {
+      const r = region.rgb[i * 3], g = region.rgb[i * 3 + 1], b = region.rgb[i * 3 + 2];
+      light[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (region.alpha[i] < 128) continue;
+      const level = Math.round(light[i]); ofAll[level]++; all++;
+      if (Math.max(r, g, b) - Math.min(r, g, b) >= COLORED_PIXEL) { ofColored[level]++; colored++; }
+    }
+    if (!all) continue;
+    const tint = Math.max(1, colored >= FEW_COLORED * all ? middleOf(ofColored, colored) : middleOf(ofAll, all));
+    const scale = PRINT_CUT / (INK_SHARE * tint);
+    for (let ry = 0; ry < region.h; ry++) for (let rx = 0; rx < region.w; rx++) {
+      const from = ry * region.w + rx, a = region.alpha[from], x = region.x + rx, y = region.y + ry;
+      if (!a || x < 0 || y < 0 || x >= pageW || y >= pageH) continue;
+      const to = y * pageW + x, asPaper = Math.min(255, light[from] * scale);
+      out[to] = (asPaper * a + out[to] * (255 - a) + 127) / 255;
+    }
+  }
+  return out;
+}
+// The middle value of a count of levels 0..255 (`total` values in all).
+function middleOf(counts, total) {
+  let seen = 0;
+  for (let level = 0; level < 256; level++) { seen += counts[level]; if (seen * 2 >= total) return level; }
+  return 255;
+}
+
+/* A page's color regions as one run of bytes and a short list, for keeping them in a file and handing them
+ * between the page and a worker without copying.
+ *   packRegions(regions)        -> { list: [{ x, y, w, h, lightTint }], bytes }: for each region in turn, its
+ *                                  color (w x h x 3 bytes) and then its alpha (w x h bytes)
+ *   unpackRegions(list, bytes)  -> the regions again (their rgb and alpha are views into `bytes`, not copies)
+ */
+export function packRegions(regions) {
+  let size = 0; for (const region of regions) size += region.w * region.h * 4;
+  const bytes = new Uint8Array(size), list = []; let at = 0;
+  for (const region of regions) {
+    bytes.set(region.rgb, at); at += region.w * region.h * 3;
+    bytes.set(region.alpha, at); at += region.w * region.h;
+    list.push({ x: region.x, y: region.y, w: region.w, h: region.h, lightTint: !!region.lightTint });
+  }
+  return { list, bytes };
+}
+export function unpackRegions(list, bytes) {
+  let at = 0;
+  return list.map((entry) => {
+    const pixels = entry.w * entry.h;
+    const region = { ...entry, rgb: bytes.subarray(at, at + pixels * 3), alpha: bytes.subarray(at + pixels * 3, at + pixels * 4) };
+    at += pixels * 4;
+    return region;
+  });
+}
+
+// A page in color (three bytes a pixel) made `factor` times smaller, each new pixel the mean of the pixels it
+// stands for: { data (four bytes a pixel, as a canvas takes them), w, h }, as the engine's downscale gives a
+// gray page.
+export function downscaleColor(rgb, width, height, factor) {
+  const w = Math.floor(width / factor), h = Math.floor(height / factor), data = new Uint8ClampedArray(w * h * 4), share = 1 / (factor * factor);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let red = 0, green = 0, blue = 0;
+    for (let dy = 0; dy < factor; dy++) { let from = ((y * factor + dy) * width + x * factor) * 3; for (let dx = 0; dx < factor; dx++, from += 3) { red += rgb[from]; green += rgb[from + 1]; blue += rgb[from + 2]; } }
+    const to = (y * w + x) * 4; data[to] = red * share; data[to + 1] = green * share; data[to + 2] = blue * share; data[to + 3] = 255;
+  }
+  return { data, w, h };
+}
+
 // --- small helpers on quarter-size pictures of 0s and 1s ---
 
 // Every 1 spread r cells each way (a square).

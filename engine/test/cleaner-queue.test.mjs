@@ -9,12 +9,13 @@ const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mill
 // A stand-in for the cleaning worker. Every worker made is kept in `made`; `busy` counts photos being
 // cleaned across all of them, and `mostBusy` remembers the most at once.
 function standInWorkers() {
-  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [] };
+  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: null };
   class StandInWorker {
     constructor() { this.lane = state.made.length; state.made.push(this); this.ended = false; }
     postMessage(message) {
       if (message.type === 'warm') { setTimeout(() => this.answer({ job: message.job, type: 'warm', ready: true }), 1); return; }
       if (message.type === 'preview') { setTimeout(() => this.answer({ job: message.job, type: 'preview', preview: new Blob(['preview']) }), 2); return; }
+      if (message.type === 'pdf') { state.pdfAsked = message; setTimeout(() => this.answer({ job: message.job, type: 'pdf', pdf: new Blob(['pdf']) }), 2); return; }
       if (message.type !== 'clean') return;
       state.busy += 1; state.mostBusy = Math.max(state.mostBusy, state.busy);
       // (asked for in a test: this worker breaks, as a phone's does when it runs out of memory)
@@ -27,9 +28,11 @@ function standInWorkers() {
       setTimeout(() => {
         state.busy -= 1; state.cleanedBy.push(state.made.indexOf(this));
         const pixels = new Uint8Array([1, 2, 3]).buffer;
+        // (asked for in a test: the page has printed color, one colored place of 1 x 2 pixels)
+        const color = state.withColor ? { colorRegions: [{ x: 4, y: 5, w: 1, h: 2, lightTint: false }], colorPixels: new Uint8Array([9, 8, 7, 6, 5, 4, 255, 255]).buffer } : {};
         this.answer({
           job: message.job, type: 'cleaned', rotation: 0,
-          pages: [{ side: 'single', data: { pixels, W: 10, H: 10, Wr: 8, pre: true, ct: 1, cb: 9 }, preview: new Blob(['p']), staffWidth: 8 }],
+          pages: [{ side: 'single', data: { pixels, W: 10, H: 10, Wr: 8, pre: true, ct: 1, cb: 9, ...color }, preview: new Blob(['p']), staffWidth: 8 }],
           timing: { total: 10, read: 1, model: 4, engine: 5, preview: 0, usedModel: true, threads: 1 },
         });
       }, 12 + 7 * (message.job % 3)); // photos take different times, so they do not finish in the order they began
@@ -69,9 +72,9 @@ function pieceOf(pageCount) {
 
 // Runs a piece's photos through a fresh cleaner. `address` is what follows the app's address ('' or '?two').
 let copy = 0;
-async function cleanPiece(pageCount, address, { breakLane = null } = {}) {
+async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null } = {}) {
   const { state, StandInWorker } = standInWorkers();
-  state.breakNext = breakLane;
+  state.breakNext = breakLane; state.withColor = withColor;
   globalThis.Worker = StandInWorker;
   globalThis.location = { search: address };
   copy += 1;
@@ -83,6 +86,7 @@ async function cleanPiece(pageCount, address, { breakLane = null } = {}) {
   await cleaner.start();
   for (let tries = 0; tries < 400; tries++) { await wait(10); if (cleaner.status().every((entry) => entry.kind === 'ended') && cleaner.status().length > 0) break; }
   const piece = host.pieces.get('piece-1');
+  if (afterwards) await afterwards(cleaner, host, piece, state);
   cleaner.stop();
   delete globalThis.Worker; delete globalThis.location;
   return { state, host, piece, statusLines };
@@ -136,4 +140,31 @@ test('one at a time: a worker that breaks fails that page, as before', async () 
   cleaner.stop(); delete globalThis.Worker; delete globalThis.location;
   assert.match(piece.pages[0].failed, /ran out of memory/);
   assert.ok(piece.pages[1].cleanKey && piece.pages[2].cleanKey, 'the pages after it are cleaned');
+});
+
+test('a page with printed color keeps it: its colored places are saved with the page and handed back for the PDF', async () => {
+  let asked = null, askedWithoutColor = null;
+  const { piece, host } = await cleanPiece(2, '', {
+    withColor: true,
+    afterwards: async (cleaner, host, piece, state) => {
+      await cleaner.makePdf(piece, 'gray'); asked = state.pdfAsked;
+      // the color file of the first page goes missing: that page is then handed over as a gray page
+      await host.files.remove(piece.pages[0].colorKey);
+      await cleaner.makePdf(piece, 'gray'); askedWithoutColor = state.pdfAsked;
+    },
+  });
+  assert.ok(piece.pages.every((page) => page.colorKey && page.cleanKey), 'each page has a file for its color');
+  assert.deepEqual(piece.pages[0].clean.colorRegions, [{ x: 4, y: 5, w: 1, h: 2, lightTint: false }], 'where the colored places are is kept with the measurements');
+  assert.equal(piece.pages[0].clean.colorPixels, undefined, 'their pixels are kept in the file, not in the piece');
+  assert.equal(new Set(piece.pages.map((page) => page.colorKey)).size, 2);
+  assert.deepEqual([...new Uint8Array(await host.files.get(piece.pages[1].colorKey).then((blob) => blob.arrayBuffer()))], [9, 8, 7, 6, 5, 4, 255, 255]);
+  assert.equal(asked.pages.length, 2);
+  for (const page of asked.pages) { assert.deepEqual([...new Uint8Array(page.colorPixels)], [9, 8, 7, 6, 5, 4, 255, 255]); assert.equal(page.colorRegions.length, 1); }
+  assert.equal(askedWithoutColor.pages[0].colorPixels, undefined); assert.equal(askedWithoutColor.pages[0].colorRegions, undefined);
+  assert.equal(askedWithoutColor.pages[1].colorRegions.length, 1);
+});
+
+test('a page without printed color has no color file', async () => {
+  const { piece } = await cleanPiece(2, '');
+  assert.ok(piece.pages.every((page) => page.colorKey === undefined && page.clean.colorRegions === undefined));
 });
