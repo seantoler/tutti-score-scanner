@@ -14,7 +14,9 @@
  *      in y), fitted to the camera's sheet at the lines' points. Because the curve along depends only on the
  *      column and the curve down only on the row, level lines stay level and upright lines stay upright. The
  *      sheet's height against its width comes from the camera (the camera's sheet is laid onto the page with a
- *      move, a turn and one size for both directions, nothing else).
+ *      move, a turn and one size for both directions, nothing else), and the page's own size follows: the
+ *      re-spaced page reaches from the old page's left edge to its right edge and from its top to its bottom,
+ *      wherever the re-spacing puts those, so nothing is cut off and nothing is added.
  *
  * It is left off where it cannot be trusted: too few lines, lines too close together to say where they meet,
  * or a camera in whose view the level and the upright lines are not square to each other (on paper they are).
@@ -167,7 +169,8 @@ function placeOf(curve, value, length) {
  *   frame          { x, y, w, h }: where the whole photo as the camera took it lies, in the pixels the lines'
  *                  photo points are given in (a page cut out of a photo of two pages: the cut is not the whole photo)
  * Returns null when it cannot be trusted (and says why through `log`), else
- *   { along(x), down(y): where the print now at column x, at row y, of the page belongs; stats }. */
+ *   { pageW, pageH: the re-spaced page's size; along(x), down(y): where on it the print now at column x, at row y,
+ *     of the page belongs; back.along(x), back.down(y): the same backwards; stats }. */
 export function pageModel({ pageW, pageH, level, upright, lens, frame }, log = () => {}) {
   const lensUsed = lens > 0 ? lens : USUAL_LENS;
   if (level.length < LEAST_LEVEL || upright.length < LEAST_UPRIGHT) { log(`Page model: too few lines (${level.length} level, ${upright.length} upright): left out`); return null; }
@@ -203,9 +206,14 @@ export function pageModel({ pageW, pageH, level, upright, lens, frame }, log = (
     if (!(along.slope(x) > 0.5 && along.slope(x) < 2 && down.slope(y) > 0.5 && down.slope(y) < 2)) { log('Page model: the re-spacing does not hold together: left out'); return null; }
     largestAlong = Math.max(largestAlong, Math.abs(along.at(x) - x)); largestDown = Math.max(largestDown, Math.abs(down.at(y) - y));
   }
-  const stats = { tilt: view.tilt, offSquare: view.offSquare, levelLines: level.length, uprightLines: upright.length, lens: lensUsed, largestAlong, largestDown };
-  log(`Page model: camera tilted ${view.tilt.toFixed(1)} degrees (level and upright lines ${view.offSquare.toFixed(1)} degrees off square), from ${level.length} level and ${upright.length} upright lines, lens ${lensUsed} mm; print re-spaced by up to ${largestAlong.toFixed(1)} px along and ${largestDown.toFixed(1)} px down`);
-  return { along: along.at, down: down.at, back: { along: value => placeOf(along, value, pageW - 1), down: value => placeOf(down, value, pageH - 1) }, stats };
+  // the re-spaced page: from where the old page's left edge and top go, to where its right edge and bottom go
+  const left = along.at(0), top = down.at(0), newW = Math.round(along.at(pageW - 1) - left) + 1, newH = Math.round(down.at(pageH - 1) - top) + 1;
+  const stats = { tilt: view.tilt, offSquare: view.offSquare, levelLines: level.length, uprightLines: upright.length, lens: lensUsed, largestAlong, largestDown, from: [pageW, pageH], to: [newW, newH] };
+  log(`Page model: camera tilted ${view.tilt.toFixed(1)} degrees (level and upright lines ${view.offSquare.toFixed(1)} degrees off square), from ${level.length} level and ${upright.length} upright lines, lens ${lensUsed} mm; print re-spaced by up to ${largestAlong.toFixed(1)} px along and ${largestDown.toFixed(1)} px down; the page ${pageW} x ${pageH} becomes ${newW} x ${newH}`);
+  return {
+    pageW: newW, pageH: newH, along: x => along.at(x) - left, down: y => down.at(y) - top,
+    back: { along: value => placeOf(along, value + left, pageW - 1), down: value => placeOf(down, value + top, pageH - 1) }, stats,
+  };
 }
 
 /* ---------- from the engine's lines, and into its map ---------- */
@@ -257,17 +265,17 @@ export function linesForCamera(found, correction, toFlat, toPhoto) {
 
 /* The re-spaced page -> flat-picture map: for each point of the finished page, the place on the page before
  * re-spacing whose print belongs there, then that place in the flat picture (`map`, a columnMap). Returns a
- * columnMap like `map`. A place beyond the page's edge carries on straight from the edge, so that what lies
+ * columnMap of the re-spaced page's size (model.pageW x model.pageH; `map`'s own size when the model gives none). A place beyond the page's edge carries on straight from the edge, so that what lies
  * beyond the flat picture stays beyond it (and is drawn as paper). */
 export function respacedMap(map, model) {
-  const { pageW, pageH } = map, result = columnMap(pageW, pageH), upper = new Float32Array(2), lower = new Float32Array(2), first = new Float32Array(2), last = new Float32Array(2);
+  const { pageW, pageH } = map, result = columnMap(model.pageW || pageW, model.pageH || pageH), upper = new Float32Array(2), lower = new Float32Array(2), first = new Float32Array(2), last = new Float32Array(2);
   const xs = Float64Array.from(result.columns, column => model.back.along(column));
   // how many flat-picture pixels one page pixel is, along and down (for carrying on past the edges)
   const middleRow = pageH >> 1; columnMapAt(map, 0, middleRow, first); columnMapAt(map, pageW - 1, middleRow, last);
   const perColumn = (last[0] - first[0]) / (pageW - 1);
   columnMapAt(map, pageW >> 1, 0, first); columnMapAt(map, pageW >> 1, pageH - 1, last);
   const perRow = (last[1] - first[1]) / (pageH - 1);
-  for (let row = 0; row < pageH; row++) {
+  for (let row = 0; row < result.pageH; row++) {
     const y = model.back.down(row), inY = Math.min(pageH - 1, Math.max(0, y)), r0 = Math.min(pageH - 2, Math.floor(inY)), t = inY - r0;
     for (let k = 0; k < result.cols; k++) {
       const x = xs[k], inX = Math.min(pageW - 1, Math.max(0, x));

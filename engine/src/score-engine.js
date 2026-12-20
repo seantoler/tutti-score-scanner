@@ -464,10 +464,11 @@ function flattenPage(src, opt, log) {
   const y0k = Yk[0]; for (let i = 0; i < Yk.length; i++) Yk[i] -= y0k;
   const K = guides.length;
   log('Flattening');
-  const M = pre ? 0 : Math.round(0.8 * DPI), Wr = pre ? Math.round(w * sy) : staffSrc * sy, OW = Math.round(Wr + 2 * M), X0 = M;
+  // (Wr, OW and HT, the page's size, are set here; the page model may re-size the page it re-spaces, further down)
+  const M = pre ? 0 : Math.round(0.8 * DPI), X0 = M; let Wr = pre ? Math.round(w * sy) : staffSrc * sy, OW = Math.round(Wr + 2 * M);
   const PADT = pre ? Math.round(ym[0] * sy) : edges.top ? 0 : Math.round(1.3 * DPI);
   const PADB = pre ? Math.round((h - ym[ym.length - 1]) * sy) : edges.bot ? 0 : Math.round(1.3 * DPI);
-  const HT = Math.round(Yk[K - 1] + PADT + PADB) + 1;
+  let HT = Math.round(Yk[K - 1] + PADT + PADB) + 1;
   const out = new Uint8Array(OW * HT), bad = new Uint8Array(OW * HT);
   const clipOut = pre ? new Uint8Array(OW * HT) : null; // where a coloured thing (a thumb, a clip) was erased
   const xk = new Float64Array(K), yk = new Float64Array(K), bandPad = Math.round(0.35 * DPI);
@@ -684,12 +685,12 @@ function flattenPage(src, opt, log) {
       if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
       // The page model, step 1 (Milestone 4, page-model.js): the same lines, followed back to the photo, say how the
       // camera was held over the sheet; the page is re-spaced along and down to agree (level lines stay level,
-      // upright lines upright). opt.lens: the lens's length as on 35 mm film, from the photo's own notes (26 when
+      // upright lines upright), and its size follows: the sheet's height against its width is the camera's. opt.lens: the lens's length as on 35 mm film, from the photo's own notes (26 when
       // not given); opt.source.frame: where the whole photo lies, when the source is a page cut out of it.
       // (opt.camera: false leaves it out, to see what it does.)
       if (correction && opt.camera !== false) {
         const respaced = cameraRespacing({ found: lines, correction, toFlat, map: pageToFlat, toPhoto: opt.source.map, lens: opt.lens, frame: opt.source.frame }, log);
-        if (respaced) { pageToFlat = respaced.map; camera = respaced.stats; movedTo = respaced; }
+        if (respaced) { pageToFlat = respaced.map; camera = respaced.stats; movedTo = respaced; OW = Wr = respaced.map.pageW; HT = respaced.map.pageH; }
       }
     }
     const drawn = drawOnce({ photo, toPhoto: opt.source.map, toFlat: pageToFlat, flat: { w, h, junk, clips, cutTop, cutBot } });

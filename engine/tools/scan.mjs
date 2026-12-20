@@ -109,7 +109,7 @@ for (const f of files) {
       // frame: where the whole photo lies in the cut-out's pixels (the middle of the whole photo is where the lens looked)
       const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, frame: { x: -crop.x0, y: 0, w: full.w, h: full.h } } : undefined;
       // LOG=1 and NO_JOINT=1: see the top of this file
-      const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
+      const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model|Tone:/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
       const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, lens, camera: !process.env.NO_CAMERA, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
       if (process.env.LOG) console.log(`  ${path.basename(f)}: lens ${lens || 'not in the photo\'s notes (26 taken)'}`);
       if (process.env.LOG && pg.color) for (const group of pg.color.found) console.log(`  ${path.basename(f)}: color ${group.print ? 'kept' : 'left'}: ${group.cells} cells at ${group.box.join(',')}, step ${group.step.toFixed(2)}, color ${group.color.toFixed(3)}${group.touchesEdge ? ', at the edge' : ''}`);

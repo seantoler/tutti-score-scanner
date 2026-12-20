@@ -79,6 +79,10 @@ test('a page whose print sits closer together at one end is re-spaced to the cam
   // one size for both directions: 700 down is to 500 along as on the sheet (the page came in 3 in 100 too tall)
   const shape = gaps(rows)[0] / gaps(columns)[0];
   assert.ok(Math.abs(shape / (700 / 500) - 1) < 0.002, `height against width is ${shape.toFixed(4)}, on the sheet 1.4`);
+  // the page's size follows: its old edges are the new page's edges, so nothing is cut off and nothing added
+  assert.ok(Math.abs(model.along(0)) < 1e-9 && Math.abs(model.down(0)) < 1e-9, 'the old top left corner is the new one');
+  assert.ok(Math.abs(model.along(SHEET_W - 1) - (model.pageW - 1)) <= 0.5 && Math.abs(model.down(Math.round(1.03 * SHEET_H) - 1) - (model.pageH - 1)) <= 0.5, 'the old bottom right corner is the new one');
+  assert.ok(Math.abs(model.pageH / model.pageW / (SHEET_H / SHEET_W) - 1) < 0.004, `the page came in 3 in 100 too tall; it goes out ${model.pageW} x ${model.pageH}, the sheet's shape`);
   // and what it says back agrees with what it says: back.along is along backwards
   for (const x of [-30, 0, 333, 1900, SHEET_W + 20]) assert.ok(Math.abs(model.back.along(model.along(x)) - x) < 1e-3);
   for (const y of [-30, 0, 333, 2900, 3400]) assert.ok(Math.abs(model.back.down(model.down(y)) - y) < 1e-3);
@@ -175,6 +179,10 @@ test('re-spacing goes into the map: level lines stay level, upright lines uprigh
   const smaller = respacedMap(toFlat, { back: { along: x => 400 + (x - 400) * 1.05, down: y => 600 + (y - 600) * 1.05 } });
   columnMapAt(smaller, 0, 0, place); assert.ok(place[0] < -15 && place[1] < -25, `the corner shows (${place[0]}, ${place[1]})`);
   columnMapAt(smaller, pageW - 1, pageH - 1, place); assert.ok(place[0] > pageW + 15 && place[1] > pageH + 25);
+  // a model that gives the re-spaced page its own size: the map is of that size, edge to edge
+  const grown = respacedMap(toFlat, { pageW: 816, pageH: 1236, back: { along: x => x / 815 * 799, down: y => y / 1235 * 1199 } });
+  assert.equal(grown.pageW, 816); assert.equal(grown.pageH, 1236);
+  columnMapAt(grown, 815, 1235, place); assert.ok(Math.abs(place[0] - 799) < 0.01 && Math.abs(place[1] - 1199) < 0.01, `the new corner shows (${place[0]}, ${place[1]})`);
 });
 
 // The engine with the photo handed on (the phone path), as in joint-correction.test.mjs: the model's answer
@@ -236,6 +244,10 @@ test('drawn from a photo taken at a tilt, the page comes out evenly spaced; with
   assert.ok(unevenness(spaced.barlines) < 0.004, `the barlines are still ${(100 * unevenness(spaced.barlines)).toFixed(2)} in 100 uneven`);
   const shape = gapsOf(spaced.systems)[0] / gapsOf(spaced.barlines)[0];
   assert.ok(Math.abs(shape / 1.4 - 1) < 0.005, `height against width is ${shape.toFixed(4)}, on the sheet 1.4`);
+  // the page's size follows the re-spacing (the photo's far end was squeezed), and the page says so
+  assert.deepEqual(page.camera.to, [page.W, page.H]); assert.deepEqual(page.camera.from, [without.W, without.H]);
+  assert.ok(page.W !== without.W || page.H !== without.H, 'a page re-spaced this much does not keep its size');
+  assert.equal(page.buf.length, page.W * page.H);
   // the lens the caller hands in is the one that is used
   const told = await throughTheEngine(photo, { lens: 35 });
   assert.equal(told.camera.lens, 35);
