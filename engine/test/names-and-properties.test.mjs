@@ -3,7 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { exportFileName, keyForFileName, composersOf, namesAsLine, pdfProperties } from '../../app/scanner/pieces.js';
+import { exportFileName, keyForFileName, composersOf, namesAsLine, pdfProperties, shortFileName } from '../../app/scanner/pieces.js';
 import { buildPdf } from '../src/score-engine.js';
 
 test('file name: title (key) - work - book', () => {
@@ -58,3 +58,15 @@ test('the PDF carries the piece\'s details as its document properties', async ()
   assert.match(withInfo, /\/CreationDate \(D:20261214000000Z\)/);
   assert.match(withInfo, /trailer\n<< \/Size 7 \/Root 1 0 R \/Info 6 0 R >>/);
 });
+
+test('a long file name is cut to a length Windows can unpack, at the end of a word, its ending kept', () => {
+  const long = 'Accelerated Piano Adventures For The Older Beginner Book 1 - Lesson Book Unit 6, p. 42 & 43 - Pixel 6 v2.zip';
+  const short = shortFileName(long);
+  assert.equal(short, 'Accelerated Piano Adventures For The Older Beginner Book.zip');
+  assert.ok(short.length <= 60);
+  assert.equal(shortFileName('Maybe (Bb) - Annie.pdf'), 'Maybe (Bb) - Annie.pdf', 'a short name is left alone');
+  assert.equal(shortFileName('A title with no ending that runs on and on and on and on and on and on and on', 30), 'A title with no ending that');
+  assert.equal(shortFileName('Onelongwordwithoutanyspacesatallinitanywhere.pdf', 20), 'Onelongwordwitho.pdf', 'no word to cut at: cut where the room ends');
+  assert.equal(shortFileName('Sonata in C - Book One, Part.pdf', 28), 'Sonata in C - Book One.pdf', 'no comma or dash left dangling');
+});
+

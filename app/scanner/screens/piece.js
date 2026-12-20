@@ -23,7 +23,7 @@
 import { element, button, icon } from '../dom.js';
 import { isWaiting } from '../cleaner.js';
 import { goTo } from '../router.js';
-import { exportFileName, composersOf, namesAsLine } from '../pieces.js';
+import { exportFileName, shortFileName, composersOf, namesAsLine } from '../pieces.js';
 import { zipOf } from '../zip.js';
 
 // The kind of pages last chosen in Export's menu, kept while the app is open
@@ -160,7 +160,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
         for (const key of keys) {
           const photo = await host.files.get(key);
           if (!photo) continue;
-          await host.saveFile(photo, `${title} photo ${saved + 1}.jpg`);
+          await host.saveFile(photo, `${shortFileName(title, 48)} photo ${saved + 1}.jpg`);
           saved += 1;
           await new Promise((resolve) => setTimeout(resolve, 600)); // browsers drop downloads fired all at once
         }
@@ -182,17 +182,19 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     togetherEntry.addEventListener('click', async () => {
       exportMenu.hidePopover();
       const title = (piece.title || 'Sheet music').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Sheet music';
-      const zipName = `${title}.zip`;
+      // Short names (Sean, Dec 20, 2026: Windows would not unpack a .zip of 190-letter names): the .zip and
+      // its PDF are cut to 60 letters, and the photos inside are simply "Photo 1.jpg", "Photo 2.jpg".
+      const zipName = shortFileName(`${title}.zip`);
       try {
         const files = [];
         const keys = [...new Set((piece.pages || []).map((page) => page.photoKey).filter(Boolean))];
         for (const key of keys) {
           const photo = await host.files.get(key);
-          if (photo) files.push({ name: `${title} photo ${files.length + 1}.jpg`, bytes: new Uint8Array(await photo.arrayBuffer()) });
+          if (photo) files.push({ name: `Photo ${files.length + 1}.jpg`, bytes: new Uint8Array(await photo.arrayBuffer()) });
         }
         const pdf = await pdfFor(exportMode);
         const pdfName = fileNameFor(piece);
-        files.push({ name: pdfName.toLowerCase().endsWith('.pdf') ? pdfName : `${pdfName}.pdf`, bytes: new Uint8Array(await pdf.arrayBuffer()) });
+        files.push({ name: shortFileName(pdfName.toLowerCase().endsWith('.pdf') ? pdfName : `${pdfName}.pdf`), bytes: new Uint8Array(await pdf.arrayBuffer()) });
         const outcome = await host.saveFile(new Blob([zipOf(files)], { type: 'application/zip' }), zipName, 'share');
         if (outcome === 'downloaded') host.toast({ kind: 'success', text: `“${zipName}” is in your Downloads folder.` });
       } catch (error) {

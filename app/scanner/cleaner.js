@@ -25,6 +25,8 @@
 //                 printed color also colorRegions: where its colored places are
 //   colorKey      only on a page with printed color (a tinted box, a picture): the pixels of
 //                 its colored places, laid over the page in previews and in the PDF
+//   turned        true on a page turned upside down by hand (the viewer's "Turn upside down"):
+//                 its clean copy, preview and colored places were turned, and its rotation with them
 //   previewKey    a small PNG of the page as it will look in the PDF
 //   previewWidth  the staff width that preview was drawn with
 //   failed        instead, when it couldn't be cleaned: the engine's reason
@@ -360,6 +362,7 @@ export function createCleaner(host) {
       delete base.previewKey;
       delete base.previewWidth;
       delete base.colorKey;
+      delete base.turned;
       base.photoKey = page.retakeKey;
     }
     const replacements = madePages.map((made, part) => ({
@@ -533,9 +536,50 @@ export function createCleaner(host) {
     return answer.preview;
   }
 
+  // Turns one cleaned page upside down, for a page that came out standing on its head: its clean copy,
+  // its colored places and its preview are turned (exactly, nothing is redrawn) and take the old ones'
+  // place; the photo is shown the other way up too. Answers true when the page was turned, false when
+  // there is nothing to turn yet (the page is still being cleaned, is being retaken, or failed).
+  async function turnPage(pieceId, pageId) {
+    const piece = await host.library.get(pieceId);
+    const page = piece && (piece.pages || []).find((candidate) => candidate.id === pageId);
+    if (!page || !page.clean || !page.cleanKey || page.retakeKey || page.failed) return false;
+    const kept = await keptPage(page);
+    if (!kept) throw new Error('This cleaned page is missing from this device.');
+    const widths = (piece.pages || []).filter((other) => other.clean).map((other) => sizeOf(other.clean));
+    const answer = await ask({ type: 'turn', page: kept.data, staffWidths: widths }, () => {}, kept.handOver);
+    const { pixels, colorPixels, ...measurements } = answer.data;
+    const made = { cleanKey: `clean-${newId()}`, previewKey: `preview-${newId()}` };
+    await host.files.put(made.cleanKey, new Blob([pixels]));
+    await host.files.put(made.previewKey, answer.preview);
+    if (colorPixels) {
+      made.colorKey = `color-${newId()}`;
+      await host.files.put(made.colorKey, new Blob([colorPixels]));
+    }
+    // (the page may have been deleted or retaken while the worker was busy: then what was made is let go)
+    const old = await oneAtATime(async () => {
+      const fresh = await host.library.get(pieceId);
+      const now = fresh && (fresh.pages || []).find((candidate) => candidate.id === pageId);
+      if (!now || now.cleanKey !== page.cleanKey || now.retakeKey) return null;
+      const pages = fresh.pages.map((candidate) => {
+        if (candidate.id !== pageId) return candidate;
+        const changed = { ...candidate, cleanKey: made.cleanKey, clean: measurements, previewKey: made.previewKey, rotation: ((candidate.rotation || 0) + 180) % 360, turned: !candidate.turned };
+        if (made.colorKey) changed.colorKey = made.colorKey; else delete changed.colorKey;
+        return changed;
+      });
+      await savePiece({ ...fresh, pages });
+      return { cleanKey: now.cleanKey, previewKey: now.previewKey, colorKey: now.colorKey };
+    });
+    for (const key of Object.values(old || made)) if (key) await host.files.remove(key).catch(() => {});
+    if (!old) return false;
+    tell({ pieceId, pageChanged: true });
+    return true;
+  }
+
   return {
     makePdf,
     pagePicture,
+    turnPage,
     // Finds every page still waiting (after the app was closed mid-way) and carries on.
     async start() {
       // Get the flattening model loaded now, so the first photo doesn't wait for it.

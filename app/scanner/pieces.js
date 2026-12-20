@@ -146,6 +146,23 @@ export function keyForFileName(key) {
   return quality.startsWith('maj') ? note : `${note}m`;
 }
 
+// A file name cut to a length Windows can still unpack and move about (Sean, Dec 20, 2026: File Explorer
+// refused a .zip whose names ran to 190 letters; a whole path there may be 260). Cut at the end of a word
+// where there is one in the last third, the ending (".pdf") kept, and nothing left dangling at the cut.
+export const SHORT_NAME = 60;
+export function shortFileName(name, most = SHORT_NAME) {
+  const dot = name.lastIndexOf('.');
+  const ending = dot > 0 && name.length - dot <= 6 ? name.slice(dot) : '';
+  const stem = ending ? name.slice(0, dot) : name;
+  const room = Math.max(1, most - ending.length);
+  if (stem.length <= room) return name;
+  let cut = stem.slice(0, room);
+  const space = cut.lastIndexOf(' ');
+  if (stem[room] !== ' ' && space >= room * 2 / 3) cut = cut.slice(0, space);   // (not when the cut fell at a word's end)
+  cut = cut.replace(/[\s.,;&(\-]+$/, '');
+  return `${cut || stem.slice(0, room)}${ending}`;
+}
+
 // The name a piece's PDF is saved and shared under (Sean, Dec 14, 2026):
 //   Title (Key) - Work - Book, with the composers in place of Work and Book when it has neither.
 //   "Maybe (Bb) - Annie - The Singer's Musical Theatre Anthology - Children's Edition.pdf"

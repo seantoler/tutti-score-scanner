@@ -430,7 +430,8 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
     20). The curve fit copes with some of them and not with others.
   - **Which way up, on a dim photo.** The shadow at the binding counts as ink, so the end of every staff beside
     it looks like the busy (clef) end: one iPad page came out upside down. The check should judge ink against
-    the paper around it, not against a fixed gray.
+    the paper around it, not against a fixed gray. Until then the app can turn such a page by hand
+    (the page's ⋯ in the large view, Dec 20: docs/BUILD.md).
   - **The ruler on pages with long slurs.** It takes a phrase mark that runs the width of a system for a line
     (tilts of 4 to 8° on the piano pages), so those pages are judged by eye against the PDF for now.
 

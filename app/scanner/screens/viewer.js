@@ -6,8 +6,9 @@
 // arrow keys. Each page has its own address (moving between pages replaces
 // it, so Back goes straight to the piece). Done goes back to the piece.
 //
-// ⋯ at the right of the bar (Doop frame 4c) holds Retake this page (the camera for one photo,
-// frame 7c) and Delete page (asks first). A page being retaken keeps showing its old clean
+// ⋯ at the right of the bar (Doop frames 4c and 4d) holds Turn upside down (for a page that came
+// out standing on its head), Retake this page (the camera for one photo, frame 7c) and Delete page
+// (asks first). A page being retaken keeps showing its old clean
 // page, with a note, until the new photo is cleaned; the screen follows the cleaner.
 //
 // The clean page first shows its small preview, then a sharper copy drawn
@@ -129,10 +130,11 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     row.append(entry);
     return { entry, row };
   }
+  const turnEntry = menuEntry('turn', 'Turn upside down', 'For a page that came out the wrong way up.');
   const retakeEntry = menuEntry('camera', 'Retake this page', 'A new photo takes its place.');
   const deleteEntry = menuEntry('trash', 'Delete page', '', true);
   const pageMenuList = element('ul', 'menu-list');
-  pageMenuList.append(retakeEntry.row, deleteEntry.row);
+  pageMenuList.append(turnEntry.row, retakeEntry.row, deleteEntry.row);
   pageMenu.append(pageMenuList);
   bar.append(done, turning, moreButton, pageMenu);
   root.append(tabs, stage, bar);
@@ -408,7 +410,22 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   stage.addEventListener('touchend', letGo, { signal });
   stage.addEventListener('touchcancel', () => { swipe = null; settle(0); }, { signal });
 
-  // --- The page's ⋯: Retake this page, Delete page -------------------------------------
+  // --- The page's ⋯: Turn upside down, Retake this page, Delete page (Doop frames 4c, 4d) ---
+  turnEntry.entry.addEventListener('click', async () => {
+    pageMenu.hidePopover();
+    const page = piece && (piece.pages || [])[number - 1];
+    if (!page) return;
+    try {
+      const turned = await cleaner.turnPage(pieceId, page.id);
+      if (signal.aborted) return;
+      // (a turned page is drawn again when the cleaner tells of the change, below)
+      if (!turned) host.toast({ kind: 'info', text: 'This page can be turned once it has been cleaned.' });
+    } catch (error) {
+      console.error('The page couldn’t be turned:', error);
+      if (!signal.aborted) host.toast({ kind: 'error', text: 'The page couldn’t be turned. Try again.' });
+    }
+  }, { signal });
+
   retakeEntry.entry.addEventListener('click', () => {
     pageMenu.hidePopover();
     const page = piece && (piece.pages || [])[number - 1];

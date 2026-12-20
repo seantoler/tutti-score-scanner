@@ -27,6 +27,9 @@
 //       → { type: 'previewed', job, preview }   the page drawn again when the
 //         piece's other pages change the shared staff width, or larger for the
 //         viewer (shrink 2: 1350 × 1800 instead of 675 × 900).
+//   { type: 'turn', job, page, staffWidths }
+//       → { type: 'turned', job, data, preview }   the page turned upside down (exactly:
+//         nothing is redrawn), as a cleaned page's data and its new small preview.
 //
 // Every failure answers { type: 'failed', job, message }.
 //
@@ -43,6 +46,7 @@
 
 import { processImage, compose, composeColor, composeTintsAsPaper, detectLayout, downscale, buildPdf, deflate, toBits600, DPI } from '../../engine/src/score-engine.js';
 import { packRegions, unpackRegions, downscaleColor } from '../../engine/src/color-layer.js';
+import { turnedUpsideDown } from '../../engine/src/turn-page.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
 import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
 
@@ -286,6 +290,16 @@ async function redraw(message) {
   postMessage({ type: 'previewed', job: message.job, preview });
 }
 
+// A cleaned page turned upside down (the viewer's "Turn upside down"), for a page the engine stood on its
+// head. Answers as a cleaned page does: its data (pixels and colored places handed over) and a new preview.
+async function turn(message) {
+  const data = pageData(turnedUpsideDown(pageFrom(message.page)));
+  const preview = await previewOf(data, sharedStaffWidth(message.staffWidths));
+  const handOver = [data.pixels];
+  if (data.colorPixels) handOver.push(data.colorPixels);
+  postMessage({ type: 'turned', job: message.job, data, preview }, handOver);
+}
+
 // The piece's PDF: every page drawn at its full size, the staves the same width on each.
 //   mode 'gray': 300 dpi with soft shading kept, and printed color where a page has it.
 //   mode 'bw': 600 dpi, pure black and white (no color: a tinted box prints as white paper with its print).
@@ -320,7 +334,7 @@ async function warm(message) {
   postMessage({ type: 'warmed', job: message.job, usedModel: ready });
 }
 
-const WORK = { clean, preview: redraw, pdf: makePdf, warm };
+const WORK = { clean, preview: redraw, pdf: makePdf, turn, warm };
 
 // One message at a time, in the order they came.
 let queue = Promise.resolve();
