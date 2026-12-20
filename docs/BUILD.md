@@ -212,3 +212,21 @@ Sean, after seeing the piano pages in color: "How do enable color? There doesn't
 - **How it is kept.** The worker hands back where a page's colored places are (a short list, kept with the page's measurements as `colorRegions`) and their pixels (kept by the host as one file, `colorKey`, beside `cleanKey`). The file goes when the page goes or is retaken. If it is ever missing, the page is simply drawn gray.
 - Still open from the trial: gray boxes without color are not kept as boxes yet, and a finger that is not skin-colored and does not reach the sheet's side would be kept as print (not seen on any test photo so far).
 
+## Turn upside down, shorter file names, and Auto remembered (Dec 20, 2026)
+
+Three small things Sean asked for after the color step.
+
+**Turn upside down (Doop frame 4d, approved Dec 20).** One page had come out clean and straight but standing on its head (the engine's which-way-up check goes wrong on some dim photos: docs/ENGINE-PLAN.md, Milestone 3). The page's ⋯ in the large view now begins with **Turn upside down**.
+
+- The turn is exact: every pixel moves to the place opposite it and nothing is redrawn, so the page is as sharp as before, its colored places turn with it, and turning twice gives back the same files, byte for byte (checked in the app).
+- The piece's page, the large view, the Photo tab and the PDF all show the page the new way up.
+- A page still being cleaned or being retaken can't be turned yet (a short message says so). A retake starts fresh.
+- The code that turns a page is `engine/src/turn-page.js`; the worker does the work (`turn`), the cleaner swaps the files (`turnPage`).
+- Sean asked whether editing tools should have a section of their own one day. With one tool, the ⋯ menu is enough. When a second arrives (rubbing out a stray finger mark is the likely one; the prototype had such an eraser), an **Edit** view for the page, with its tools in a row, is the better home, and Turn would move there. That needs its own Doop screens.
+
+**Shorter file names.** File Explorer refused to unpack a `.zip` from a piece with a very long title: the names inside ran to 190 letters, and Windows allows about 260 for a whole path. Now the `.zip` and the PDF inside it are cut to 60 letters at the end of a word, and the photos inside are simply `Photo 1.jpg`, `Photo 2.jpg`. "Save the photos" cuts the title the same way. The PDF exported by itself keeps its full name (Title - Work - Book), as designed.
+
+**Auto remembered.** The camera screen's Auto came back on every time it opened. It now stays as it was last set, also after the app is closed. The choice is kept through the host as one small file (`app/scanner/remembered.js`), which Settings (step 8) can build on.
+
+Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-letter title: the menu as designed; page 1 turned in the large view, on the Photo tab, on the piece's page and in the PDF; turned back, the same files as before; the `.zip` named with 60 letters and unpacking cleanly; Auto off after closing and opening the app. `npm test` 109 of 109. Not tried on the phone or the iPad.
+

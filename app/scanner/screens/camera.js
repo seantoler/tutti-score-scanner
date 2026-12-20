@@ -39,9 +39,11 @@
 import { element, button, countOf } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
+import { recall, remember } from '../remembered.js';
 import { findPage, pageMoved, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
 
-// Auto capture's choice, kept while the app is open (Settings, step 8, will keep it for good).
+// Auto capture's choice. It is kept from one visit to the next (Sean, Dec 20, 2026: it came back on every
+// time the camera opened): remembered.js keeps it, and each opening of the camera reads it.
 let autoCapture = true;
 
 // Tuned for a phone held in the hand (Sean, Dec 7, 2026: the first numbers only worked on a stand).
@@ -117,6 +119,11 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     auto.setAttribute('aria-pressed', autoCapture ? 'true' : 'false');
   }
   showAuto();
+  recall(host, 'cameraAuto', autoCapture).then((kept) => {
+    if (signal.aborted || typeof kept !== 'boolean') return;
+    autoCapture = kept;
+    showAuto();
+  });
   const tip = element('p', 'muted scanner-camera-tip', retakeId
     ? 'The new photo replaces the old one once it is cleaned.'
     : 'Fit the whole page in the picture. Fingers on the edges are fine.');
@@ -363,6 +370,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     autoCapture = !autoCapture;
     stillSince = 0;
     showAuto();
+    remember(host, 'cameraAuto', autoCapture);
   }, { signal });
 
   // Tapping the picture focuses there; the ring shows where for a moment.
