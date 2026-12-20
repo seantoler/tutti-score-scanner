@@ -14,9 +14,10 @@
  *      in y), fitted to the camera's sheet at the lines' points. Because the curve along depends only on the
  *      column and the curve down only on the row, level lines stay level and upright lines stay upright. The
  *      sheet's height against its width comes from the camera (the camera's sheet is laid onto the page with a
- *      move, a turn and one size for both directions, nothing else), and the page's own size follows: the
+ *      move, a turn and one size for both directions, nothing else), and the page's own height follows: the
  *      re-spaced page reaches from the old page's left edge to its right edge and from its top to its bottom,
- *      wherever the re-spacing puts those, so nothing is cut off and nothing is added.
+ *      wherever the re-spacing puts those, so nothing is cut off and nothing is added. It keeps its width (the
+ *      page is drawn once, at the width it is kept at), so it is its height that changes.
  *
  * It is left off where it cannot be trusted: too few lines, lines too close together to say where they meet,
  * or a camera in whose view the level and the upright lines are not square to each other (on paper they are).
@@ -169,7 +170,7 @@ function placeOf(curve, value, length) {
  *   frame          { x, y, w, h }: where the whole photo as the camera took it lies, in the pixels the lines'
  *                  photo points are given in (a page cut out of a photo of two pages: the cut is not the whole photo)
  * Returns null when it cannot be trusted (and says why through `log`), else
- *   { pageW, pageH: the re-spaced page's size; along(x), down(y): where on it the print now at column x, at row y,
+ *   { pageW, pageH: the re-spaced page's size (as wide as it was; its height follows); along(x), down(y): where on it the print now at column x, at row y,
  *     of the page belongs; back.along(x), back.down(y): the same backwards; stats }. */
 export function pageModel({ pageW, pageH, level, upright, lens, frame }, log = () => {}) {
   const lensUsed = lens > 0 ? lens : USUAL_LENS;
@@ -206,13 +207,16 @@ export function pageModel({ pageW, pageH, level, upright, lens, frame }, log = (
     if (!(along.slope(x) > 0.5 && along.slope(x) < 2 && down.slope(y) > 0.5 && down.slope(y) < 2)) { log('Page model: the re-spacing does not hold together: left out'); return null; }
     largestAlong = Math.max(largestAlong, Math.abs(along.at(x) - x)); largestDown = Math.max(largestDown, Math.abs(down.at(y) - y));
   }
-  // the re-spaced page: from where the old page's left edge and top go, to where its right edge and bottom go
-  const left = along.at(0), top = down.at(0), newW = Math.round(along.at(pageW - 1) - left) + 1, newH = Math.round(down.at(pageH - 1) - top) + 1;
+  // the re-spaced page: from where the old page's left edge and top go, to where its right edge and bottom go,
+  // sized so that it is as wide as the page was (the page is drawn once, at the width it is kept at: a page of
+  // another width would be re-sized afterwards and lose sharpness). Its height follows.
+  const left = along.at(0), top = down.at(0), size = (pageW - 1) / (along.at(pageW - 1) - left);
+  const newW = pageW, newH = Math.round(size * (down.at(pageH - 1) - top)) + 1;
   const stats = { tilt: view.tilt, offSquare: view.offSquare, levelLines: level.length, uprightLines: upright.length, lens: lensUsed, largestAlong, largestDown, from: [pageW, pageH], to: [newW, newH] };
   log(`Page model: camera tilted ${view.tilt.toFixed(1)} degrees (level and upright lines ${view.offSquare.toFixed(1)} degrees off square), from ${level.length} level and ${upright.length} upright lines, lens ${lensUsed} mm; print re-spaced by up to ${largestAlong.toFixed(1)} px along and ${largestDown.toFixed(1)} px down; the page ${pageW} x ${pageH} becomes ${newW} x ${newH}`);
   return {
-    pageW: newW, pageH: newH, along: x => along.at(x) - left, down: y => down.at(y) - top,
-    back: { along: value => placeOf(along, value + left, pageW - 1), down: value => placeOf(down, value + top, pageH - 1) }, stats,
+    pageW: newW, pageH: newH, along: x => size * (along.at(x) - left), down: y => size * (down.at(y) - top),
+    back: { along: value => placeOf(along, value / size + left, pageW - 1), down: value => placeOf(down, value / size + top, pageH - 1) }, stats,
   };
 }
 

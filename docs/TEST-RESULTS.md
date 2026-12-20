@@ -764,23 +764,23 @@ typical / 95 in 100, pixels at 300 dpi; the same photos before and after; the tr
 
 | Set | Before (main) | After (this build) | The trial | After, if a tilt were also allowed |
 | --- | --- | --- | --- | --- |
-| Into the Woods (6 pages) | 6.0 / 17.7 | **4.0 / 9.6** | 4.6 / 11.1 | 3.5 / 10.3 |
-| I Know Things Now (5) | 7.9 / 31.4 | **4.5 / 20.9** | 4.9 / 19.8 | 4.0 / 16.7 |
-| Getting to Know You (3) | 9.3 / 27.3 | **5.1 / 14.0** | 5.0 / 13.0 | 4.7 / 12.5 |
-| What If (5) | 5.8 / 20.6 | **3.5 / 9.9** | 3.6 / 9.9 | 3.0 / 9.1 |
-| Piano Unit 5 (6) | 16.6 / 46.9 | **14.4 / 47.2** | 12.0 / 62.7 | 7.1 / 31.7 |
-| Piano Unit 6, Pixel, Dec 20 (4) | 18.2 / 79.2 | **13.1 / 68.3** | 12.6 / 65.8 | 5.5 / 31.9 |
+| Into the Woods (6 pages) | 6.0 / 17.7 | **4.0 / 9.7** | 4.6 / 11.1 | 3.6 / 9.8 |
+| I Know Things Now (5) | 7.9 / 31.4 | **4.6 / 21.7** | 4.9 / 19.8 | 4.1 / 16.6 |
+| Getting to Know You (3) | 9.3 / 27.3 | **5.1 / 14.6** | 5.0 / 13.0 | 4.6 / 12.8 |
+| What If (5) | 5.8 / 20.6 | **3.5 / 9.4** | 3.6 / 9.9 | 3.0 / 9.0 |
+| Piano Unit 5 (6) | 16.6 / 46.9 | **14.6 / 49.6** | 12.0 / 62.7 | 7.1 / 33.0 |
+| Piano Unit 6, Pixel, Dec 20 (4) | 18.2 / 79.2 | **12.8 / 69.2** | 12.6 / 65.8 | 5.4 / 29.5 |
 
 - **Pages of music: the pass is met.** The four sets come to 3.5 to 5.1 px typical (the trial: 3.6 to 5.0), and
   each is now within half a pixel of the most any tilt could still give (last column). Every one of the 19
-  pages improved, none got worse. Page by page, before → after: Into the Woods 5.9 → 3.8, 3.9 → 3.5,
-  13.7 → 4.5, 6.5 → 4.2, 8.5 → 5.4, 3.3 → 2.8; I Know Things Now 14.5 → 8.3, 5.4 → 3.8, 8.5 → 4.1, 4.8 → 3.6,
-  13.5 → 5.8; Getting to Know You 7.0 → 5.1, 10.5 → 5.1, 14.0 → 5.4; What If 3.2 → 2.4, 11.8 → 5.0, 3.6 → 3.0,
-  10.3 → 3.9, 8.6 → 4.1.
-- **The piano method book: better, but Unit 5 falls short of the trial** (14.4 against the trial's 12.0; Unit 6
-  13.1 against 12.6). Where the model ran, the page came close to the most a tilt could give: Unit 5 p. 2
-  11.7 → 7.1, p. 4 20.5 → 13.5, p. 6 20.5 → 6.4; Unit 6 p. 2 13.5 → 9.2, p. 4 (the shot from the side, camera
-  13 degrees off) 38.8 → 17.5. But on five of the ten pages it did not run, and those pages are exactly as
+  pages improved, none got worse. Page by page, before → after: Into the Woods 5.9 → 3.9, 3.9 → 3.2,
+  13.7 → 4.5, 6.5 → 4.3, 8.5 → 5.6, 3.3 → 2.9; I Know Things Now 14.5 → 8.5, 5.4 → 3.8, 8.5 → 4.1, 4.8 → 3.6,
+  13.5 → 5.6; Getting to Know You 7.0 → 5.1, 10.5 → 5.0, 14.0 → 5.1; What If 3.2 → 2.5, 11.8 → 5.1, 3.6 → 3.0,
+  10.3 → 4.0, 8.6 → 3.9.
+- **The piano method book: better, but Unit 5 falls short of the trial** (14.6 against the trial's 12.0, and
+  its 95-in-100 is no better: 46.9 → 49.6; Unit 6 12.8 against 12.6). Where the model ran, the page came close
+  to the most a tilt could give: Unit 5 p. 2 11.7 → 7.2, p. 4 20.5 → 14.7, p. 6 20.5 → 7.7; Unit 6 p. 2
+  13.5 → 9.2, p. 4 (the shot from the side, camera 13 degrees off) 38.8 → 16.3. But on five of the ten pages it did not run, and those pages are exactly as
   before: Unit 5 p. 1 (30.3; no staff at all on the page, so no lines), and Unit 5 pp. 3 and 5 and Unit 6 pp. 1
   and 3 (15.8, 17.6, 15.9, 18.0), each with only two systems close together on a page that is mostly words and
   pictures, which the model's own rule leaves alone ("lines too close together to say where they meet"). The
@@ -799,11 +799,14 @@ typical / 95 in 100, pixels at 300 dpi; the same photos before and after; the tr
 
 **Two things the build needed that the trial did not show:**
 
-- *The page's size has to follow.* The camera also says how tall the sheet is against its width, and the page
+- *The page's height has to follow.* The camera also says how tall the sheet is against its width, and the page
   as the model step leaves it is off by 1.2 in 100 on average (3.4 at most on these pages). Re-spaced inside a
   page of the old size, print was pushed to the very bottom edge of one piano page, and marks appeared at the
   sheet's side on two pages of music (scraps the clean-up removes when they touch the edge). So the re-spaced page reaches from wherever the old page's left edge goes to wherever
-  its right edge goes, and the same top to bottom: nothing is cut off, nothing added.
+  its right edge goes, and the same top to bottom: nothing is cut off, nothing added. It keeps its width and
+  its height changes. (A first version let the width change too; the page was then re-sized a second time when
+  it was set on the 9 x 12 sheet, which softens print a little and made the PDFs a quarter to a half larger.
+  The page is drawn once, at the width it is kept at.)
 - *The clean-up looked for staff lines where they used to be.* It measures how dark the staff lines are on each
   page, at the rows where the first pass traced them. Once the page model moves those rows, it measured paper
   instead and the print came out with gray smears (seen first on a made-up page tilted 6 degrees). It now looks
@@ -820,15 +823,17 @@ typical / 95 in 100, pixels at 300 dpi; the same photos before and after; the tr
   were the six sets above: every page is whole, nothing is cut off at any edge, the print is as dark and as
   clean as before. (One thing that looked like a loss was not: a count of dark pixels on a small copy dropped
   by a seventh on one page, which was only thin staff lines falling differently on the small copy's pixels;
-  at full size the print is the same.) The first sax page of J.L. Small No. 13 changes most: its photo was
-  taken 6.7 degrees off square-on and the page comes out 5 in 100 less tall against its width than before.
+  at full size the print is the same. One small thing is new: on two pages, Rubank p. 33 and the first page
+  of White Christmas v2, a single speck is left in a margin that the clean-up removed before.) The first sax page of J.L. Small No. 13 changes most: its photo was
+  taken 6.7 degrees off square-on and the page comes out 5 in 100 less tall against its width than before (2700 x 3361 becomes 2700 x 3191).
   There is no publisher's PDF of it to say which is right; on the 24 measured pages the camera's shape was
   the better one (on the music sets the "also stretched" column now gains less than half a pixel over the first).
 - With `camera: false` (the scan tool: `NO_CAMERA=1`) the pages are main's pages, byte for byte (checked on
   Into the Woods and Piano Unit 6).
-- **Time per page** on the test computer (2 cores): 7.2 s → 7.4 s a photo over the 25 photos of
-  `check:model`; 7.3 s → 7.3 s over the 29 photos of the six sets above. The model itself is a few thousand
-  points and one pass over the page's map: the difference is within what the same run varies by.
+- **Time per page** on the test computer (2 cores): the step itself takes 0.05 to 0.07 s a page (timed on
+  two pages). Whole pages, the same five photos back to back, twice: 6.9 and 7.2 s a page with the model off,
+  7.2 and 7.7 s with it on. Over the 25 photos of `check:model`: 7.2 s on main, 7.4 and 7.8 s on two runs of
+  this build. So at most a few tenths of a second, and less than the same run varies by on this computer.
 - `npm test`: 118 tests pass (9 new, `engine/test/page-model.test.mjs`, on made-up pages: the camera found from
   lines; a squeezed page re-spaced and re-sized; the lens's length and the cut-out's frame used; left out when
   it cannot be trusted; the margins counted as long lines; the map; and the whole engine on a made-up sheet

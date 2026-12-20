@@ -518,7 +518,7 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
        `npm run check` and `check:model` (the pages will change; each set looked at), time per page.
     Two ways that did not work are written at the top of `camera_trial.py`, so they are not tried again.
   - **Step 1 built into the engine (Dec 20, late; docs/TEST-RESULTS.md has the full account).** As listed
-    above, with two additions the trial did not show: the re-spaced page's own size follows the re-spacing
+    above, with two additions the trial did not show: the re-spaced page's own height follows the re-spacing
     (the camera also says how tall the sheet is against its width; inside a page of the old size, print was
     pushed to the page's very edge), and the clean-up now looks for the staff lines where the re-spacing has put them (it
     measures how dark they are, and was measuring paper). When it is left out: fewer than 10 staff lines or 4
@@ -529,16 +529,17 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
 
     | Set | Before | After | The trial |
     | --- | --- | --- | --- |
-    | Into the Woods | 6.0 / 17.7 | 4.0 / 9.6 | 4.6 / 11.1 |
-    | I Know Things Now | 7.9 / 31.4 | 4.5 / 20.9 | 4.9 / 19.8 |
-    | Getting to Know You | 9.3 / 27.3 | 5.1 / 14.0 | 5.0 / 13.0 |
-    | What If | 5.8 / 20.6 | 3.5 / 9.9 | 3.6 / 9.9 |
-    | Piano Unit 5 | 16.6 / 46.9 | 14.4 / 47.2 | 12.0 / 62.7 |
-    | Piano Unit 6 (Pixel, Dec 20) | 18.2 / 79.2 | 13.1 / 68.3 | 12.6 / 65.8 |
+    | Into the Woods | 6.0 / 17.7 | 4.0 / 9.7 | 4.6 / 11.1 |
+    | I Know Things Now | 7.9 / 31.4 | 4.6 / 21.7 | 4.9 / 19.8 |
+    | Getting to Know You | 9.3 / 27.3 | 5.1 / 14.6 | 5.0 / 13.0 |
+    | What If | 5.8 / 20.6 | 3.5 / 9.4 | 3.6 / 9.9 |
+    | Piano Unit 5 | 16.6 / 46.9 | 14.6 / 49.6 | 12.0 / 62.7 |
+    | Piano Unit 6 (Pixel, Dec 20) | 18.2 / 79.2 | 12.8 / 69.2 | 12.6 / 65.8 |
 
     Music: every one of 19 pages better, each set within half a pixel of the most a tilt could still give.
-    The ruler: no new miss. Time per page: unchanged (7.2 → 7.4 s on the test computer). The method book:
-    the pages where the model ran come close to their best (Unit 5 p. 6: 20.5 → 6.4), but on five of ten
+    The ruler: no new miss. Time per page: the step takes 0.05 to 0.07 s; whole pages a few tenths of a
+    second more at most, less than runs vary by. The method book:
+    the pages where the model ran come close to their best (Unit 5 p. 6: 20.5 → 7.7), but on five of ten
     pages it does not run (one has no staff; four have two systems close together and little else that is a
     long line), which is why Unit 5 stays above the trial's 12. Loosening the rule that leaves those four out
     was measured and gains nothing. They need the long lines of steps 2 and 3: the sheet's edges, lines of words.
@@ -761,7 +762,7 @@ little to the side" for pages that need it.
 | 1 Draw once | Built; **missed its pass numbers** (geometry unchanged, print only a little sharper); kept as groundwork for 2 | Dec 16, 2026 | Waiting for Sean's look and a timing on the Pixel 6 |
 | 2 Joint correction | Built; shared margins added Dec 16 and the dents left by fingers handled Dec 17, each after Sean's scans. Measured with the corrected ruler on 25 pages of five sets: barlines and system lines **within the bar on 24** (one stands 2.1 px to the side in one staff); staff lines on 23 (two read 5.1% and 5.5% against 5%); margins on 22 (a set-in first system comes out set in too little). Sean (Dec 17): consistently better than before; the old row stretch and barline step may be deleted | Dec 17, 2026 | The old row stretch and barline step are deleted. Next: speed (16 s a page on the Pixel 6 in the web app). The bar's 5% and 8 px are still Sean's to set |
 | 3 Line finding | Partly in place (came early with Milestone 2). Dec 18: a staff's five lines vote before its shape is fitted (Sean's piano pages) | | Left: staves that are missed and tilted or faint; small staves; staves not read on a dim photo; which way up on a dim photo; the ruler on long slurs; the found/false count against the PDF |
-| 4 Page model | **Step 1 built** Dec 20 (`engine/src/page-model.js`: the camera and a flat sheet): music pages 6–9 px → 3.5–5.1 px typical against the PDF (the bar is 2), every page better, no new miss on the ruler, no more time. Method-book pages 17–18 px → 13–14: the model does not run on half of them (too few long lines). Waiting for Sean's look at full size | Dec 20, 2026 | Next: step 2, the sheet's own edges and the fold (the long upright lines the method-book pages lack). Left from step 1: the app reads the lens's length from the photo |
+| 4 Page model | **Step 1 built** Dec 20 (`engine/src/page-model.js`: the camera and a flat sheet): music pages 6–9 px → 3.5–5.1 px typical against the PDF (the bar is 2), every page better, no new miss on the ruler, no time to speak of. Method-book pages 17–18 px → 13–15: the model does not run on half of them (too few long lines). Waiting for Sean's look at full size | Dec 20, 2026 | Next: step 2, the sheet's own edges and the fold (the long upright lines the method-book pages lack). Left from step 1: the app reads the lens's length from the photo |
 | 5 Camera help | Not started | | |
 | 6 Print quality | Not started, but for one piece: printed color kept (Dec 18), in the app since Dec 19, always on | | Left from the color step: gray boxes without color; the "Discovery" triangle in the black-and-white export |
 | 7 Trained line finder | Later, optional | | |

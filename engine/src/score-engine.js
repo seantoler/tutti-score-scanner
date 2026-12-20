@@ -685,7 +685,7 @@ function flattenPage(src, opt, log) {
       if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
       // The page model, step 1 (Milestone 4, page-model.js): the same lines, followed back to the photo, say how the
       // camera was held over the sheet; the page is re-spaced along and down to agree (level lines stay level,
-      // upright lines upright), and its size follows: the sheet's height against its width is the camera's. opt.lens: the lens's length as on 35 mm film, from the photo's own notes (26 when
+      // upright lines upright), and its height follows: the sheet's height against its width is the camera's. opt.lens: the lens's length as on 35 mm film, from the photo's own notes (26 when
       // not given); opt.source.frame: where the whole photo lies, when the source is a page cut out of it.
       // (opt.camera: false leaves it out, to see what it does.)
       if (correction && opt.camera !== false) {
