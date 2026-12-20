@@ -12,6 +12,7 @@ import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
+import { printedColor, layColorOver } from './color-layer.js';
 
 const DPI = 300;
 let INK_T = 215; // set per call from the profile: phone 215, scanner 140
@@ -164,7 +165,14 @@ function components(m, w, h) {
   return { lab, areas, boxes, n };
 }
 
-function prepare(rgba, W, H, x0, x1, eraseColor, pre) {
+// The sheet's sides, for the color trial: this share of the width (and of the height) from each edge.
+const SIDE_SHARE = 22 / 675, END_SHARE = 6 / 900;
+// The color of skin, paper being white: red clearly above green (but not a red: at most twice it), and green
+// level with blue or above it (up to two and a half times, for brown skin). The fingers in Sean's photos read
+// red/green 1.37 to 1.73 and green/blue 1.06 to 1.20; the piano book's gold picture 1.08 and 1.46, its magenta
+// ones 1.6 to 1.9 and 0.7 to 0.8 (Dec 18, 2026).
+const skinColored = (redOverGreen, greenOverBlue) => redOverGreen >= 1.25 && redOverGreen <= 2 && greenOverBlue >= 0.95 && greenOverBlue <= 2.5;
+function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
   const w = x1 - x0, h = H, n = w * h;
   const g = new Uint8Array(n), col = new Uint8Array(n);
   for (let y = 0; y < h; y++) {
@@ -184,18 +192,42 @@ function prepare(rgba, W, H, x0, x1, eraseColor, pre) {
   const dark = new Uint8Array(n); for (let i = 0; i < n; i++) dark[i] = g[i] < darkT ? 1 : 0;
   const bgRaw = floodFromBorder(dark, w, h);
   const clips = new Uint8Array(n);
+  const bgD = dilateMask(bgRaw, w, h, 22);
   if (eraseColor) {
     const op = dilateMask(erodeMask(col, w, h, 2), w, h, 2);
     const C = components(op, w, h);
+    // keepPrint (the color trial, color-layer.js): a finger, a clip or the table comes in from the sheet's
+    // side, so a colored thing that reaches a side, or anything beyond the paper, is erased as always. One that
+    // keeps clear of them is printed there and stays, unless it is the color of skin: the flat picture can run
+    // on past the fingers that hold the page (onto the facing page), and then they reach no side.
+    let erase = null;
+    if (keepPrint) {
+      erase = new Uint8Array(C.n + 1); const side = Math.round(SIDE_SHARE * w), end = Math.round(END_SHARE * h);
+      for (let k = 1; k <= C.n; k++) { const [bx0, by0, bx1, by1] = C.boxes[k]; if (bx0 < side || bx1 >= w - side || by0 < end || by1 >= h - end) erase[k] = 1; }
+      for (let i = 0; i < n; i++) if (C.lab[i] && bgD[i]) erase[C.lab[i]] = 1;
+      // each large colored thing's own color, against the paper's (the mean of the pixels about as bright as most)
+      let usual = 0; { const hist = new Uint32Array(256); for (let i = 0; i < n; i += 7) hist[g[i]]++; for (let c = 0, half = n / 14; usual < 255 && (c += hist[usual]) < half; usual++); }
+      const sums = new Float64Array((C.n + 1) * 3), paper = [0, 0, 0]; let papers = 0;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const i = y * w + x, k = C.lab[i], si = (y * W + x0 + x) * 4;
+        if (k) { if (C.areas[k] >= 4000 && !erase[k]) { sums[k * 3] += rgba[si]; sums[k * 3 + 1] += rgba[si + 1]; sums[k * 3 + 2] += rgba[si + 2]; } }
+        else if (i % 53 === 0 && !col[i] && g[i] >= 0.85 * usual) { paper[0] += rgba[si]; paper[1] += rgba[si + 1]; paper[2] += rgba[si + 2]; papers++; }
+      }
+      if (papers) for (let k = 1; k <= C.n; k++) {
+        if (C.areas[k] < 4000 || erase[k]) continue;
+        const red = sums[k * 3] / paper[0], green = sums[k * 3 + 1] / paper[1], blue = sums[k * 3 + 2] / paper[2];
+        if (skinColored(red / green, green / blue)) erase[k] = 1;
+      }
+    }
     for (let k = 1; k <= C.n; k++) {
       if (C.areas[k] < 4000) continue;
+      if (erase && !erase[k]) continue;
       const [bx0, by0, bx1, by1] = C.boxes[k];
       for (let y = by0; y <= by1; y++) { let a = -1, b = -1; for (let x = bx0; x <= bx1; x++) if (C.lab[y * w + x] === k) { if (a < 0) a = x; b = x; } if (a >= 0) for (let x = a; x <= b; x++) clips[y * w + x] = 1; }
       for (let x = bx0; x <= bx1; x++) { let a = -1, b = -1; for (let y = by0; y <= by1; y++) if (C.lab[y * w + x] === k) { if (a < 0) a = y; b = y; } if (a >= 0) for (let y = a; y <= b; y++) clips[y * w + x] = 1; }
     }
   }
   const clipsD = dilateMask(clips, w, h, 25);
-  const bgD = dilateMask(bgRaw, w, h, 22);
   const junk = new Uint8Array(n); for (let i = 0; i < n; i++) junk[i] = bgD[i] | clipsD[i];
   return { g, w, h, bgRaw, clips: clipsD, junk };
 }
@@ -629,6 +661,7 @@ function flattenPage(src, opt, log) {
   // above) is followed back to the photo, the page is drawn from the photo in one go, and cleaned again. The
   // page drawn from the flat copy, above, was only for finding things.
   let straightened = null;   // what the joint correction went by (its stats), when it ran
+  let color = null;          // printed color to lay over the page (opt.keepColor), when there is any
   if (toFlat) {
     log('Drawing the page from the photo');
     const photo = { gray: opt.source.gray || grayOf(opt.source.rgba, opt.source.w, opt.source.h), w: opt.source.w, h: opt.source.h };
@@ -647,10 +680,15 @@ function flattenPage(src, opt, log) {
     }
     const drawn = drawOnce({ photo, toPhoto: opt.source.map, toFlat: pageToFlat, flat: { w, h, junk, clips, cutTop, cutBot } });
     v = cleanUp(drawn.out, drawn.bad, drawn.clipOut);
+    // opt.keepColor (a trial, docs/TEST-RESULTS.md): printed tints and pictures, found on the finished page and
+    // drawn from the photo in color, to be laid over the black-and-white page (color-layer.js)
+    if (opt.keepColor) { log('Looking for printed color'); color = printedColor({ photo: opt.source, toPhoto: opt.source.map, toFlat: pageToFlat, bad: drawn.bad, gray: v }); }
   }
   let ct = HT, cb = 0;
   for (let i = 0; i < v.length; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) { const r = (i / OW) | 0; if (r < ct) ct = r; if (r > cb) cb = r; } }
-  return { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre, once: !!toFlat, straightened };
+  const page = { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre, once: !!toFlat, straightened };
+  if (color) page.color = color;
+  return page;
 }
 
 
@@ -870,7 +908,7 @@ function processImage(rgba, W, H, opt, log = () => {}) {
     const L = s => log((side === 'single' ? '' : side[0].toUpperCase() + side.slice(1) + ' page: ') + s);
     try {
       L('Removing background and clips');
-      const src = prepare(rgba, W, H, a, b, opt.eraseColor, opt.preflattened);
+      const src = prepare(rgba, W, H, a, b, opt.eraseColor, opt.preflattened, !!(opt.keepColor && opt.preflattened && opt.source));
       pages.push({ side, ...flattenPage(src, opt, L) });
     } catch (e) { pages.push({ side, error: String(e.message || e) }); }
   }
@@ -900,6 +938,31 @@ function compose(pg, PW, PH, staffPx) {
 
 
 /* ---------- previews, touch-up, PDF output ---------- */
+// The sheet in color (the color trial, color-layer.js): `gray` is the sheet compose() made of this page; the
+// page's color regions are laid over it where composeWhole put the page. Returns PW x PH x 3 bytes, or null for
+// a page with no color.
+function composeColor(pg, gray, PW, PH) {
+  if (!pg.color || !pg.pre) return null;
+  const k = Math.min(PW / pg.W, PH / pg.H);
+  if (pg.once && Math.abs(k - 1) < 0.003) {
+    const left = Math.round((PW - pg.W) / 2), top = Math.round((PH - pg.H) / 2);
+    return layColorOver(gray, PW, PH, pg.color.regions.map(region => ({ ...region, x: region.x + left, y: region.y + top })));
+  }
+  // a page that was fitted to the sheet: each region is fitted the same way (the nearest pixel is near enough)
+  const offX = (PW - pg.W * k) / 2, offY = (PH - pg.H * k) / 2;
+  return layColorOver(gray, PW, PH, pg.color.regions.map(region => {
+    const x = Math.floor(offX + region.x * k), y = Math.floor(offY + region.y * k), w = Math.ceil(region.w * k), h = Math.ceil(region.h * k);
+    const rgb = new Uint8Array(w * h * 3), alpha = new Uint8Array(w * h);
+    for (let ry = 0; ry < h; ry++) for (let rx = 0; rx < w; rx++) {
+      const sx = Math.round((x + rx - offX) / k - region.x), sy = Math.round((y + ry - offY) / k - region.y);
+      if (sx < 0 || sy < 0 || sx >= region.w || sy >= region.h) continue;
+      const from = sy * region.w + sx, to = ry * w + rx;
+      rgb[to * 3] = region.rgb[from * 3]; rgb[to * 3 + 1] = region.rgb[from * 3 + 1]; rgb[to * 3 + 2] = region.rgb[from * 3 + 2]; alpha[to] = region.alpha[from];
+    }
+    return { x, y, w, h, rgb, alpha };
+  }));
+}
+
 // A preflattened page is the whole sheet: it is fitted to the page (the same amount both ways) and
 // centred, with the book's own margins. Its size does not depend on the staves found, nor on the
 // piece's other pages, so one badly lit page cannot shrink or enlarge the rest.
@@ -988,7 +1051,7 @@ function pdfInfo(info) {
   return `<< ${rows.join(' ')} >>`;
 }
 
-async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (deflated), w, h, bpc}]; info optional (pdfInfo)
+async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (deflated), w, h, bpc, rgb (true: three bytes a pixel)}]; info optional (pdfInfo)
   const enc = new TextEncoder(), parts = [], offs = [];
   let len = 0;
   const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
@@ -1003,7 +1066,7 @@ async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (def
     const content = enc.encode(`q ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} 0 0 cm /Im0 Do Q`);
     obj(p, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im0 ${p + 2} 0 R >> >> /Contents ${p + 1} 0 R >>`);
     obj(p + 1, `<< /Length ${content.length} >>`, content);
-    obj(p + 2, `<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace /DeviceGray /BitsPerComponent ${im.bpc} /Filter /FlateDecode /Length ${im.data.length} >>`, im.data);
+    obj(p + 2, `<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace ${im.rgb ? '/DeviceRGB' : '/DeviceGray'} /BitsPerComponent ${im.bpc} /Filter /FlateDecode /Length ${im.data.length} >>`, im.data);
   }
   // Without info the file is exactly as before; with it, one more object, named in the trailer.
   let total = 3 + n * 3, infoRef = '';
@@ -1016,5 +1079,5 @@ async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (def
   return outB;
 }
 
-export { processImage, compose, detectLayout, downscale, erase, toBits600, buildPdf, deflate, DPI };
+export { processImage, compose, composeColor, detectLayout, downscale, erase, toBits600, buildPdf, deflate, DPI };
 
