@@ -750,3 +750,97 @@ The table and what follows from it are in docs/ENGINE-PLAN.md, Milestone 4. Besi
   A real camera with its lens known, but nothing said about lines, is no better: the lens does not say how the
   sheet lies. Only lines that are parallel on the paper do.
 
+## Dec 20, 2026 (late): the page model's first step, built into the engine
+
+"The camera and a flat sheet" (docs/ENGINE-PLAN.md, Milestone 4, step 1) is now in the engine:
+`engine/src/page-model.js`, called once by `score-engine.js` right after the joint correction. It uses the lines
+the engine has already found (staff lines; barlines and system lines; the two shared margins, each as one long
+upright line), follows their points back to the photo through the page's own map, works out from where they
+meet (and the lens's length) how the camera was held over a flat sheet, and re-spaces the page to agree: one
+gentle curve along, one down. Level lines stay level and upright lines upright. The page is still drawn once.
+
+**Against the publisher's PDF** (`engine/tools/against_pdf.py`, first column: the page moved, turned and sized;
+typical / 95 in 100, pixels at 300 dpi; the same photos before and after; the trial is `camera_trial.py`):
+
+| Set | Before (main) | After (this build) | The trial | After, if a tilt were also allowed |
+| --- | --- | --- | --- | --- |
+| Into the Woods (6 pages) | 6.0 / 17.7 | **4.0 / 9.7** | 4.6 / 11.1 | 3.6 / 9.8 |
+| I Know Things Now (5) | 7.9 / 31.4 | **4.6 / 21.7** | 4.9 / 19.8 | 4.1 / 16.6 |
+| Getting to Know You (3) | 9.3 / 27.3 | **5.1 / 14.6** | 5.0 / 13.0 | 4.6 / 12.8 |
+| What If (5) | 5.8 / 20.6 | **3.5 / 9.4** | 3.6 / 9.9 | 3.0 / 9.0 |
+| Piano Unit 5 (6) | 16.6 / 46.9 | **14.6 / 49.6** | 12.0 / 62.7 | 7.1 / 33.0 |
+| Piano Unit 6, Pixel, Dec 20 (4) | 18.2 / 79.2 | **12.8 / 69.2** | 12.6 / 65.8 | 5.4 / 29.5 |
+
+- **Pages of music: the pass is met.** The four sets come to 3.5 to 5.1 px typical (the trial: 3.6 to 5.0), and
+  each is now within half a pixel of the most any tilt could still give (last column). Every one of the 19
+  pages improved, none got worse. Page by page, before → after: Into the Woods 5.9 → 3.9, 3.9 → 3.2,
+  13.7 → 4.5, 6.5 → 4.3, 8.5 → 5.6, 3.3 → 2.9; I Know Things Now 14.5 → 8.5, 5.4 → 3.8, 8.5 → 4.1, 4.8 → 3.6,
+  13.5 → 5.6; Getting to Know You 7.0 → 5.1, 10.5 → 5.0, 14.0 → 5.1; What If 3.2 → 2.5, 11.8 → 5.1, 3.6 → 3.0,
+  10.3 → 4.0, 8.6 → 3.9.
+- **The piano method book: better, but Unit 5 falls short of the trial** (14.6 against the trial's 12.0, and
+  its 95-in-100 is no better: 46.9 → 49.6; Unit 6 12.8 against 12.6). Where the model ran, the page came close
+  to the most a tilt could give: Unit 5 p. 2 11.7 → 7.2, p. 4 20.5 → 14.7, p. 6 20.5 → 7.7; Unit 6 p. 2
+  13.5 → 9.2, p. 4 (the shot from the side, camera 13 degrees off) 38.8 → 16.3. But on five of the ten pages it did not run, and those pages are exactly as
+  before: Unit 5 p. 1 (30.3; no staff at all on the page, so no lines), and Unit 5 pp. 3 and 5 and Unit 6 pp. 1
+  and 3 (15.8, 17.6, 15.9, 18.0), each with only two systems close together on a page that is mostly words and
+  pictures, which the model's own rule leaves alone ("lines too close together to say where they meet"). The
+  trial went by every long stroke on the page (stems, the edges of boxes); the engine goes by staff lines,
+  barlines and margins only, and these pages have few of those.
+- **That rule is not what holds those pages back.** For information only (a copy of the code, not this build),
+  the same two sets were run with the rule switched off: Unit 5 p. 3 15.8 → 14.9 (its 95-in-100 worse,
+  34 → 41) and p. 5 17.6 → 18.7; Unit 6 pp. 1 and 3 were then refused by the model's last check instead (a curve
+  fitted to lines in one part of the page did not hold together over the rest of it). So there is nothing to
+  gain by loosening it; the rule stays as first written. What these pages need is more long lines: the
+  sheet's own edges (step 2) and lines of words (section 11 of the plan).
+- **How the camera was held**, on the 24 pages where the model ran: 0.1 to 3.5 degrees off square-on on Sean's
+  usual photos (1.4 typical), 13.1 on the one shot from the side. The level and upright lines came out 0.0 to
+  0.4 degrees from square in the camera's view on every page (the model refuses above 3), which says the
+  lens's length (24 mm in these photos' notes) and the lines agree.
+
+**Two things the build needed that the trial did not show:**
+
+- *The page's height has to follow.* The camera also says how tall the sheet is against its width, and the page
+  as the model step leaves it is off by 1.2 in 100 on average (3.4 at most on these pages). Re-spaced inside a
+  page of the old size, print was pushed to the very bottom edge of one piano page, and marks appeared at the
+  sheet's side on two pages of music (scraps the clean-up removes when they touch the edge). So the re-spaced page reaches from wherever the old page's left edge goes to wherever
+  its right edge goes, and the same top to bottom: nothing is cut off, nothing added. It keeps its width and
+  its height changes. (A first version let the width change too; the page was then re-sized a second time when
+  it was set on the 9 x 12 sheet, which softens print a little and made the PDFs a quarter to a half larger.
+  The page is drawn once, at the width it is kept at.)
+- *The clean-up looked for staff lines where they used to be.* It measures how dark the staff lines are on each
+  page, at the rows where the first pass traced them. Once the page model moves those rows, it measured paper
+  instead and the print came out with gray smears (seen first on a made-up page tilted 6 degrees). It now looks
+  where the re-spacing has put them. This is the only change inside the clean-up.
+
+**The other checks:**
+
+- `npm run check:ruler` (25 pages, five sets): 22 within the bar, the same 3 known misses, **no new miss**.
+  Lines are as straight as Milestone 2 left them.
+- `npm run check` (the path without the model step, which this build does not touch): 10 sets ✓, and all ten
+  PDFs are the same as main's, byte for byte.
+- `npm run check:model`: 12 sets ✓, the same staff counts as main. Every page changes a little (the print is
+  re-spaced and the page's shape follows). All 12 sets were looked at page by page, before beside after, and so
+  were the six sets above: every page is whole, nothing is cut off at any edge, the print is as dark and as
+  clean as before. (One thing that looked like a loss was not: a count of dark pixels on a small copy dropped
+  by a seventh on one page, which was only thin staff lines falling differently on the small copy's pixels;
+  at full size the print is the same. One small thing is new: on two pages, Rubank p. 33 and the first page
+  of White Christmas v2, a single speck is left in a margin that the clean-up removed before.) The first sax page of J.L. Small No. 13 changes most: its photo was
+  taken 6.7 degrees off square-on and the page comes out 5 in 100 less tall against its width than before (2700 x 3361 becomes 2700 x 3191).
+  There is no publisher's PDF of it to say which is right; on the 24 measured pages the camera's shape was
+  the better one (on the music sets the "also stretched" column now gains less than half a pixel over the first).
+- With `camera: false` (the scan tool: `NO_CAMERA=1`) the pages are main's pages, byte for byte (checked on
+  Into the Woods and Piano Unit 6).
+- **Time per page** on the test computer (2 cores): the step itself takes 0.05 to 0.07 s a page (timed on
+  two pages). Whole pages, the same five photos back to back, twice: 6.9 and 7.2 s a page with the model off,
+  7.2 and 7.7 s with it on. Over the 25 photos of `check:model`: 7.2 s on main, 7.4 and 7.8 s on two runs of
+  this build. So at most a few tenths of a second, and less than the same run varies by on this computer.
+- `npm test`: 118 tests pass (9 new, `engine/test/page-model.test.mjs`, on made-up pages: the camera found from
+  lines; a squeezed page re-spaced and re-sized; the lens's length and the cut-out's frame used; left out when
+  it cannot be trusted; the margins counted as long lines; the map; and the whole engine on a made-up sheet
+  photographed at a tilt, with and without `camera: false`).
+
+**Not done here, on purpose:** the app does not yet read the lens's length from the photo's notes, so in the app
+the model takes 26 mm (Sean's Pixel 6 says 24, his iPad 29; on these photos the difference moves the answer
+little, but it should be read). And the model is not yet shown to help or harm on photos of two pages at
+once beyond the made-up test (the scan tool tells the engine where the whole photo lies; the app does not yet).
+

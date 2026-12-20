@@ -10,6 +10,7 @@ import { columnMap } from './page-map.js';
 import { drawOnce, grayOf } from './render.js';
 import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
+import { cameraRespacing } from './page-model.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
@@ -463,10 +464,11 @@ function flattenPage(src, opt, log) {
   const y0k = Yk[0]; for (let i = 0; i < Yk.length; i++) Yk[i] -= y0k;
   const K = guides.length;
   log('Flattening');
-  const M = pre ? 0 : Math.round(0.8 * DPI), Wr = pre ? Math.round(w * sy) : staffSrc * sy, OW = Math.round(Wr + 2 * M), X0 = M;
+  // (Wr, OW and HT, the page's size, are set here; the page model may re-size the page it re-spaces, further down)
+  const M = pre ? 0 : Math.round(0.8 * DPI), X0 = M; let Wr = pre ? Math.round(w * sy) : staffSrc * sy, OW = Math.round(Wr + 2 * M);
   const PADT = pre ? Math.round(ym[0] * sy) : edges.top ? 0 : Math.round(1.3 * DPI);
   const PADB = pre ? Math.round((h - ym[ym.length - 1]) * sy) : edges.bot ? 0 : Math.round(1.3 * DPI);
-  const HT = Math.round(Yk[K - 1] + PADT + PADB) + 1;
+  let HT = Math.round(Yk[K - 1] + PADT + PADB) + 1;
   const out = new Uint8Array(OW * HT), bad = new Uint8Array(OW * HT);
   const clipOut = pre ? new Uint8Array(OW * HT) : null; // where a coloured thing (a thumb, a clip) was erased
   const xk = new Float64Array(K), yk = new Float64Array(K), bandPad = Math.round(0.35 * DPI);
@@ -515,6 +517,9 @@ function flattenPage(src, opt, log) {
   //             cleared: the last three steps look for small leftovers (bits beside an erased thumb, scraps
   //             at the sheet's edge, specks), which the line finder hardly reads, and they took about a tenth
   //             of a page's time (Dec 17, 2026). The page that is kept still gets every step.
+  // (movedTo: where the print at a column, at a row, has gone when the page model re-spaced the page, page-model.js;
+  // the staff lines are then looked for where they now are)
+  let movedTo = { along: x => x, down: y => y };
   const cleanUp = (out, bad, clipOut, working) => {
   log('Cleaning up');
   const tmp = new Uint8Array(OW * HT); for (let i = 0; i < tmp.length; i++) tmp[i] = bad[i] ? 0 : out[i];
@@ -541,11 +546,11 @@ function flattenPage(src, opt, log) {
   // phone photos: staff lines are thin and light, so measure how dark they really are on this page
   const firstLine = edges.top ? 1 : 0, lastLine = K - (edges.bot ? 2 : 1), lineVals = [], paperVals = [];
   for (let k = firstLine; k <= lastLine; k++) {
-    const r = Math.round(Yk[k] + PADT); if (r < 3 || r >= HT - 3) continue;
+    const r = Math.round(movedTo.down(Yk[k] + PADT)); if (r < 3 || r >= HT - 3) continue;
     for (let x = X0 + 10; x < X0 + Wr - 10; x += 4) {
       let mn = 1020; for (let dr = -2; dr <= 2; dr++) { const q = nn[(r + dr) * OW + x]; if (q < mn) mn = q; }
       lineVals.push(mn);
-      if (k < lastLine && (k - firstLine) % 5 !== 4) { const rm = Math.round((Yk[k] + Yk[k + 1]) / 2 + PADT); paperVals.push(nn[rm * OW + x]); }
+      if (k < lastLine && (k - firstLine) % 5 !== 4) { const rm = Math.round(movedTo.down((Yk[k] + Yk[k + 1]) / 2 + PADT)); paperVals.push(nn[rm * OW + x]); }
     }
   }
   const Lv = lineVals.length ? median(lineVals) : 300, Pv = paperVals.length ? median(paperVals) : 980;
@@ -576,7 +581,7 @@ function flattenPage(src, opt, log) {
     // ...and never further in than the outer eighth of the sheet: where glare or shade breaks most staff lines,
     // the staves are traced short, and the music beyond them must not be taken for margin.
     const ranked = (list, share) => { const sorted = [...list].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))]; };
-    const guard = OW / 8, staffL = Math.min(ranked(sXL, 0.25) * sy, guard), staffR = Math.max(ranked(sXR, 0.7) * sy, OW - guard);
+    const guard = OW / 8, staffL = Math.min(movedTo.along(ranked(sXL, 0.25) * sy), guard), staffR = Math.max(movedTo.along(ranked(sXR, 0.7) * sy), OW - guard);
     const lo = staffL - keepIn, hi = staffR + keepIn;
     const dk = new Uint8Array(OW * HT); for (let i = 0; i < dk.length; i++) dk[i] = v[i] < 200 ? 1 : 0;
     const core = erodeMask(dk, OW, HT, r), q = new Int32Array(OW * HT), seen = new Uint8Array(OW * HT); let qh = 0, qt = 0;
@@ -661,6 +666,7 @@ function flattenPage(src, opt, log) {
   // above) is followed back to the photo, the page is drawn from the photo in one go, and cleaned again. The
   // page drawn from the flat copy, above, was only for finding things.
   let straightened = null;   // what the joint correction went by (its stats), when it ran
+  let camera = null;         // what the page model went by (its stats), when it was used
   let color = null;          // printed color to lay over the page (opt.keepColor), when there is any
   if (toFlat) {
     log('Drawing the page from the photo');
@@ -677,6 +683,15 @@ function flattenPage(src, opt, log) {
       const lines = findLines(v, OW, HT, pageStaves);
       const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log);
       if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
+      // The page model, step 1 (Milestone 4, page-model.js): the same lines, followed back to the photo, say how the
+      // camera was held over the sheet; the page is re-spaced along and down to agree (level lines stay level,
+      // upright lines upright), and its height follows: the sheet's height against its width is the camera's. opt.lens: the lens's length as on 35 mm film, from the photo's own notes (26 when
+      // not given); opt.source.frame: where the whole photo lies, when the source is a page cut out of it.
+      // (opt.camera: false leaves it out, to see what it does.)
+      if (correction && opt.camera !== false) {
+        const respaced = cameraRespacing({ found: lines, correction, toFlat, map: pageToFlat, toPhoto: opt.source.map, lens: opt.lens, frame: opt.source.frame }, log);
+        if (respaced) { pageToFlat = respaced.map; camera = respaced.stats; movedTo = respaced; OW = Wr = respaced.map.pageW; HT = respaced.map.pageH; }
+      }
     }
     const drawn = drawOnce({ photo, toPhoto: opt.source.map, toFlat: pageToFlat, flat: { w, h, junk, clips, cutTop, cutBot } });
     v = cleanUp(drawn.out, drawn.bad, drawn.clipOut);
@@ -686,7 +701,7 @@ function flattenPage(src, opt, log) {
   }
   let ct = HT, cb = 0;
   for (let i = 0; i < v.length; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) { const r = (i / OW) | 0; if (r < ct) ct = r; if (r > cb) cb = r; } }
-  const page = { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre, once: !!toFlat, straightened };
+  const page = { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre, once: !!toFlat, straightened, camera };
   if (color) page.color = color;
   return page;
 }
