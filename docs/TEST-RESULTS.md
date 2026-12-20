@@ -917,8 +917,12 @@ something these lines can settle.
 - *Lines of words that lean.* A short run of letters can chain into a "line" at a slant; a line of words must
   now lean less than 3 degrees anywhere, or it is not taken.
 
-**The other checks:** `npm test` (126 tests, 8 new), `npm run check`, `npm run check:model` and
-`npm run check:ruler`: see the pull request. **Time per page** on the test computer (2 cores): 7.5 → 7.8 s
+**The other checks:** `npm test`: 126 pass (8 new tests in `engine/test/words-and-small-staves.test.mjs`, on
+made-up pages, and one check more in `page-model.test.mjs`). `npm run check`: 10 sets ✓, every PDF the same as
+main's byte for byte (that path does not find lines). `npm run check:model`: 12 sets ✓, the same staff counts;
+looked at page by page, before beside after: every page whole, nothing cut off; lines of words more level on all
+12 (for example Let It Snow 2.9 → 0.7 px typical, We Need a Little Christmas 1.4 → 0.2). `npm run check:ruler`:
+22 of 25 within the bar, the same 3 known misses, no new miss. **Time per page** on the test computer (2 cores): 7.5 → 7.8 s
 (the 49 photos above); finding the lines of words takes about 0.1 s of that.
 
 **Also seen (not fixed here):** Counting Down to Christmas through the app on the Pixel comes out about 1 in
