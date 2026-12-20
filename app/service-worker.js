@@ -35,7 +35,7 @@ function isolated(response) {
 // Kept at once, so the app opens offline after one visit and can clean
 // photos offline even before it has cleaned any (the cleaning worker and
 // the engine are only fetched when the first photo comes in).
-const KEEP_AT_ONCE = ['./', 'scanner/cleaning-worker.js', 'scanner/staff-width.js', '../engine/src/score-engine.js', '../engine/src/model-flatten.js', '../engine/src/page-map.js', '../engine/src/render.js', '../engine/src/find-lines.js', '../engine/src/solve-page.js', '../engine/src/page-model.js', '../engine/src/page-finder.js', '../engine/src/pixel-passes.js', '../engine/src/staff-shape.js', '../engine/src/color-layer.js', '../engine/src/turn-page.js',
+const KEEP_AT_ONCE = ['./', 'scanner/cleaning-worker.js', 'scanner/staff-width.js', '../engine/src/score-engine.js', '../engine/src/model-flatten.js', '../engine/src/page-map.js', '../engine/src/render.js', '../engine/src/find-lines.js', '../engine/src/solve-page.js', '../engine/src/page-model.js', '../engine/src/word-lines.js', '../engine/src/page-finder.js', '../engine/src/pixel-passes.js', '../engine/src/staff-shape.js', '../engine/src/color-layer.js', '../engine/src/turn-page.js',
   'vendor/onnxruntime/ort.wasm.min.mjs', 'vendor/onnxruntime/ort-wasm-simd-threaded.mjs', 'vendor/onnxruntime/ort-wasm-simd-threaded.wasm'];
 
 self.addEventListener('install', (event) => {

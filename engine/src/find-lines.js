@@ -28,8 +28,10 @@ export const READING_STEP = 8;   // a staff line is read every 8 pixels along it
  *   systemOf       for each staff, the number of its system.
  *   staffEnds      for each staff: { staff, system, left, right (the columns where its lines begin and end, or null),
  *                  rowsLeft, rowsRight (its five rows at those columns) }.
- *   staves         the staves that were used, in order down the page: [{ rows, left, right, missed }]. missed: the
- *                  engine had not traced this one; it was found on the page here.
+ *   staves         the staves that were used, in order down the page: [{ rows, left, right, missed, unlike }]. missed:
+ *                  the engine had not traced this one; it was found on the page here. unlike: it is smaller or shorter
+ *                  than the others (a teacher's duet, a few bars beside a picture); short: it is shorter, and is kept off
+ *                  the shared margins.
  */
 export function findLines(page, pageW, pageH, staves) {
   const ink = (x, y) => page[y * pageW + x] < INK;
@@ -326,9 +328,12 @@ export function findLines(page, pageW, pageH, staves) {
     }
   });
 
-  // where each staff's lines begin and end, with the staff's rows there (for lining the systems up at the margins)
+  // where each staff's lines begin and end, with the staff's rows there (for lining the systems up at the margins;
+  // a shorter staff, set beside a picture or a box of words, need not begin on the margin, so it is left out of
+  // that: in the book's own PDFs it is set in by a staff space or two. A smaller one, a teacher's duet, is not:
+  // it begins and ends on the margins as the other staves do.)
   const staffEnds = staves.map((staff, index) => ({
-    staff: index, system: systemOf[index], left: staff.leftEnd, right: staff.rightEnd,
+    staff: index, system: systemOf[index], left: staff.short ? null : staff.leftEnd, right: staff.short ? null : staff.rightEnd,
     rowsLeft: staff.leftEnd === null ? null : staff.rows.map(row => row + staff.shiftAt(staff.leftEnd)),
     rowsRight: staff.rightEnd === null ? null : staff.rows.map(row => row + staff.shiftAt(staff.rightEnd)),
   }));
@@ -343,6 +348,7 @@ export function findLines(page, pageW, pageH, staves) {
 function settleStaves(given, ink, pageW, pageH) {
   if (!given.length) return [];
   const spaces = given.map(staff => (staff.rows[4] - staff.rows[0]) / 4).sort((a, b) => a - b), space = spaces[spaces.length >> 1];
+  const lengths = given.map(staff => staff.right - staff.left).sort((a, b) => a - b), usualLength = lengths[lengths.length >> 1];   // how long a staff usually is on this page
   const reach = Math.round(0.75 * space);
   // For each row from `top` to `bottom`: in how many of the sampled columns there is ink that runs on to both sides.
   const profileOf = (left, right, top, bottom) => {
@@ -354,25 +360,27 @@ function settleStaves(given, ink, pageW, pageH) {
     }
     return { profile, columns, top };
   };
-  // The five evenly spaced rows that hold the most line, with the top row between `from` and `to`:
-  // { rows (to a fraction of a pixel), least (the weakest of the five, as a share of the width), beside (the
-  // strongest row one step above or below the five) }, or null.
-  const fiveLines = (seen, from, to) => {
+  // The five evenly spaced rows that hold the most line, with the top row between `from` and `to` and the lines
+  // `smallest` to `largest` staff spaces apart: { rows (to a fraction of a pixel), least (the weakest of the five,
+  // as a share of the width), beside (the strongest row one step above or below the five), between (the strongest
+  // row halfway between two of the five) }, or null.
+  const fiveLines = (seen, from, to, smallest = 0.88, largest = 1.12) => {
     const { profile, columns, top } = seen, at = y => { const k = Math.round(y) - top; return k < 1 || k >= profile.length - 1 ? 0 : Math.max(profile[k - 1], profile[k], profile[k + 1]); };
     let best = null;
-    for (let gap = 0.88 * space; gap <= 1.12 * space; gap += 0.25) for (let first = from; first <= to; first++) {
+    for (let gap = smallest * space; gap <= largest * space; gap += 0.25) for (let first = from; first <= to; first++) {
       let sum = 0, least = Infinity;
       for (let line = 0; line < 5; line++) { const value = at(first + line * gap); sum += value; least = Math.min(least, value); }
       if (!best || sum > best.sum) best = { sum, least, first, gap };
     }
     if (!best || !columns) return null;
-    const rows = [];
+    const rows = [], reachOfLine = Math.min(4, Math.floor(0.3 * best.gap));
     for (let line = 0; line < 5; line++) {   // each line's own row: the middle of its ink in the profile
       const middle = Math.round(best.first + line * best.gap) - top; let total = 0, weighed = 0;
-      for (let k = Math.max(0, middle - 4); k <= Math.min(profile.length - 1, middle + 4); k++) { total += profile[k]; weighed += profile[k] * k; }
+      for (let k = Math.max(0, middle - reachOfLine); k <= Math.min(profile.length - 1, middle + reachOfLine); k++) { total += profile[k]; weighed += profile[k] * k; }
       rows.push(top + (total > 0 ? weighed / total : middle));
     }
-    return { rows, least: best.least / columns, beside: Math.max(at(best.first - best.gap), at(best.first + 5 * best.gap)) / columns };
+    let between = 0; for (let line = 0; line < 4; line++) between = Math.max(between, profile[Math.round(best.first + (line + 0.5) * best.gap) - top] || 0);
+    return { rows, least: best.least / columns, beside: Math.max(at(best.first - best.gap), at(best.first + 5 * best.gap)) / columns, between: between / columns };
   };
   // The five lines are looked for across nearly the whole width of the staff and, again, across its middle half
   // only (where its lines are level even when its ends sag, which followStaff follows out from there); the
@@ -389,9 +397,56 @@ function settleStaves(given, ink, pageW, pageH) {
     const five = clearest(staff, top, bottom, Math.round(staff.rows[0] - 1.2 * space), Math.round(staff.rows[0] + 1.2 * space));
     if (five && five.least >= 0.35) settled.push({ rows: five.rows, left: staff.left, right: staff.right });
   }
+  /* A staff unlike the others, in the room between `top` and `bottom` (Dec 20, 2026; children's method books):
+   *   smaller   a teacher's duet or a cue line, printed at 55 to 88 in 100 of the usual size;
+   *   shorter   a few bars set beside a picture or a box of words, across part of the width only (often larger
+   *             than the rest: up to 1.4 times the size, a new note shown big).
+   * Looked for across the whole width with the smaller sizes, and across each half and the middle half of the
+   * width with any of these sizes; the clearest that has five clear lines, paper between them and no sixth is taken. Its
+   * own ends are then found by following its five lines out from where it was seen. Returns a staff, or null. */
+  const otherStaff = (like, top, bottom) => {
+    const width = like.right - like.left;
+    const windows = [
+      [like.left + 2 * space, like.right - 2 * space, 0.55, 0.88],
+      ...[[0, 0.5], [0.5, 1], [0.25, 0.75]].map(([a, b]) => [like.left + a * width, like.left + b * width, 0.55, 1.4]),
+    ];
+    let best = null;
+    for (const [left, right, smallest, largest] of windows) {
+      const five = fiveLines(profileOf(left, right, top, bottom), top + Math.round(space), bottom - Math.round(5 * smallest * space), smallest, largest);
+      if (!five || five.least < 0.45 || five.beside >= 0.2 || five.between >= 0.2) continue;
+      if (!best || five.least - five.beside > best.five.least - best.five.beside) best = { five, left, right };
+    }
+    if (!best) return null;
+    const ends = endsOfFive(best.five.rows, (best.left + best.right) / 2);
+    if (!ends || ends[1] - ends[0] < 8 * space) return null;
+    return { rows: best.five.rows, left: ends[0], right: ends[1], missed: true, unlike: true, short: ends[1] - ends[0] < 0.8 * usualLength };
+  };
+  /* Where five lines at `rows` begin and end: followed out from the column `middle`, a column counting while at
+   * least three of the five have ink within a pixel of their row (a note head or a barline covers one or two),
+   * across breaks of up to a staff space. The five are followed as they rise or fall, a pixel at a time.
+   * [left, right], or null. */
+  const endsOfFive = (rows, middle) => {
+    const onLine = (x, y) => y >= 1 && y < pageH - 1 && (ink(x, y) || ink(x, y - 1) || ink(x, y + 1));
+    const count = (x, shift) => rows.reduce((n, row) => n + (onLine(x, Math.round(row + shift)) ? 1 : 0), 0);
+    const ends = [];
+    for (const side of [-1, 1]) {
+      let x = Math.round(middle), last = null, missed = 0, shift = 0;
+      while (x > 0 && x < pageW - 1 && missed <= space) {
+        let found = 0, foundShift = shift;
+        for (const step of [0, -1, 1]) { const n = count(x, shift + step); if (n > found) { found = n; foundShift = shift + step; } }
+        if (found >= 3) { last = x; missed = 0; shift = foundShift; } else missed++;
+        x += side;
+      }
+      if (last === null) return null;
+      ends.push(last);
+    }
+    return ends;
+  };
+
   // staves the engine did not trace: looked for wherever there is room for one (stricter: five clear lines, and
-  // no sixth), again and again until no more turn up (two may lie in one gap)
-  for (let round = 0; round < 4; round++) {
+  // no sixth), again and again until no more turn up (two may lie in one gap). Where no staff of the usual size
+  // across the usual width turns up, a smaller or a shorter one is looked for (otherStaff, above).
+  for (let round = 0; round < 6; round++) {
     const missed = [];
     for (let index = 0; index <= settled.length; index++) {
       const above = settled[index - 1], below = settled[index], like = above || below; if (!like) break;
@@ -399,6 +454,7 @@ function settleStaves(given, ink, pageW, pageH) {
       if (bottom - top < 6 * space) continue;
       const five = clearest(like, top, bottom, top + Math.round(space), bottom - Math.round(5 * space));
       if (five && five.least >= 0.5 && five.beside < 0.2) missed.push({ rows: five.rows, left: like.left, right: like.right, missed: true });
+      else { const other = otherStaff(like, top, bottom); if (other) missed.push(other); }
     }
     if (!missed.length) break;
     settled.push(...missed); settled.sort((a, b) => a.rows[0] - b.rows[0]);

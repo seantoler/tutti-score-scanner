@@ -15,6 +15,9 @@
  *                its length, which change smoothly and in step with the staff's other lines; between lines,
  *                and between staves, the moves are blended.
  *
+ *                Lines of words (word-lines.js) must come out level as well: each one's own move along its
+ *                length is blended in among the staff lines' (levelWords, below).
+ *
  * Both are found by least squares: all these wishes written as equations and solved together, exactly, with
  * readings that turn out not to fit (a note or a slur read with a line, a stem taken for a barline) set aside
  * and the rest solved again.
@@ -38,6 +41,8 @@ const OFF_UPRIGHT = 2.5;        // px: a reading this far off its line after the
 const OFF_LEVEL = 1.0;          // ...and a staff-line reading this far off its row (a note or a slur was read with it)
 const MOST = 3;                 // staff spaces: no up-and-down correction moves anything farther than this, or it is not used
 const MOST_SIDEWAYS = 6;        // ...and no sideways correction farther than this (lining systems up at the margins takes more)
+const WORDS_MOST = 1;           // staff spaces: a line of words that wants to move this much more than the staves say there was misread
+const WORD_FADE = 3;            // letter heights: beyond its ends, a line of words' own move fades out over this far
 // Systems share their margins: the staves of every system begin on one column and end on one column, except a
 // system that is meant to be short (the first system of a piece is set in; a last one may end early). How those
 // are told apart: sharedMargins, below. In staff spaces.
@@ -328,26 +333,93 @@ function solveUpDown(staffReadings) {
     const t = to > from ? (y - from) / (to - from) : 0;
     return lowMove * (1 - t) + highMove * t;
   };
-  return { at, used, largest };
+  // where every staff line is at a column, on the page as first drawn (for blending lines of words in: levelWords)
+  const rowsAt = x => all.map((line, index) => line.row - lineAt(line.staff, line.line, x));
+  return { at, used, largest, rowsAt };
+}
+
+/* Lines of words (word-lines.js): each must come out level too, on its row. A line of words is brought level
+ * by its own move along its length: its row less where its letters' feet are. Between a line of words and the
+ * lines next to it, above and below (staff lines or other lines of words), the moves are blended, as between
+ * staff lines; beyond a line's ends its move fades into what the staves alone say over WORD_FADE letter
+ * heights, so that nothing jumps where a line of words stops. A line of words whose move strays more than
+ * WORDS_MOST staff spaces from what the staves say there is not believed (it was misread).
+ *   staves   the up-and-down correction from the staff lines (solveUpDown), or null
+ *   space    a staff space on the page, px
+ * Returns null when there is nothing to go by, else { at(x, y), used, largest, words }. */
+function levelWords(staves, wordLines, space, log) {
+  const base = staves ? staves.at : () => 0;
+  const kept = [];
+  for (const line of wordLines) {
+    const ownAt = x => line.row - line.footAt(Math.min(line.right, Math.max(line.left, x)));
+    let worst = 0;
+    for (let x = line.left; x <= line.right; x += READING_STEP) worst = Math.max(worst, Math.abs(ownAt(x) - base(x, line.footAt(x))));
+    if (worst > WORDS_MOST * space) { log(`A line of words at row ${Math.round(line.row)} strays ${worst.toFixed(1)} px from the staves: left out`); continue; }
+    kept.push({ ...line, ownAt, fade: Math.max(WORD_FADE * line.height, 2 * space) });
+  }
+  if (!kept.length) return staves;
+  // At a column: every line of words that reaches it (or fades out near it), where it is on the page as first
+  // drawn and how much its own move differs from the staves' there (less as it fades); and where every staff line
+  // is, where nothing is added to the staves' move. Kept for each column asked about.
+  const staffRowsAt = staves && staves.rowsAt ? staves.rowsAt : () => [];
+  const columns = new Map();
+  const knotsAt = x => {
+    let knots = columns.get(x);
+    if (knots) return knots;
+    knots = staffRowsAt(x).map(y => [y, 0]);
+    for (const line of kept) {
+      const outside = x < line.left ? line.left - x : x > line.right ? x - line.right : 0;
+      const weight = 1 - outside / line.fade;
+      if (weight <= 0) continue;
+      const own = line.ownAt(x), y = line.row - own;
+      knots.push([y, weight * (own - base(x, y))]);
+    }
+    knots.sort((a, b) => a[0] - b[0]);
+    columns.set(x, knots);
+    return knots;
+  };
+  // the move added to the staves' at (x, y): straight-line blends between the knots, fading out past the first and last
+  const fadeOut = 4 * space;
+  const added = (x, y) => {
+    const knots = knotsAt(x), last = knots.length - 1;
+    if (last < 0) return 0;
+    if (y <= knots[0][0]) return knots[0][1] * Math.max(0, 1 - (knots[0][0] - y) / fadeOut);
+    if (y >= knots[last][0]) return knots[last][1] * Math.max(0, 1 - (y - knots[last][0]) / fadeOut);
+    let low = 0, high = last;
+    while (high - low > 1) { const middle = (low + high) >> 1; if (knots[middle][0] <= y) low = middle; else high = middle; }
+    const [y0, v0] = knots[low], [y1, v1] = knots[high], t = y1 > y0 ? (y - y0) / (y1 - y0) : 0;
+    return v0 * (1 - t) + v1 * t;
+  };
+  let largest = staves ? staves.largest : 0;
+  for (const line of kept) for (let x = line.left; x <= line.right; x += READING_STEP) largest = Math.max(largest, Math.abs(line.ownAt(x)));
+  return { at: (x, y) => base(x, y) + added(x, y), used: staves ? staves.used : 0, largest, words: kept.length };
 }
 
 /* Works out the correction. uprights, staffReadings and staffEnds: from findLines. space: a staff space on the page, pixels.
+ * wordLines: from findWordLines (word-lines.js), or none.
  * Returns null when there is nothing to go by, else { sideways(x, y), upDown(x, y), stats, uprights }: how far the
  * print at (x, y) of the page as first drawn is to move right, and down. uprights (null when nothing was moved
  * sideways): the upright lines that were used, and which of them, or which staves' ends, stand on the shared left
  * and right margins ({ lines, onLeft: { lines: [numbers], ends }, onRight }), for the page model (page-model.js). */
-export function solveCorrection(pageW, pageH, space, uprights, staffReadings, staffEnds = [], log = () => {}) {
+export function solveCorrection(pageW, pageH, space, uprights, staffReadings, staffEnds = [], log = () => {}, wordLines = []) {
   let sideways = solveSideways(pageW, pageH, space, uprights, staffEnds), upDown = solveUpDown(staffReadings);
   // a correction that wants to move something a long way has gone wrong (a false line): that direction is left alone
   if (sideways && sideways.largest > MOST_SIDEWAYS * space) { log(`Sideways correction too large (${sideways.largest.toFixed(1)} px): left out`); sideways = null; }
   if (upDown && upDown.largest > MOST * space) { log(`Up-and-down correction too large (${upDown.largest.toFixed(1)} px): left out`); upDown = null; }
+  // lines of words (word-lines.js) are brought level as well, blended in among the staff lines
+  if (wordLines.length) {
+    const withWords = levelWords(upDown, wordLines, space, log);
+    if (withWords && withWords.largest > MOST * space) log(`Up-and-down correction with the lines of words too large (${withWords.largest.toFixed(1)} px): the lines of words left out`);
+    else upDown = withWords;
+  }
   if (!sideways && !upDown) return null;
   const stats = {
     uprightsUsed: sideways ? sideways.used : 0, uprightsSetAside: sideways ? sideways.setAside : 0, staffReadingsUsed: upDown ? upDown.used : 0,
     largestSideways: sideways ? sideways.largest : 0, largestUpDown: upDown ? upDown.largest : 0,
     systemsOnLeftMargin: sideways ? sideways.systemsOnLeftMargin : 0, systemsOnRightMargin: sideways ? sideways.systemsOnRightMargin : 0,
+    wordLinesUsed: upDown && upDown.words ? upDown.words : 0,
   };
-  log(`Joint correction: ${stats.uprightsUsed} upright lines used, ${stats.uprightsSetAside} set aside, ${stats.systemsOnLeftMargin} systems on the left margin and ${stats.systemsOnRightMargin} on the right (largest move ${stats.largestSideways.toFixed(1)} px); ${stats.staffReadingsUsed} of ${staffReadings.length} staff-line readings (largest move ${stats.largestUpDown.toFixed(1)} px)`);
+  log(`Joint correction: ${stats.uprightsUsed} upright lines used, ${stats.uprightsSetAside} set aside, ${stats.systemsOnLeftMargin} systems on the left margin and ${stats.systemsOnRightMargin} on the right (largest move ${stats.largestSideways.toFixed(1)} px); ${stats.staffReadingsUsed} of ${staffReadings.length} staff-line readings, ${stats.wordLinesUsed} of ${wordLines.length} lines of words (largest move ${stats.largestUpDown.toFixed(1)} px)`);
   return { sideways: (x, y) => (sideways ? sideways.at(x, y) : 0), upDown: (x, y) => (upDown ? upDown.at(x, y) : 0), stats, uprights: sideways ? { lines: sideways.lines, onLeft: sideways.onLeft, onRight: sideways.onRight } : null };
 }
 

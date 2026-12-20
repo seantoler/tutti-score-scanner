@@ -3,7 +3,7 @@
 // never real scans.  npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sightOf, meetingDirection, cameraView, pageModel, linesForCamera, respacedMap, USUAL_LENS } from '../src/page-model.js';
+import { sightOf, meetingDirection, cameraView, pageModel, linesForCamera, respacedMap, cameraRespacing, USUAL_LENS } from '../src/page-model.js';
 import { columnMap, columnMapAt } from '../src/page-map.js';
 import { processImage } from '../src/score-engine.js';
 import { modelFlatten, MODEL_INPUT } from '../src/model-flatten.js';
@@ -146,6 +146,25 @@ function stillMaps(pageW, pageH) {
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { px[r * cols + c] = c * step; py[r * cols + c] = r * step; }
   return { toFlat, toPhoto: { step, cols, rows, px, py, flatW: pageW, flatH: pageH, photoW: pageW, photoH: pageH } };
 }
+
+test('lines of words are taken for the camera only where the staff lines alone are too few', () => {
+  const pageW = 1600, pageH = 2400, { toFlat, toPhoto } = stillMaps(pageW, pageH);
+  const staffReadings = tops => tops.flatMap((top, staff) => [0, 1, 2, 3, 4].flatMap(line => { const out = []; for (let x = 200; x <= 1400; x += 8) out.push({ x, y: top + 16 * line, row: top + 16 * line, staff, line }); return out; }));
+  const upright = x => { const rows = [], xs = []; for (let row = 300; row <= 700; row++) { rows.push(row); xs.push(x); } return { rows: Float32Array.from(rows), xs: Float32Array.from(xs) }; };
+  const correction = { sideways: () => 0, upDown: () => 0, uprights: { lines: [200, 600, 1000, 1400].map(upright), onLeft: { lines: [], ends: [] }, onRight: { lines: [], ends: [] } } };
+  const wordLines = [800, 1100, 1400, 1700, 2000, 2200].map(row => { const readings = []; for (let x = 200; x <= 1400; x += 20) readings.push({ x, y: row }); return { readings, row, left: 200, right: 1400, height: 12 }; });
+  // one staff: five level lines, too few; the lines of words are taken as well, and it says so
+  let said = [];
+  const fewStaves = cameraRespacing({ found: { staffReadings: staffReadings([300]), wordLines }, correction, toFlat, map: toFlat, toPhoto }, text => said.push(text));
+  assert.ok(fewStaves && fewStaves.stats.withWords, `the page model was not used with the lines of words: ${said.join('; ')}`);
+  assert.ok(said.some(text => /trying again with the lines of words/.test(text)));
+  assert.ok(fewStaves.stats.levelLines >= 11, `${fewStaves.stats.levelLines} level lines`);
+  // three staves down the page: enough, so the lines of words are not taken
+  said = [];
+  const manyStaves = cameraRespacing({ found: { staffReadings: staffReadings([300, 1000, 1700]), wordLines }, correction, toFlat, map: toFlat, toPhoto }, text => said.push(text));
+  assert.ok(manyStaves && !manyStaves.stats.withWords && manyStaves.stats.levelLines === 15, `${manyStaves && manyStaves.stats.levelLines} level lines`);
+  assert.ok(!said.some(text => /lines of words/.test(text)));
+});
 
 test('the lines that start the systems on the shared left margin count as one long line, and so do those that end them', () => {
   const { toFlat, toPhoto } = stillMaps(800, 1200);
