@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gridMap, columnMap } from '../src/page-map.js';
-import { printedColor, layColorOver, smoothPaper, quarterPage } from '../src/color-layer.js';
+import { printedColor, layColorOver, smoothPaper, quarterPage, packRegions, unpackRegions, downscaleColor, tintsAsPaper } from '../src/color-layer.js';
 import { processImage, compose, composeColor, DPI } from '../src/score-engine.js';
 import { modelFlatten, MODEL_INPUT } from '../src/model-flatten.js';
 import { fakePhoto, addColoredMark } from './fake-music.mjs';
@@ -126,6 +126,50 @@ test('laying color over the page: nothing where a region lays nothing, all of it
   const page = layColorOver(gray, 40, 30, [region]);
   assert.equal(page.length, 40 * 30 * 3);
   assert.equal(page[(22 * 40 + 31) * 3], 100); assert.equal(page[(22 * 40 + 37) * 3], 255); assert.equal(page[(5 * 40 + 5) * 3], 255);
+});
+
+test('for a black-and-white print a tint counts as paper: the picture stays dark and its colored ground turns white', () => {
+  // a 6 x 2 place on an 8 x 4 page: a pink ground (brightness about 170), with two dark pixels of a picture
+  const w = 6, h = 2, rgb = new Uint8Array(w * h * 3), alpha = new Uint8Array(w * h).fill(255);
+  for (let i = 0; i < w * h; i++) { rgb[i * 3] = 215; rgb[i * 3 + 1] = 150; rgb[i * 3 + 2] = 190; }
+  for (const i of [2, 9]) { rgb[i * 3] = 40; rgb[i * 3 + 1] = 35; rgb[i * 3 + 2] = 45; }
+  alpha[5] = 0; // (a corner of the box that is not part of the place)
+  const gray = new Uint8Array(8 * 4).fill(255); for (let i = 8; i < 24; i++) gray[i] = 20; // the gray page had the whole place dark
+  const out = tintsAsPaper(gray, 8, 4, [{ x: 1, y: 1, w, h, rgb, alpha }]);
+  const at = (x, y) => out[y * 8 + x];
+  assert.ok(at(1, 1) >= 150 && at(2, 1) >= 150 && at(5, 2) >= 150, 'the pink ground is on the white side of the cut (150)');
+  assert.ok(at(3, 1) < 150 && at(4, 2) < 150, 'the picture is on the black side');
+  assert.equal(at(6, 1), 20, 'a pixel outside the place is left as it was');
+  assert.equal(at(0, 0), 255); assert.equal(at(0, 1), 20);
+  assert.deepEqual([...gray.slice(8, 12)], [20, 20, 20, 20], 'the page handed in is not changed');
+});
+
+test('for a black-and-white print: a light gray box (hardly any color) is paper too, and its text stays', () => {
+  const w = 5, h = 1, rgb = new Uint8Array(w * h * 3).fill(225), alpha = new Uint8Array(w * h).fill(255);
+  rgb[6] = rgb[7] = rgb[8] = 30;
+  const out = tintsAsPaper(new Uint8Array(5).fill(200), 5, 1, [{ x: 0, y: 0, w, h, rgb, alpha }]);
+  assert.ok(out[0] >= 150 && out[1] >= 150 && out[4] >= 150); assert.ok(out[2] < 150);
+});
+
+test('color regions packed into one run of bytes come back as they were', () => {
+  const regions = [
+    { x: 10, y: 20, w: 3, h: 2, lightTint: true, rgb: Uint8Array.from({ length: 18 }, (_, i) => i), alpha: Uint8Array.from({ length: 6 }, (_, i) => 200 + i) },
+    { x: 7, y: 1, w: 1, h: 4, rgb: Uint8Array.from({ length: 12 }, (_, i) => 100 + i), alpha: Uint8Array.from({ length: 4 }, (_, i) => 50 + i) },
+  ];
+  const packed = packRegions(regions);
+  assert.equal(packed.bytes.length, 3 * 2 * 4 + 1 * 4 * 4);
+  assert.deepEqual(packed.list, [{ x: 10, y: 20, w: 3, h: 2, lightTint: true }, { x: 7, y: 1, w: 1, h: 4, lightTint: false }]);
+  // (through a copy of the bytes, as when they have been kept in a file)
+  const back = unpackRegions(JSON.parse(JSON.stringify(packed.list)), new Uint8Array(packed.bytes.buffer.slice(0)));
+  back.forEach((region, i) => { assert.deepEqual([...region.rgb], [...regions[i].rgb]); assert.deepEqual([...region.alpha], [...regions[i].alpha]); assert.equal(region.x, regions[i].x); assert.equal(region.h, regions[i].h); });
+});
+
+test('a color page made smaller: each new pixel is the mean of the pixels it stands for', () => {
+  const rgb = new Uint8Array(4 * 2 * 3);
+  for (let i = 0; i < 8; i++) { rgb[i * 3] = i < 4 ? 100 : 200; rgb[i * 3 + 1] = i % 4 < 2 ? 0 : 40; rgb[i * 3 + 2] = 255; }
+  const small = downscaleColor(rgb, 4, 2, 2);
+  assert.equal(small.w, 2); assert.equal(small.h, 1);
+  assert.deepEqual([...small.data], [150, 0, 255, 255, 150, 40, 255, 255]);
 });
 
 test('the sheet in color: the regions land where the page itself was put', () => {

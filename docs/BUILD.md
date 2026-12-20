@@ -199,3 +199,16 @@ Sean, after getting a piece off the iPad: each photo had to be saved by hand, on
 - The writer is `app/scanner/zip.js` (plain JavaScript, no library). `host.saveFile` takes a third word, `'share'`, to ask for the Share menu where the device can share such a file (`app/scanner/host-contract.js`).
 - Like "Save the photos", this is a testing aid and not part of the designed menu.
 - Tests (`engine/test/zip.test.mjs`): what goes in comes out (names with accents, order, every byte, the check numbers); two files of one name do not hide each other; and Python's own unpacker reads the file and finds nothing wrong with it.
+
+## Printed color kept in the app (Dec 19, 2026)
+
+Sean, after seeing the piano pages in color: "How do enable color? There doesn't seem to be an option anywhere", and then: "Automatic sounds good." The color step that was built in the engine as a trial on Dec 18 (docs/TEST-RESULTS.md) is now what the app does for every photo. There is no switch and no new screen.
+
+- **What you see.** A page with a tinted box or a colored picture shows it in color on the piece's page, in the large view and in the PDF. A page of plain music is exactly as before: nothing on it is taken for color, and its PDF page is the same gray page.
+- **Black and white, 600 dpi stays black and white.** On a page with color, each tint counts as paper there: a picture on a pink ground prints as the picture, and a tinted box prints as white paper with its text. (Without this the whole tinted area came out as a black patch.) One loss: a small symbol printed in a single dark color with white inside it (the book's "Discovery" triangle) disappears from the black-and-white export, since all of it counts as tint. The grayscale export has it.
+- **Fingers and clips** are still taken off the page. With color kept, a colored thing is a finger or a clip when it reaches the side of the sheet or has the color of skin; anything else colored is print and stays.
+- **Pieces scanned before this step stay gray.** Color is found while a photo is cleaned. Retake a page, or scan the piece again, to get it in color.
+- **File size.** A color page in the PDF is about three times a gray page (Unit 6's two pages: 1.9 MB). Plain pages are the same size as before.
+- **How it is kept.** The worker hands back where a page's colored places are (a short list, kept with the page's measurements as `colorRegions`) and their pixels (kept by the host as one file, `colorKey`, beside `cleanKey`). The file goes when the page goes or is retaken. If it is ever missing, the page is simply drawn gray.
+- Still open from the trial: gray boxes without color are not kept as boxes yet, and a finger that is not skin-colored and does not reach the sheet's side would be kept as print (not seen on any test photo so far).
+

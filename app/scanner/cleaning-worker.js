@@ -14,7 +14,9 @@
 //            { side, data, preview }] }
 //         plus timing: { total, model, engine, usedModel } in milliseconds.
 //         data: the cleaned page and its measurements (see pageData below),
-//         its pixels as an ArrayBuffer handed over without copying;
+//         its pixels as an ArrayBuffer handed over without copying; a page with
+//         printed color (a tinted box, a picture) also has colorRegions and
+//         colorPixels, to be handed back with it for a preview or the PDF;
 //         preview: a PNG of the page as it will look in the PDF, small.
 //
 //   { type: 'warm', job }   load the flattening model now. Answer: { type: 'warmed', job, usedModel }.
@@ -39,7 +41,8 @@
 // device, with the saved copy of ONNX Runtime Web in app/vendor/. Without
 // the file, or if the model can't start, the engine works alone as before.
 
-import { processImage, compose, detectLayout, downscale, buildPdf, deflate, toBits600, DPI } from '../../engine/src/score-engine.js';
+import { processImage, compose, composeColor, composeTintsAsPaper, detectLayout, downscale, buildPdf, deflate, toBits600, DPI } from '../../engine/src/score-engine.js';
+import { packRegions, unpackRegions, downscaleColor } from '../../engine/src/color-layer.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
 import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
 
@@ -172,21 +175,37 @@ async function readPhoto(photo) {
   throw new Error('This photo is too large for this browser.');
 }
 
-// What is kept of a cleaned page: its pixels and the measurements compose() needs.
+// What is kept of a cleaned page: its pixels and the measurements compose() needs. A page with
+// printed color also keeps where its colored places are (colorRegions, a short list) and their
+// pixels (colorPixels): engine/src/color-layer.js.
 function pageData(page) {
-  return {
+  const data = {
     pixels: page.buf.buffer,
     W: page.W, H: page.H, X0: page.X0, Wr: page.Wr,
     top: page.top, bot: page.bot, ct: page.ct, cb: page.cb,
     how: page.how, staves: page.staves, pre: page.pre, once: page.once,
   };
+  if (page.color && page.color.regions.length) {
+    const packed = packRegions(page.color.regions);
+    data.colorRegions = packed.list;
+    data.colorPixels = packed.bytes.buffer;
+  }
+  return data;
 }
 
-// The page as it will look in the PDF, small, as a PNG.
-async function previewOf(data, staffWidth, shrink = PREVIEW_SHRINK) {
+// The page as the engine knows it, from what was kept of it.
+function pageFrom(data) {
   const page = { ...data, buf: new Uint8Array(data.pixels) };
+  if (data.colorRegions && data.colorPixels) page.color = { regions: unpackRegions(data.colorRegions, new Uint8Array(data.colorPixels)) };
+  return page;
+}
+
+// The page as it will look in the PDF, small, as a PNG: in color where the page has printed color.
+async function previewOf(data, staffWidth, shrink = PREVIEW_SHRINK) {
+  const page = pageFrom(data);
   const full = compose(page, PAGE_WIDTH, PAGE_HEIGHT, staffWidth);
-  const small = downscale(full, PAGE_WIDTH, PAGE_HEIGHT, shrink);
+  const inColor = composeColor(page, full, PAGE_WIDTH, PAGE_HEIGHT);
+  const small = inColor ? downscaleColor(inColor, PAGE_WIDTH, PAGE_HEIGHT, shrink) : downscale(full, PAGE_WIDTH, PAGE_HEIGHT, shrink);
   const canvas = new OffscreenCanvas(small.w, small.h);
   canvas.getContext('2d').putImageData(new ImageData(small.data, small.w, small.h), 0, 0);
   return canvas.convertToBlob({ type: 'image/png' });
@@ -201,7 +220,9 @@ async function clean(message) {
   const readTime = performance.now() - readStarted;
   progress(0.2);
 
-  const options = { profile: 'phone', eraseColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
+  // keepColor: printed tints and pictures are kept in color (Sean, Dec 19, 2026: automatically). A finger
+  // or a clip is then told from print by reaching the sheet's side or by the color of skin.
+  const options = { profile: 'phone', eraseColor: true, keepColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
   const started = performance.now();
   let modelTime = 0;
   let pages;
@@ -248,6 +269,7 @@ async function clean(message) {
     const preview = await previewOf(data, staffWidth);
     answer.push({ side: page.side, data, preview, staffWidth });
     handOver.push(data.pixels);
+    if (data.colorPixels) handOver.push(data.colorPixels);
   }
   // How long each part took, for the ?timing message: reading the photo (opening it, turning it upright),
   // the model, the engine, and making the small picture of each page.
@@ -265,19 +287,24 @@ async function redraw(message) {
 }
 
 // The piece's PDF: every page drawn at its full size, the staves the same width on each.
-//   mode 'gray': 300 dpi with soft shading kept. mode 'bw': 600 dpi, pure black and white.
+//   mode 'gray': 300 dpi with soft shading kept, and printed color where a page has it.
+//   mode 'bw': 600 dpi, pure black and white (no color: a tinted box prints as white paper with its print).
 async function makePdf(message) {
   const { job, pages, mode, properties } = message;
   const staffWidth = sharedStaffWidth(pages);
   const images = [];
   for (let index = 0; index < pages.length; index += 1) {
-    const page = { ...pages[index], buf: new Uint8Array(pages[index].pixels) };
+    const page = pageFrom(pages[index]);
     const full = compose(page, PAGE_WIDTH, PAGE_HEIGHT, staffWidth);
     if (mode === 'bw') {
-      const bits = toBits600(full, PAGE_WIDTH, PAGE_HEIGHT);
+      // (on a page with printed color, a tint counts as paper here, so a picture on a colored ground
+      // prints as the picture and not as a black patch)
+      const bits = toBits600(composeTintsAsPaper(page, full, PAGE_WIDTH, PAGE_HEIGHT) || full, PAGE_WIDTH, PAGE_HEIGHT);
       images.push({ data: await deflate(bits.data), w: bits.w, h: bits.h, bpc: 1 });
     } else {
-      images.push({ data: await deflate(full), w: PAGE_WIDTH, h: PAGE_HEIGHT, bpc: 8 });
+      const inColor = composeColor(page, full, PAGE_WIDTH, PAGE_HEIGHT);
+      if (inColor) images.push({ data: await deflate(inColor), w: PAGE_WIDTH, h: PAGE_HEIGHT, bpc: 8, rgb: true });
+      else images.push({ data: await deflate(full), w: PAGE_WIDTH, h: PAGE_HEIGHT, bpc: 8 });
     }
     postMessage({ type: 'progress', job, fraction: (index + 1) / pages.length });
   }

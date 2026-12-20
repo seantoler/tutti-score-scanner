@@ -428,8 +428,8 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     fresh.pages = (fresh.pages || []).filter((other) => other.id !== page.id);
     await host.library.save(fresh);
     // A photo of an open book is shared by its two pages: it goes only when neither is left.
-    const stillUsed = new Set(fresh.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey]));
-    for (const key of [page.photoKey, page.cleanKey, page.previewKey, page.retakeKey]) {
+    const stillUsed = new Set(fresh.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey, other.colorKey]));
+    for (const key of [page.photoKey, page.cleanKey, page.previewKey, page.retakeKey, page.colorKey]) {
       if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
     }
     host.toast({ kind: 'success', text: `Page ${number} deleted.` });

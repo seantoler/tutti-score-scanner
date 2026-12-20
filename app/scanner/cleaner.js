@@ -21,7 +21,10 @@
 // What a page holds once cleaned (pieces.js describes the piece):
 //   cleanKey      the cleaned page's pixels (greyscale, one byte each), kept by the host
 //   clean         its measurements: { W, H, X0, Wr, top, bot, ct, cb, how, staves, pre }
-//                 (pre: the flattening model unrolled the page first)
+//                 (pre: the flattening model unrolled the page first), and on a page with
+//                 printed color also colorRegions: where its colored places are
+//   colorKey      only on a page with printed color (a tinted box, a picture): the pixels of
+//                 its colored places, laid over the page in previews and in the PDF
 //   previewKey    a small PNG of the page as it will look in the PDF
 //   previewWidth  the staff width that preview was drawn with
 //   failed        instead, when it couldn't be cleaned: the engine's reason
@@ -286,12 +289,17 @@ export function createCleaner(host) {
           madePages.push({ failed: result.error, side: result.side });
           continue;
         }
-        const { pixels, ...measurements } = result.data;
+        const { pixels, colorPixels, ...measurements } = result.data;
         const cleanKey = `clean-${newId()}`;
         const previewKey = `preview-${newId()}`;
         await host.files.put(cleanKey, new Blob([pixels]));
         await host.files.put(previewKey, result.preview);
-        madePages.push({ cleanKey, clean: measurements, previewKey, previewWidth: result.staffWidth, side: result.side, rotation: answer.rotation });
+        const made = { cleanKey, clean: measurements, previewKey, previewWidth: result.staffWidth, side: result.side, rotation: answer.rotation };
+        if (colorPixels) {
+          made.colorKey = `color-${newId()}`;
+          await host.files.put(made.colorKey, new Blob([colorPixels]));
+        }
+        madePages.push(made);
       }
     }
     if (madePages.length === 0) madePages.push({ failed: failure || 'No page was found in this photo.' });
@@ -309,6 +317,7 @@ export function createCleaner(host) {
       for (const made of madePages) {
         if (made.cleanKey) await host.files.remove(made.cleanKey);
         if (made.previewKey) await host.files.remove(made.previewKey);
+        if (made.colorKey) await host.files.remove(made.colorKey);
       }
       tell({ pieceId, pageChanged: true });
       return null;
@@ -321,6 +330,7 @@ export function createCleaner(host) {
       for (const made of madePages) {
         if (made.cleanKey) await host.files.remove(made.cleanKey);
         if (made.previewKey) await host.files.remove(made.previewKey);
+        if (made.colorKey) await host.files.remove(made.colorKey);
       }
       await host.files.remove(page.retakeKey).catch(() => {});
       waitAgainIfNeeded(pieceId, before);
@@ -349,6 +359,7 @@ export function createCleaner(host) {
       delete base.clean;
       delete base.previewKey;
       delete base.previewWidth;
+      delete base.colorKey;
       base.photoKey = page.retakeKey;
     }
     const replacements = madePages.map((made, part) => ({
@@ -364,8 +375,8 @@ export function createCleaner(host) {
     waitAgainIfNeeded(pieceId, replacements[0]);
     if (retaking) {
       // The old photo goes only when no other page still uses it (a photo of an open book is shared).
-      const stillUsed = new Set(pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey]));
-      for (const key of [before.photoKey, before.cleanKey, before.previewKey]) {
+      const stillUsed = new Set(pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey, other.colorKey]));
+      for (const key of [before.photoKey, before.cleanKey, before.previewKey, before.colorKey]) {
         if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
       }
     }
@@ -414,11 +425,10 @@ export function createCleaner(host) {
     let changed = false;
     for (const page of cleaned) {
       if (Math.abs((page.previewWidth || 0) - shared) < 0.5) continue;
-      const pixelsBlob = await host.files.get(page.cleanKey);
-      if (!pixelsBlob) continue;
-      const pixels = await pixelsBlob.arrayBuffer();
+      const kept = await keptPage(page);
+      if (!kept) continue;
       try {
-        const answer = await ask({ type: 'preview', page: { ...page.clean, pixels }, staffWidths: widths }, () => {}, [pixels]);
+        const answer = await ask({ type: 'preview', page: kept.data, staffWidths: widths }, () => {}, kept.handOver);
         const previewKey = `preview-${newId()}`;
         await host.files.put(previewKey, answer.preview);
         const gone = await oneAtATime(async () => {
@@ -482,17 +492,31 @@ export function createCleaner(host) {
     }
   }
 
+  // A cleaned page as the worker takes it: its measurements, its pixels, and the pixels of its
+  // colored places where it has any. handOver: the buffers to hand over without copying.
+  // null when the page's pixels are missing from this device. (Missing color only costs the
+  // color: the page is then drawn gray.)
+  async function keptPage(page) {
+    const stored = await host.files.get(page.cleanKey);
+    if (!stored) return null;
+    const pixels = await stored.arrayBuffer();
+    const data = { ...page.clean, pixels }, handOver = [pixels];
+    const color = page.colorKey ? await host.files.get(page.colorKey) : null;
+    if (color) { data.colorPixels = await color.arrayBuffer(); handOver.push(data.colorPixels); }
+    else delete data.colorRegions;
+    return { data, handOver };
+  }
+
   // The piece's PDF as a Blob. Its pages must all be clean. mode: 'gray' or 'bw'.
   async function makePdf(piece, mode, onProgress = () => {}) {
     const pages = [];
     const handOver = [];
     for (const page of piece.pages || []) {
       if (!page.clean || !page.cleanKey) continue;
-      const stored = await host.files.get(page.cleanKey);
-      if (!stored) throw new Error('A cleaned page is missing from this device.');
-      const pixels = await stored.arrayBuffer();
-      pages.push({ ...page.clean, pixels });
-      handOver.push(pixels);
+      const kept = await keptPage(page);
+      if (!kept) throw new Error('A cleaned page is missing from this device.');
+      pages.push(kept.data);
+      handOver.push(...kept.handOver);
     }
     if (pages.length === 0) throw new Error('This piece has no cleaned pages yet.');
     const answer = await ask({ type: 'pdf', pages, mode, properties: pdfProperties(piece) }, onProgress, handOver);
@@ -502,11 +526,10 @@ export function createCleaner(host) {
   // One cleaned page drawn large for the viewer, as a PNG (1350 × 1800): the PDF's page at half its size.
   async function pagePicture(piece, page) {
     if (!page.clean || !page.cleanKey) throw new Error('This page isn’t clean yet.');
-    const stored = await host.files.get(page.cleanKey);
-    if (!stored) throw new Error('This cleaned page is missing from this device.');
-    const pixels = await stored.arrayBuffer();
+    const kept = await keptPage(page);
+    if (!kept) throw new Error('This cleaned page is missing from this device.');
     const widths = (piece.pages || []).filter((other) => other.clean).map((other) => sizeOf(other.clean));
-    const answer = await ask({ type: 'preview', page: { ...page.clean, pixels }, staffWidths: widths, shrink: 2 }, () => {}, [pixels]);
+    const answer = await ask({ type: 'preview', page: kept.data, staffWidths: widths, shrink: 2 }, () => {}, kept.handOver);
     return answer.preview;
   }
 

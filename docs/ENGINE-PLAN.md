@@ -618,7 +618,8 @@ up to 2.8%), which comes from where the model puts the sheet's edges.
    test computer. Until then fingers are told by color, and with the color trial also by where they are
    (docs/TEST-RESULTS.md).
 7. **Color kept.** Built as a trial on Dec 18 (`engine/src/color-layer.js`, Milestone 6's note,
-   docs/TEST-RESULTS.md).
+   docs/TEST-RESULTS.md); in the app, always on, since Dec 19 (Sean: "Automatic sounds good";
+   docs/BUILD.md).
 
 ### Proposed order
 
@@ -636,7 +637,7 @@ The camera screen (Milestone 5) can go alongside, since it is app work.
 | 3 Line finding | Partly in place (came early with Milestone 2). Dec 18: a staff's five lines vote before its shape is fitted (Sean's piano pages) | | Left: staves that are missed and tilted or faint; small staves; staves not read on a dim photo; which way up on a dim photo; the ruler on long slurs; the found/false count against the PDF |
 | 4 Page model | Not started | | |
 | 5 Camera help | Not started | | |
-| 6 Print quality | Not started, but for one trial: printed color kept (Dec 18), in the engine and the scan tool only | | Waiting for Sean's look at the piano pages in color; then the app |
+| 6 Print quality | Not started, but for one piece: printed color kept (Dec 18), in the app since Dec 19, always on | | Left from the color step: gray boxes without color; the "Discovery" triangle in the black-and-white export |
 | 7 Trained line finder | Later, optional | | |
 
 **Speed (Dec 17, 2026; not a milestone).** Sean: about 16 s a page on the Pixel 6, which is long. Two steps
