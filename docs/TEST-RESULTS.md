@@ -653,3 +653,58 @@ Sean put the model's file in `models/ps-skin-seg` (MediaPipe's multiclass selfie
   often does not. It does not replace the color rule. Kept as a possible second opinion for print that has the
   color of skin (docs/ENGINE-PLAN.md, section 11, item 6).
 
+## Dec 20, 2026: the page's shape measured from two photos (a test), and a depth model
+
+Sean took Unit 6's two pages again on the Pixel 6 (the phone's own camera), and each page a second time from a
+few inches to the side, the book held open by hand both times (`test-photos/piano2-v2/`: photos 1 and 2 are the
+pages, 3 and 4 the second shots). The question (docs/ENGINE-PLAN.md, section 11, idea 3): do two photos give
+the page's real shape, and does that flatten the page better?
+
+**How it was measured** (`engine/tools/two_photos.py`, a computer tool, nothing in the app). Print found in
+both photos gives where the second camera stood and then where each bit of print is in space. The page is laid
+flat from that and compared with the book's PDF page. "Typical" is the middle value, in pixels of a 300 dpi
+page; the second number is the miss that 95 points in 100 stay within. The first pair of numbers allows the
+page only to be moved, turned and sized as a whole; the second also allows a tilt as from a camera (what the
+engine's own straightening of lines would take out).
+
+| | p. 42: moved, turned, sized | p. 42: a tilt allowed too | p. 43: moved, turned, sized | p. 43: a tilt allowed too |
+| --- | --- | --- | --- | --- |
+| The app's page (Sean's PDF from the same photo, Dec 20) | 20.1 / 86.5 | 4.3 / 27.0 | 15.1 / 29.5 | 5.2 / 24.5 |
+| One photo, the page taken as perfectly flat, fitted to the PDF itself (not something the app could do: it shows what a flat page alone explains) | 2.5 / 17.6 | 2.5 / 16.2 | 6.2 / 14.5 | 4.0 / 10.4 |
+| **Two photos, the measured sheet laid flat** | **3.8 / 14.9** | **1.8 / 7.4** | **2.5 / 6.3** | **1.3 / 5.8** |
+
+What the two photos gave, besides:
+
+- **The shape is measured finely.** A single point stands 0.14 to 0.21 mm (typical) from the smooth sheet
+  through all of them; the plan asked for about a quarter of a millimeter. Putting the points back into the
+  second photo misses by a quarter of a pixel.
+- **It is the right shape.** The pages bow 4.6 and 6.2 mm, and the bow's axis comes out 4 and 0 degrees from
+  the binding, without being told where the binding is.
+- **How far Sean moved the phone:** 62 and 90 mm (2.5 and 3.5 inches), 235 to 250 mm from the page.
+- **Most of the gain is not the unrolling.** A bow of 5 mm lengthens a 9 inch page by about 3 pixels. What a
+  bow does to one photo is larger: print standing 5 mm nearer the camera is seen up to 27 pixels aside toward
+  the photo's edge. Two photos take that out. Laid flat as a flat sheet, as a sheet curled around one
+  direction, or as any smooth sheet, the numbers are within half a pixel of each other on these two pages.
+- **Page 42 is the weaker of the two** until a camera's tilt is allowed (3.8 → 1.8). That is the lens: its
+  length was taken from the photo's own notes, and a few percent of error there tilts the result. A phone's
+  lens can be measured once.
+
+**What this test leaned on that an app would not have.** The PDF page was used to pick out the page's own print
+and to pair it between the two photos (400 to 560 points a page). The camera's place and the shape came from
+the photos alone. An app would pair print between the two photos directly (the same code found 4,200 to 5,000
+such pairs a pair of photos, the table and the facing page included) and would have to tell the page from what
+lies around it. Two pages, one book, one phone: a first test, not a result to build on blindly.
+
+**Something else the table shows.** On these pages the app's page is further from the PDF than a plain flat
+page would be: 15 to 20 px against 2.5 to 6 px. Most of that is the whole page stretched and tilted (allow a
+tilt and the app's 20.1 becomes 4.3), which comes from where the model puts the sheet's edges (Milestone 4).
+The same pages from the iPad read 18.8 and 19.1 px.
+
+**A depth model, tried on the same photos.** Depth Anything V2 Small (Apache-2.0, 99 MB; Sean fetched it)
+guesses depth from one photo. Its guess of the page's shape was compared with the measured one at the same
+points, after being fitted to it as kindly as possible: they agree with a correlation of 0.05 to 0.27 (1 would
+be agreement, 0 none), and its bow spans 0.7 to 1.7 mm where the page's spans 3.1 to 3.2 mm. It does not see
+the curl of a page. 0.8 s a photo at its usual size, 6 s at twice that, on the test computer. The other file
+("Depth Anything 3", 2.6 MB) is only the model's outline: its weights are a second file that was not with it,
+and its page on Hugging Face names no license.
+
