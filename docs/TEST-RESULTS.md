@@ -730,3 +730,23 @@ Page by page (typical / 95 in 100, pixels at 300 dpi; "sized" = moved, turned, s
 Two pages already near the bar as they are: Into the Woods p. 89 (3.9, and 1.9 with a tilt allowed) and
 What If p. 11 (3.2 and 1.9).
 
+## Dec 20, 2026 (night): the page model's first step, tried outside the engine
+
+Before building "the camera and a flat sheet" into the engine, it was tried on finished pages with
+`engine/tools/camera_trial.py` (what it does is written at its top). Nothing in the engine or the app changed.
+The table and what follows from it are in docs/ENGINE-PLAN.md, Milestone 4. Besides the table:
+
+- **Two versions were measured.** Taking the sheet just as the camera sees it: Into the Woods 4.2 / 15.0,
+  I Know Things Now 4.8 / 19.5, What If 3.6 / 11.4, Getting to Know You 4.9 / 16.4, Unit 5 9.4 / 46.0,
+  Unit 6 12.3 / 50.7. Only re-spacing our page to agree with the camera: the table's numbers. They are close;
+  the second keeps every line as straight as Milestone 2 made it, so that is the one to build.
+- **Page by page on Into the Woods** (as it is → re-spaced): 5.9 → 6.2, 3.9 → 2.9, 13.7 → 4.1, 6.5 → 4.1,
+  8.5 → 5.5, 3.3 → 3.2. The pages that were furthest off gain most; one page loses a third of a pixel.
+- **The trial is rougher than the engine will be.** It finds where the page is in the photo by matching print
+  (300 to 1,300 points a page) and takes lines from the finished picture. The engine has the page's map
+  exactly and its lines to a fraction of a pixel, the shared margins among them.
+- **Two attempts before this one failed**, and why is worth keeping. Letting any tilt at all be fitted between
+  photo and page learns nothing: a page that is itself a tilted view of the photo fits perfectly as it is.
+  A real camera with its lens known, but nothing said about lines, is no better: the lens does not say how the
+  sheet lies. Only lines that are parallel on the paper do.
+
