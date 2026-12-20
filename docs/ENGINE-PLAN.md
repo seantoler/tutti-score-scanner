@@ -449,6 +449,44 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
   with a strip of p. 40 down its left side and its outer edge and page number cut off. Words and marks of the
   facing page also show at the edge of other pages. The sheet's own edges (the fold, the paper's edge) should
   be found before the model sees the photo.
+- **Started Dec 20, 2026 (Sean: "Let's go with your recommendation of the one-photo page model").**
+  - *Its measure:* `engine/tools/against_pdf.py`. The ruler measures lines of music; this measures everything
+    printed (words, pictures, boxes, notes): several hundred small patches of print a page are matched with
+    the PDF's page, the best fit of the whole page is taken out, and what is left is reported. It is taken out
+    three ways (the page moved, turned and sized; also stretched; also tilted as from a camera), which says
+    how much of a page's fault is a fault of the page as a whole.
+  - *Where today's pages stand* (typical / 95 in 100, pixels at 300 dpi; the bar in section 1 is 2 / 5):
+
+    | Set | Moved, turned, sized | Also stretched | Also tilted |
+    | --- | --- | --- | --- |
+    | Into the Woods (6 pages) | 6.0 / 17.7 | 4.5 / 17.6 | 3.7 / 14.9 |
+    | I Know Things Now (5) | 7.9 / 31.4 | 6.8 / 26.2 | 4.2 / 15.9 |
+    | Getting to Know You (3) | 9.3 / 27.3 | 7.9 / 19.3 | 5.7 / 17.9 |
+    | What If (5) | 5.8 / 20.6 | 5.0 / 19.8 | 3.3 / 11.8 |
+    | Piano Unit 5 (6) | 16.6 / 46.9 | 13.4 / 48.8 | 8.0 / 31.4 |
+    | Piano Unit 6, Pixel, Dec 20 (4) | 18.2 / 79.2 | 14.8 / 61.1 | 5.3 / 28.8 |
+    | Piano Unit 6, iPad, Dec 20 (2) | 20.1 / 50.9 | 10.6 / 35.0 | 4.6 / 22.4 |
+
+    On the method-book pages two thirds or more of the miss is a fault of the page as a whole (18 → 5 once a
+    tilt is allowed); on pages of music about a third to a half (6–9 → 3–6). What is left after that, 3 to 8
+    px, is local: print pushed about within the page.
+  - *Why the page as a whole is off:* the joint correction stands lines upright and level, place by place. It
+    says nothing about how far apart things should be: a page seen at an angle keeps its lines closer together
+    at the far end, and nothing brings them back. A camera and a sheet do say that.
+  - *The build, in steps, each measured with the table above and with the ruler:*
+    1. **The camera and a flat sheet.** From the lines already found (carried back to the photo): the one
+       camera position and sheet that put every staff line level, every barline upright, and every staff's
+       five lines the same distance apart all over the page. Proposed pass: the first column comes down to
+       within 1 px of today's third column on every set, and no line measure of Milestone 2 gets worse.
+    2. **The sheet's own edges and the fold**, so that the facing page's print is left out and this page's
+       print at the binding is kept (the vertical lines of words in Sean's piano book: below).
+    3. **The curl**: the sheet bowed around the binding, fitted to the same lines (and to lines of words,
+       section 11, idea 1). This is where a second photo can later give the shape instead (idea 3).
+  - *Sean's question (Dec 20): the lines of words that run up the page at its edge in the piano book*
+    ("Theory p. 30", "Technique pp. 28, 30"). At the outer edge they come out well. At the binding two things
+    go wrong today: the page's own line comes out leaning and out of place (there is no staff beside it to go
+    by, and the page curls most there), and the facing page's line and footer show on this page (on Unit 6's
+    p. 43: "Theory" and a second "FF1205" at its left edge). Both are faults at the binding: steps 2 and 3.
 
 ### Milestone 5 — Help at the camera
 
@@ -661,7 +699,7 @@ little to the side" for pages that need it.
 | 1 Draw once | Built; **missed its pass numbers** (geometry unchanged, print only a little sharper); kept as groundwork for 2 | Dec 16, 2026 | Waiting for Sean's look and a timing on the Pixel 6 |
 | 2 Joint correction | Built; shared margins added Dec 16 and the dents left by fingers handled Dec 17, each after Sean's scans. Measured with the corrected ruler on 25 pages of five sets: barlines and system lines **within the bar on 24** (one stands 2.1 px to the side in one staff); staff lines on 23 (two read 5.1% and 5.5% against 5%); margins on 22 (a set-in first system comes out set in too little). Sean (Dec 17): consistently better than before; the old row stretch and barline step may be deleted | Dec 17, 2026 | The old row stretch and barline step are deleted. Next: speed (16 s a page on the Pixel 6 in the web app). The bar's 5% and 8 px are still Sean's to set |
 | 3 Line finding | Partly in place (came early with Milestone 2). Dec 18: a staff's five lines vote before its shape is fitted (Sean's piano pages) | | Left: staves that are missed and tilted or faint; small staves; staves not read on a dim photo; which way up on a dim photo; the ruler on long slurs; the found/false count against the PDF |
-| 4 Page model | Not started | | |
+| 4 Page model | **Started** Dec 20: its measure is built (`against_pdf.py`) and today's pages measured (music 6–9 px typical, method-book pages 17–20 px; the bar is 2) | Dec 20, 2026 | Next: step 1, the camera and a flat sheet |
 | 5 Camera help | Not started | | |
 | 6 Print quality | Not started, but for one piece: printed color kept (Dec 18), in the app since Dec 19, always on | | Left from the color step: gray boxes without color; the "Discovery" triangle in the black-and-white export |
 | 7 Trained line finder | Later, optional | | |
