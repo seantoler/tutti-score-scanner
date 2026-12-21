@@ -807,7 +807,7 @@ function flattenPage(src, opt, log) {
           OW = Wr = drawnOn.size[0]; HT = drawnOn.size[1];
           // the lines found on the page as first drawn, carried onto the new page, for the joint correction to tidy with
           const carried = carryLines(drawnOn.fromFirst, { found: lines, wordLines, leans }, spacing * sy);
-          const tidy = solveCorrection(OW, HT, spacing * sy, carried.uprights, carried.staffReadings, carried.staffEnds, log, carried.wordLines, carried.leans);
+          const tidy = solveCorrection(OW, HT, spacing * sy, carried.uprights, carried.staffReadings, carried.staffEnds, log, carried.wordLines, carried.leans, { nearlyStraight: true });
           pageToFlat = tidy ? correctedMap(drawnOn.map, tidy) : drawnOn.map;
           // the page is drawn straight from the photo (sheet-model.js, photoAsFlat)
           straightFromPhoto = photoAsFlat(opt.source.map, { w, h, junk, clips, cutTop, cutBot });
