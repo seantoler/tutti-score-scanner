@@ -14,6 +14,7 @@ import { findWordLines } from './word-lines.js';
 import { letterLeans } from './letter-lean.js';
 import { cameraRespacing } from './page-model.js';
 import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './sheet-model.js';
+import { findSheetEdges } from './sheet-edges.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
@@ -699,11 +700,33 @@ function flattenPage(src, opt, log) {
       // the lines already found are carried onto it, and the joint correction only tidies what the sheet could not
       // explain; the page model's step 1
       // (the camera and a flat sheet) is then not needed. (opt.sheet: false leaves it out, for comparing.)
-      let onSheet = null;
+      let onSheet = null, edgesSeen = null;
       if (opt.sheet !== false) {
         const frame = opt.source.frame || { x: 0, y: 0, w: opt.source.map.photoW, h: opt.source.map.photoH };
-        const fit = fitSheet(sheetEvidence({ found: lines, wordLines, leans, toFlat, toPhoto: opt.source.map }), { frame, lens: opt.lens, pageW: OW }, log);
-        const drawnOn = fit && sheetPage(fit, { toFlat, toPhoto: opt.source.map });
+        const evidence = sheetEvidence({ found: lines, wordLines, leans, toFlat, toPhoto: opt.source.map });
+        // the paper's own edges and the fold (sheet-edges.js), found in the photo around the print (opt.edges: false leaves them out, for comparing)
+        let paperEdges = null;
+        if (opt.edges !== false) {
+          // where this page's print is in the photo: the lines' places; across, out from their middle only as far as they
+          // run without a wide gap (a line of words found on the facing page's strip, beyond the fold, is left out)
+          const xs = [], ys = [];
+          for (const points of [...evidence.level, ...evidence.upright]) for (let k = 0; k < points.length; k += 2) { xs.push(points[k]); ys.push(points[k + 1]); }
+          const reachOf = (values, gap) => {
+            values.sort((a, b) => a - b); if (!values.length) return [0, -1];
+            let low = values.length >> 1, high = low;
+            while (low > 0 && values[low] - values[low - 1] < gap) low--;
+            while (high < values.length - 1 && values[high + 1] - values[high] < gap) high++;
+            return [values[low], values[high]];
+          };
+          const [x0, x1] = reachOf(xs, 0.03 * photo.w), print = { x0, y0: Math.min(...ys), x1, y1: Math.max(...ys) };
+          if (print.x1 > print.x0) {
+            paperEdges = edgesSeen = findSheetEdges(photo.gray, photo.w, photo.h, print);
+            log(`Paper's edges: ${['top', 'bottom', 'left', 'right'].map(side => `${side} ${paperEdges[side] ? paperEdges[side].kind : 'not found'}`).join(', ')}`);
+            evidence.edges = { level: ['top', 'bottom'].filter(side => paperEdges[side]).map(side => paperEdges[side].points), upright: ['left', 'right'].filter(side => paperEdges[side]).map(side => paperEdges[side].points) };
+          }
+        }
+        const fit = fitSheet(evidence, { frame, lens: opt.lens, pageW: OW }, log);
+        const drawnOn = fit && sheetPage(fit, { toFlat, toPhoto: opt.source.map, edges: paperEdges });
         if (fit && !drawnOn) log('Curled sheet: the page could not be laid on it: left out');
         if (drawnOn) {
           const at = [0, 0], firstW = OW, firstH = HT;
@@ -717,12 +740,12 @@ function flattenPage(src, opt, log) {
           pageToFlat = tidy ? correctedMap(drawnOn.map, tidy) : drawnOn.map;
           // the page is drawn straight from the photo (sheet-model.js, photoAsFlat)
           straightFromPhoto = photoAsFlat(opt.source.map, { w, h, junk, clips, cutTop, cutBot });
-          straightened = { ...(tidy ? tidy.stats : {}), staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length, sheet: fit.stats };
+          straightened = { ...(tidy ? tidy.stats : {}), staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length, sheet: { ...fit.stats, endsAt: drawnOn.bounds }, paperEdges };
           onSheet = fit.stats;
         }
       }
       const correction = onSheet ? null : solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log, wordLines, leans);
-      if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
+      if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length, paperEdges: edgesSeen }; }
       // The page model, step 1 (Milestone 4, page-model.js): the same lines, followed back to the photo, say how the
       // camera was held over the sheet; the page is re-spaced along and down to agree (level lines stay level,
       // upright lines upright), and its height follows: the sheet's height against its width is the camera's. opt.lens: the lens's length as on 35 mm film, from the photo's own notes (26 when

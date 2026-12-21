@@ -24,7 +24,7 @@
 //
 // With --model, for comparing (set in the environment): LOG=1 prints what the joint correction and the page model
 // went by on each page; NO_CAMERA=1 leaves the page model out (the page as the joint correction leaves it); NO_WORDS=1 leaves the
-// lines of words out (word-lines.js); NO_LEANS=1 leaves the letters' lean out (letter-lean.js); NO_SHEET=1 leaves the curled sheet out (sheet-model.js); NO_JOINT=1 leaves the joint correction out (the page comes out as the model and the fine pass leave
+// lines of words out (word-lines.js); NO_LEANS=1 leaves the letters' lean out (letter-lean.js); NO_SHEET=1 leaves the curled sheet out (sheet-model.js); NO_EDGES=1 leaves the paper's edges and fold out (sheet-edges.js); NO_JOINT=1 leaves the joint correction out (the page comes out as the model and the fine pass leave
 // it: staff lines level, nothing stood upright); OLD_DRAW=1 also redraws from the model's flat copy, as before
 // the page was drawn once from the photo; FULL_WORKING_COPY=1 cleans the working copy (the page
 // drawn from the flat copy, only used for finding lines) in full, as it was until Dec 17, 2026; EACH_LINE_ALONE=1
@@ -110,8 +110,16 @@ for (const f of files) {
       // frame: where the whole photo lies in the cut-out's pixels (the middle of the whole photo is where the lens looked)
       const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, frame: { x: -crop.x0, y: 0, w: full.w, h: full.h } } : undefined;
       // LOG=1 and NO_JOINT=1: see the top of this file
-      const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model|Curled sheet|Tone:/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
-      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, lens, camera: !process.env.NO_CAMERA, words: !process.env.NO_WORDS, leans: !process.env.NO_LEANS, sheet: !process.env.NO_SHEET, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
+      const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model|Curled sheet|Paper's edges|Tone:/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
+      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, lens, camera: !process.env.NO_CAMERA, words: !process.env.NO_WORDS, leans: !process.env.NO_LEANS, sheet: !process.env.NO_SHEET, edges: !process.env.NO_EDGES, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
+      // EDGES_DUMP=folder: the photo the page was drawn from (a quarter size, gray) and the paper's edges found in it, to look at
+      if (process.env.EDGES_DUMP && source && pg.straightened && pg.straightened.paperEdges) {
+        const q = 4, qw = Math.floor(source.w / q), qh = Math.floor(source.h / q), small = Buffer.alloc(qw * qh);
+        for (let y = 0; y < qh; y++) for (let x = 0; x < qw; x++) { const o = ((y * q) * source.w + x * q) * 4; small[y * qw + x] = (source.rgba[o] + source.rgba[o + 1] + source.rgba[o + 2]) / 3; }
+        const stem = path.join(process.env.EDGES_DUMP, `${path.basename(path.dirname(f))}-${path.basename(f, path.extname(f))}`);
+        fs.writeFileSync(`${stem}.pgm`, Buffer.concat([Buffer.from(`P5 ${qw} ${qh} 255\n`), small]));
+        fs.writeFileSync(`${stem}.json`, JSON.stringify({ q, edges: pg.straightened.paperEdges, endsAt: pg.straightened.sheet ? pg.straightened.sheet.endsAt : null }));
+      }
       if (process.env.LOG) console.log(`  ${path.basename(f)}: lens ${lens || 'not in the photo\'s notes (26 taken)'}`);
       if (process.env.LOG && pg.color) for (const group of pg.color.found) console.log(`  ${path.basename(f)}: color ${group.print ? 'kept' : 'left'}: ${group.cells} cells at ${group.box.join(',')}, step ${group.step.toFixed(2)}, color ${group.color.toFixed(3)}${group.touchesEdge ? ', at the edge' : ''}`);
       out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });
