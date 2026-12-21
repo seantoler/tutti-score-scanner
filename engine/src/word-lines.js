@@ -32,9 +32,11 @@ const STEEPEST = 0.05;         // a line of words leans at most this much anywhe
 
 /* page: Uint8Array, pageW x pageH, 255 = paper. staves: the staves findLines settled on ({ rows, left, right, space,
  * shiftAt }). space: a staff space on the page, px. Returns [{ readings: [{ x, y }], row, left, right, height,
- * footAt(x) }], in order down the page: for each line of words, where the feet of its letters are (x across, y
- * down, to a fraction of a pixel), the row it would be on if it were level (where the middle of its feet is), how
- * far it runs, how tall its letters are (the middle value), and the curve its feet were found to sit on. */
+ * footAt(x), letters }], in order down the page: for each line of words, where the feet of its letters are (x
+ * across, y down, to a fraction of a pixel), the row it would be on if it were level (where the middle of its feet
+ * is), how far it runs, how tall its letters are (the middle value), the curve its feet were found to sit on, and
+ * the boxes of all its letters ({ left, right, top, bottom }; those that hang below the line too), for
+ * letter-lean.js. */
 export function findWordLines(page, pageW, pageH, staves, space) {
   const letters = lettersOn(page, pageW, pageH, staves, space);
   return linesOf(letters, space);
@@ -160,7 +162,7 @@ function fitLine(group, space) {
   for (let x = left; x + 8 <= right; x += 8) if (Math.abs(curve(x + 8) - curve(x)) > 8 * STEEPEST) return null;
   if (on[on.length - 1].x - on[0].x < SHORTEST_LINE * space) return null;
   const feet = on.map(l => l.foot).sort((a, b) => a - b);
-  return { readings: on.map(l => ({ x: l.x, y: l.foot })), row: feet[feet.length >> 1], left, right, height, footAt: curve };
+  return { readings: on.map(l => ({ x: l.x, y: l.foot })), row: feet[feet.length >> 1], left, right, height, footAt: curve, letters: group.map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) };
 }
 
 /* The polynomial of the given degree that best fits values at positions (least squares), positions measured
