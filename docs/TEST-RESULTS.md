@@ -993,3 +993,59 @@ The checks: `npm test` 130 pass (four new tests in `engine/test/letter-lean.test
 PDFs byte for byte as on main; `npm run check:model` 12/12; `npm run check:ruler` 20/25 within the bar, the 3
 known misses, and **2 new misses**: Into the Woods (itw5) p. 4 and I Know Things Now v2 (iktn6) p. 2, each one
 staff line's wobble just over the bar (5.3% and 5.2% of a staff space, against 5%; they were within it).
+
+## Dec 20–21, 2026: the page model's step 3, one curled sheet
+
+Sean, after #49: the paragraphs at the top of p. 40 still struggle; p. 41's last staff is mangled; titles and
+pictures far from any line go wrong. The joint correction straightens each kind of print by its own guides and
+guesses between them; where guides are few, the guess can be wrong. So the page is now treated as what it is: one
+sheet, curling toward the binding, seen by one camera (`engine/src/sheet-model.js`).
+
+**Built.** Every line found on the page as first drawn (staff lines, the feet of lines of words, barlines, the lines
+that start systems as one margin, the staves' right ends as the other, upright words) is carried back to the photo.
+One camera turn (3 numbers) and one curl across the sheet (powers 2 to 5 of the place across; beyond the print it
+carries on straight) are fitted to all of them by least squares, then fitted again without the points that
+disagree. Each point is placed on the paper by following its ray to the curled sheet and measuring along the
+paper's surface. The page is drawn straight from the photo through that sheet; the lines already found are carried
+onto it, and the joint correction only tidies. Left out when there are too few lines, no upright lines (p. 36 came
+out squashed without: level lines alone do not say how the camera was turned), a flat sheet already fits within
+half a pixel, the fit does not settle, or it is no better than flat.
+
+Tried and not kept: (1) finding the lines again on a page drawn through the sheet (one staff was misread there,
+and it cost 1.2 s a page); (2) drawing through the flat picture by running its map backwards (near the flat
+picture's edges the map carries on level, and a staff end bent there); (3) letting the sheet bow down the page as
+well as across: it helped some pages (Into the Woods p. 1) and hurt others (I Know Things Now p. 1, piano p. 42),
+and the lines' fit could not tell which, page by page.
+
+**Against the books' PDFs** (typical / 95 in 100, px at 300 dpi), #49 → now:
+
+| Set | #49 | Now |
+| --- | --- | --- |
+| Piano pp. 42–49 | 10.5 / 39.3 | 5.7 / 22.5 |
+| Piano pp. 36–41 | 12.5 / 45.4 | 3.7 / 38.1 |
+| Unit 6 taken twice | 13.1 / 52.4 | 3.9 / 15.7 |
+| Counting Down, Pixel | 5.5 / 15.8 | 4.8 / 11.8 |
+| Counting Down, iPad | 5.7 / 16.0 | 4.2 / 13.3 |
+| Into the Woods 7 | 3.8 / 10.8 | 3.5 / 19.3 |
+| I Know Things Now 6 | 4.3 / 14.1 | 2.6 / 7.7 |
+| Getting to Know You 1 | 5.0 / 12.3 | 3.2 / 9.2 |
+| What If 1 | 3.5 / 9.1 | 2.0 / 5.9 |
+
+Typical better on all nine; the worst 5 in 100 better on eight. **Worse:** Into the Woods p. 1 (3.4 / 8.8 →
+9.8 / 22.6: the sheet without a bow down the page). Pages where the sheet stepped aside: 2 of 49 (p. 36; one page
+of five level lines). p. 40 is better (28.3 → 15.5 typical) but less than the first version managed (5.2): its
+tidy-up still moves the systems up to 51 px sideways.
+
+The engine plan's pass numbers for this milestone:
+- *The joint correction's largest move at least halved:* **met**. Typical page 37.7 → 10.3 px; worst 137.6 → 50.6.
+- *Milestone 2's numbers on 9 pages in 10* (`npm run check:ruler`): **missed**, 22 of 25 (was 20 of 25 with 3 known
+  misses; those three now pass). New misses: Into the Woods p. 5 and I Know Things Now v2 p. 2, one staff line's
+  wobble 10.0% and 13.3% of a staff space (at a clef and under a beam; nothing shows at full size), and Into the
+  Woods v2 p. 1, margins 12.6 px.
+- *10 s a page or less on the Pixel 6:* not measured here. On the test computer the page takes 7.7 s (7.8 s
+  before): the sheet costs about as much as the page model's step 1 it replaces.
+
+Other checks: `npm test` 133 pass (3 new, `engine/test/sheet-model.test.mjs`); `npm run check` 10/10, PDFs byte
+for byte as on main; `npm run check:model` 12/12. Lines of words level: unchanged within 0.2 px typical; worst line
+on I Know Things Now 1.9 → 4.4 px. Staff lines level: one staff on Unit 6 taken twice 4.1 → 8.1 px worst. Letters'
+lean: lines of upright print over 1.5°, 23 → 22 over eight sets.

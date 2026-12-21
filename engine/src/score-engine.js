@@ -6,13 +6,14 @@
  *   scanner - raw images from an overhead book scanner (CZUR): two-page spreads, darker lines
  * Both were tested blind against CZUR's and vFlat's own processing in Nov 2026 (see docs/TEST-RESULTS.md).
  */
-import { columnMap } from './page-map.js';
+import { columnMap, columnMapAt } from './page-map.js';
 import { drawOnce, grayOf } from './render.js';
 import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
 import { findWordLines } from './word-lines.js';
 import { letterLeans } from './letter-lean.js';
 import { cameraRespacing } from './page-model.js';
+import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './sheet-model.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
@@ -677,6 +678,7 @@ function flattenPage(src, opt, log) {
     // staff line is found (find-lines.js) and one smooth correction in both directions is fitted to them all
     // (solve-page.js). (opt.joint: false leaves it out, to see what it does.)
     let pageToFlat = toFlat;
+    let straightFromPhoto = null;   // { toPhoto, flat } when the page is drawn straight from the photo (the curled sheet)
     // (a page with no staves at all is straightened by its lines of words alone, when it has any)
     if (joint && (staves.length >= 1 || opt.words !== false)) {
       const first = edges.top ? 1 : 0;
@@ -692,7 +694,34 @@ function flattenPage(src, opt, log) {
       // which way the letters of each word lean (letter-lean.js), so that the correction can stand them upright
       // (opt.leans: false leaves it out, for comparing)
       const leans = opt.leans === false || !wordLines.length ? [] : letterLeans(v, OW, HT, wordLines, lines.staves, spacing * sy);
-      const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log, wordLines, leans);
+      // The page model, step 3 (Milestone 4, sheet-model.js): one curled sheet and one camera, fitted to every line
+      // found, carried back to the photo. When it holds, the page is drawn straight from the photo through that sheet,
+      // the lines already found are carried onto it, and the joint correction only tidies what the sheet could not
+      // explain; the page model's step 1
+      // (the camera and a flat sheet) is then not needed. (opt.sheet: false leaves it out, for comparing.)
+      let onSheet = null;
+      if (opt.sheet !== false) {
+        const frame = opt.source.frame || { x: 0, y: 0, w: opt.source.map.photoW, h: opt.source.map.photoH };
+        const fit = fitSheet(sheetEvidence({ found: lines, wordLines, leans, toFlat, toPhoto: opt.source.map }), { frame, lens: opt.lens, pageW: OW }, log);
+        const drawnOn = fit && sheetPage(fit, { toFlat, toPhoto: opt.source.map });
+        if (fit && !drawnOn) log('Curled sheet: the page could not be laid on it: left out');
+        if (drawnOn) {
+          const at = [0, 0], firstW = OW, firstH = HT;
+          // where the print of the page as first drawn has gone (the clean-up looks for the staff lines there)
+          const middleRow = firstH >> 1, middleColumn = firstW >> 1;
+          movedTo = { along: x => { drawnOn.fromFirst(x, middleRow, at); return at[0]; }, down: y => { drawnOn.fromFirst(middleColumn, y, at); return at[1]; } };
+          OW = Wr = drawnOn.size[0]; HT = drawnOn.size[1];
+          // the lines found on the page as first drawn, carried onto the new page, for the joint correction to tidy with
+          const carried = carryLines(drawnOn.fromFirst, { found: lines, wordLines, leans }, spacing * sy);
+          const tidy = solveCorrection(OW, HT, spacing * sy, carried.uprights, carried.staffReadings, carried.staffEnds, log, carried.wordLines, carried.leans);
+          pageToFlat = tidy ? correctedMap(drawnOn.map, tidy) : drawnOn.map;
+          // the page is drawn straight from the photo (sheet-model.js, photoAsFlat)
+          straightFromPhoto = photoAsFlat(opt.source.map, { w, h, junk, clips, cutTop, cutBot });
+          straightened = { ...(tidy ? tidy.stats : {}), staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length, sheet: fit.stats };
+          onSheet = fit.stats;
+        }
+      }
+      const correction = onSheet ? null : solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log, wordLines, leans);
       if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
       // The page model, step 1 (Milestone 4, page-model.js): the same lines, followed back to the photo, say how the
       // camera was held over the sheet; the page is re-spaced along and down to agree (level lines stay level,
@@ -704,11 +733,12 @@ function flattenPage(src, opt, log) {
         if (respaced) { pageToFlat = respaced.map; camera = respaced.stats; movedTo = respaced; OW = Wr = respaced.map.pageW; HT = respaced.map.pageH; }
       }
     }
-    const drawn = drawOnce({ photo, toPhoto: opt.source.map, toFlat: pageToFlat, flat: { w, h, junk, clips, cutTop, cutBot } });
+    const through = straightFromPhoto || { toPhoto: opt.source.map, flat: { w, h, junk, clips, cutTop, cutBot } };
+    const drawn = drawOnce({ photo, toPhoto: through.toPhoto, toFlat: pageToFlat, flat: through.flat });
     v = cleanUp(drawn.out, drawn.bad, drawn.clipOut);
     // opt.keepColor (a trial, docs/TEST-RESULTS.md): printed tints and pictures, found on the finished page and
     // drawn from the photo in color, to be laid over the black-and-white page (color-layer.js)
-    if (opt.keepColor) { log('Looking for printed color'); color = printedColor({ photo: opt.source, toPhoto: opt.source.map, toFlat: pageToFlat, bad: drawn.bad, gray: v }); }
+    if (opt.keepColor) { log('Looking for printed color'); color = printedColor({ photo: opt.source, toPhoto: through.toPhoto, toFlat: pageToFlat, bad: drawn.bad, gray: v }); }
   }
   let ct = HT, cb = 0;
   for (let i = 0; i < v.length; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) { const r = (i / OW) | 0; if (r < ct) ct = r; if (r > cb) cb = r; } }
