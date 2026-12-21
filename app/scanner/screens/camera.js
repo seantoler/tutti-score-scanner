@@ -1,11 +1,15 @@
 // screens/camera.js — the camera that stays open (#/piece/<id>/camera), Doop frame 7.
 //
 // Photos are taken one after another without leaving the screen: the round
-// button takes a photo, the photo joins the piece as its next page, and it
-// is cleaned in the background (cleaner.js) while the next page is turned.
-// At the lower left: the last page taken, as its clean page once that is
-// ready, with how many pages the piece has and how many are still being
-// cleaned. Done goes back to the piece's page.
+// button takes a photo, and the photo joins the piece as its next page. The
+// photos wait to be cleaned until the camera closes (cleaner.js, hold; Sean,
+// Dec 20, 2026: cleaning beside the camera made its picture worse on the
+// Pixel 6). At the lower left: the last page taken, with how many pages the
+// piece has and how many are waiting. Done goes back to the piece's page,
+// and the cleaning begins.
+//
+// Auto's switch sits beside the tip under the picture (Doop frame 7d), so
+// nothing covers the picture but the outline, the message and the ring.
 //
 // The camera itself comes from the host (host.openCamera, host-contract.js):
 // the module never talks to the device's camera directly. Where the host has
@@ -127,6 +131,10 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   const tip = element('p', 'muted scanner-camera-tip', retakeId
     ? 'The new photo replaces the old one once it is cleaned.'
     : 'Fit the whole page in the picture. Fingers on the edges are fine.');
+  // Auto sits beside the tip, under the picture, not over it (Sean, Dec 20, 2026: over the picture's
+  // corner it hid part of the page; Doop frame 7d).
+  const tipRow = element('div', 'scanner-camera-tip-row');
+  tipRow.append(tip, auto);
   // --- The bar: the last page, the round button, Done ---------------------------------
   const bar = element('div', 'scanner-camera-bar');
   const last = element('a', 'scanner-camera-last');
@@ -154,7 +162,11 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     shutter.setAttribute('aria-label', 'Take the new photo');
   }
   bar.append(last, shutter, done);
-  root.append(view, tip, bar);
+  root.append(view, tipRow, bar);
+
+  // While the camera is open, no photo is begun cleaning (cleaner.js, hold): the camera gets the
+  // phone's memory. The photos wait and are cleaned once the camera closes.
+  const letGo = cleaner.hold();
 
   // --- The last page taken ----------------------------------------------------------
   // Where the viewer opens after a retake, or Cancel goes: the page's own number.
@@ -173,7 +185,8 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       cleaningLine.textContent = 'to replace';
     } else {
       pagesLine.textContent = pages.length ? countOf(pages.length, 'page', 'pages') : 'No pages yet';
-      cleaningLine.textContent = cleaning ? `${cleaning} cleaning` : '';
+      const running = cleaner.status().some((entry) => entry.pieceId === pieceId && entry.kind === 'running');
+      cleaningLine.textContent = cleaning ? `${cleaning} ${running ? 'cleaning' : 'waiting'}` : '';
     }
     const newest = retakeId ? pages[retakeIndex] : pages[pages.length - 1];
     // Its clean page once there is one; its photo until then.
@@ -405,7 +418,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     if (opened && opened.view) {
       camera = opened;
       camera.view.classList.add('scanner-camera-picture');
-      frame.append(camera.view, overlay, message, ring, auto);
+      frame.append(camera.view, overlay, message, ring);
       view.replaceChildren(frame);
       // The frame takes the picture's own shape once the camera says what it is.
       const shape = () => {
@@ -444,6 +457,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     pieceId,
     destroy() {
       closed = true;
+      letGo();
       if (looking) clearInterval(looking);
       stopListening();
       if (camera) camera.close();

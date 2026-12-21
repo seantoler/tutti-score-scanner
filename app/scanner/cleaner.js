@@ -14,6 +14,11 @@
 // one that started first. If a worker breaks while two are busy (a phone out of
 // memory), its photo goes back in the queue and the rest are done one at a time.
 //
+// While the camera is open (Sean, Dec 20, 2026: on the Pixel 6 the camera's picture got worse
+// once the first photo began cleaning) the cleaner holds: no new photo is begun, and a worker
+// with nothing to do is closed, so the camera has the phone's memory to itself. A photo already
+// being cleaned is finished. Leaving the camera lets go, and the waiting photos are cleaned then.
+//
 // Nothing is lost if the app is closed mid-way: a page counts as cleaned
 // only once its clean copy is saved, so start() finds every page still
 // waiting and carries on.
@@ -76,6 +81,7 @@ export function createCleaner(host) {
   const laneBusy = [false, false];
   const pieceStarted = new Map(); // pieceId → { at, pages }: when its first waiting photo was begun and how many pages came of it since (for the ?timing total)
   let stopped = false;
+  let holds = 0;                 // how many screens (the camera) ask that no new photo be begun
 
   // --- The workers ------------------------------------------------------------------
   // One worker for each lane. Lane 0's also draws previews and makes PDFs; lane 1's is started only
@@ -464,14 +470,14 @@ export function createCleaner(host) {
   // Starts every lane that is idle while photos wait (one lane, or two with ?two).
   function run() {
     for (let lane = 0; lane < lanes; lane += 1) {
-      if (!laneBusy[lane] && waiting.length > 0 && !stopped) runLane(lane);
+      if (!laneBusy[lane] && waiting.length > 0 && !stopped && !holds) runLane(lane);
     }
   }
 
   async function runLane(lane) {
     laneBusy[lane] = true;
     try {
-      while (waiting.length > 0 && !stopped && lane < lanes) {
+      while (waiting.length > 0 && !stopped && !holds && lane < lanes) {
         const next = waiting.shift();
         let outcome = null;
         try {
@@ -491,7 +497,20 @@ export function createCleaner(host) {
     } finally {
       laneBusy[lane] = false;
       // (a photo may have been put back, or added, just as this lane was leaving)
-      if (waiting.length > 0 && !stopped) run();
+      if (waiting.length > 0 && !stopped && !holds) run();
+      // (held: this worker has nothing left to do, so it is closed to give its memory back)
+      if (holds) closeIdleWorkers();
+    }
+  }
+
+  // Closes each worker that is doing nothing: no photo, no preview, no PDF. A new one starts
+  // (and loads the flattening model again) the next time there is work.
+  function closeIdleWorkers() {
+    for (let lane = 0; lane < workers.length; lane += 1) {
+      if (!workers[lane] || laneBusy[lane]) continue;
+      if ([...answers.values()].some((waiter) => waiter.lane === lane)) continue;
+      workers[lane].terminate();
+      workers[lane] = null;
     }
   }
 
@@ -602,6 +621,19 @@ export function createCleaner(host) {
       }
     },
     status: statusNow,
+    // While held, no new photo is begun (the camera, see above). Returns the function that lets go
+    // (calling it twice lets go once).
+    hold() {
+      holds += 1;
+      closeIdleWorkers();
+      let held = true;
+      return () => {
+        if (!held) return;
+        held = false;
+        holds -= 1;
+        if (!holds) run();
+      };
+    },
     // listener(status, change): change.pieceId says which piece, if one.
     subscribe(listener) {
       listeners.add(listener);

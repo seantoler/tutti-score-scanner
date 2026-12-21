@@ -1317,13 +1317,10 @@
   display: none;
 }
 
-/* Auto capture's switch, at the picture's top right corner. */
+/* Auto capture's switch, beside the tip under the picture (Doop frame 7d). */
 .score-scanner .scanner-camera-auto {
-  position: absolute;
-  top: var(--space-small);
-  right: var(--space-small);
+  flex: none;
   min-height: var(--scanner-bar-button);
-  background: var(--color-surface);
 }
 
 /* Where the camera was told to focus: a ring that tightens and fades. */
@@ -1361,11 +1358,23 @@
   text-align: center;
 }
 
-.score-scanner .scanner-camera-tip {
-  margin: 0;
+.score-scanner .scanner-camera-tip-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
   padding: var(--space-small) var(--space);
+}
+
+.score-scanner .scanner-camera-tip {
+  flex: 1;
+  margin: 0;
   font-size: var(--text-small);
   text-align: center;
+}
+
+/* With Auto beside it, the tip starts at the left. */
+.score-scanner .scanner-camera-tip-row:has(.scanner-camera-auto:not([hidden])) .scanner-camera-tip {
+  text-align: start;
 }
 
 .score-scanner .scanner-camera-bar {

@@ -230,3 +230,9 @@ Three small things Sean asked for after the color step.
 
 Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-letter title: the menu as designed; page 1 turned in the large view, on the Photo tab, on the piece's page and in the PDF; turned back, the same files as before; the `.zip` named with 60 letters and unpacking cleanly; Auto off after closing and opening the app. `npm test` 109 of 109. Not tried on the phone or the iPad.
 
+
+## The camera waits to clean, and Auto moves under the picture (Dec 20, 2026; Doop frame 7d, a draft built at Sean's word)
+
+- Sean: on the Pixel 6, after the first photo the camera's picture got much worse, perhaps from low memory. Cleaning a photo runs beside the camera and takes a lot of the phone. Now, while the camera is open, no photo is begun cleaning (`cleaner.hold()` in cleaner.js), and a cleaning worker with nothing to do is closed so its memory (the flattening model) goes back to the phone. A photo already being cleaned when the camera opens is finished. The lower left says "2 waiting"; the top bar "2 pages waiting". Done (or Back) lets go, and cleaning begins. The first page after the camera takes a few seconds longer, as the model loads again.
+- Sean: the Auto button covered the picture's top corner. It now sits beside the tip under the picture, the tip moving to the left (Doop frame 7d, a draft).
+- Tried in a phone-sized Chrome with a made-up camera: two photos taken, no cleaning worker started while the camera was open, "2 waiting" shown, cleaning began after Done. Needs Sean's Pixel 6: whether the picture now stays good after the first photo.
