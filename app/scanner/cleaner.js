@@ -15,9 +15,13 @@
 // memory), its photo goes back in the queue and the rest are done one at a time.
 //
 // While the camera is open (Sean, Dec 20, 2026: on the Pixel 6 the camera's picture got worse
-// once the first photo began cleaning) the cleaner holds: no new photo is begun, and a worker
-// with nothing to do is closed, so the camera has the phone's memory to itself. A photo already
-// being cleaned is finished. Leaving the camera lets go, and the waiting photos are cleaned then.
+// once the first photo began cleaning, with the model on four cores) the cleaner goes gently:
+// photos are cleaned one at a time with the flattening model on one core, so the camera keeps the
+// rest of the phone. (Holding all cleaning until the camera closed was tried first: for a whole
+// book nothing would be cleaned until the end.) A worker started with more cores is closed when
+// the camera opens, once it has nothing to do, and one with one core when the camera closes; a
+// photo already being cleaned is finished on the worker it began on. A page cleaned gently comes
+// out exactly as one cleaned with four cores; only the time differs (docs/ENGINE-PLAN.md, speed).
 //
 // Nothing is lost if the app is closed mid-way: a page counts as cleaned
 // only once its clean copy is saved, so start() finds every page still
@@ -81,7 +85,9 @@ export function createCleaner(host) {
   const laneBusy = [false, false];
   const pieceStarted = new Map(); // pieceId → { at, pages }: when its first waiting photo was begun and how many pages came of it since (for the ?timing total)
   let stopped = false;
-  let holds = 0;                 // how many screens (the camera) ask that no new photo be begun
+  let gentleness = 0;            // how many screens (the camera) ask for gentle cleaning (one photo, one core)
+  const workerThreads = [0, 0];  // the threads each lane's worker was started for (THREADS, or 1 when gentle)
+  const threadsNow = () => (gentleness ? 1 : THREADS);
 
   // --- The workers ------------------------------------------------------------------
   // One worker for each lane. Lane 0's also draws previews and makes PDFs; lane 1's is started only
@@ -122,7 +128,16 @@ export function createCleaner(host) {
   }
 
   function ask(message, onProgress = () => {}, handOver = [], lane = 0) {
-    if (!workers[lane]) startWorker(lane);
+    // A photo to clean, on a worker whose model was started for another number of cores (the camera
+    // opened or closed since): a fresh worker, when this one is doing nothing else.
+    if (message.type === 'clean' && workers[lane] && workerThreads[lane] !== message.threads && !waitingOn(lane)) {
+      workers[lane].terminate();
+      workers[lane] = null;
+    }
+    if (!workers[lane]) {
+      startWorker(lane);
+      workerThreads[lane] = message.threads === undefined ? THREADS : message.threads;
+    }
     jobCount += 1;
     const job = jobCount;
     return new Promise((resolve, reject) => {
@@ -271,7 +286,7 @@ export function createCleaner(host) {
       failure = 'Its photo is missing.';
     } else {
       try {
-        answer = await ask({ type: 'clean', photo, otherWidths, onePass: ONE_PASS, threads: THREADS }, (fraction) => {
+        answer = await ask({ type: 'clean', photo, otherWidths, onePass: ONE_PASS, threads: threadsNow() }, (fraction) => {
           task.fraction = fraction;
           tell({ pieceId, progress: true });
         }, [], lane);
@@ -470,14 +485,15 @@ export function createCleaner(host) {
   // Starts every lane that is idle while photos wait (one lane, or two with ?two).
   function run() {
     for (let lane = 0; lane < lanes; lane += 1) {
-      if (!laneBusy[lane] && waiting.length > 0 && !stopped && !holds) runLane(lane);
+      if (gentleness && lane > 0) break;   // (gently: one photo at a time)
+      if (!laneBusy[lane] && waiting.length > 0 && !stopped) runLane(lane);
     }
   }
 
   async function runLane(lane) {
     laneBusy[lane] = true;
     try {
-      while (waiting.length > 0 && !stopped && !holds && lane < lanes) {
+      while (waiting.length > 0 && !stopped && lane < lanes && !(gentleness && lane > 0)) {
         const next = waiting.shift();
         let outcome = null;
         try {
@@ -497,18 +513,28 @@ export function createCleaner(host) {
     } finally {
       laneBusy[lane] = false;
       // (a photo may have been put back, or added, just as this lane was leaving)
-      if (waiting.length > 0 && !stopped && !holds) run();
-      // (held: this worker has nothing left to do, so it is closed to give its memory back)
-      if (holds) closeIdleWorkers();
+      if (waiting.length > 0 && !stopped) run();
+      // (a worker whose model was started for another number of cores is closed once it is free)
+      closeIdleWorkers(true);
     }
   }
 
-  // Closes each worker that is doing nothing: no photo, no preview, no PDF. A new one starts
-  // (and loads the flattening model again) the next time there is work.
-  function closeIdleWorkers() {
+  // True while a lane's worker is working on something: a photo, a preview, a PDF.
+  function waitingOn(lane) {
+    return [...answers.values()].some((waiter) => waiter.lane === lane);
+  }
+  // ...or while its lane is between two photos.
+  function busyWorker(lane) {
+    return laneBusy[lane] || waitingOn(lane);
+  }
+
+  // Closes the workers that are doing nothing (onlyOutOfStep: only those whose model was started for
+  // another number of cores than cleaning uses now). A new one starts, and loads the flattening model
+  // again, the next time there is work.
+  function closeIdleWorkers(onlyOutOfStep = false) {
     for (let lane = 0; lane < workers.length; lane += 1) {
-      if (!workers[lane] || laneBusy[lane]) continue;
-      if ([...answers.values()].some((waiter) => waiter.lane === lane)) continue;
+      if (!workers[lane] || busyWorker(lane)) continue;
+      if (onlyOutOfStep && workerThreads[lane] === threadsNow()) continue;
       workers[lane].terminate();
       workers[lane] = null;
     }
@@ -621,17 +647,17 @@ export function createCleaner(host) {
       }
     },
     status: statusNow,
-    // While held, no new photo is begun (the camera, see above). Returns the function that lets go
-    // (calling it twice lets go once).
-    hold() {
-      holds += 1;
-      closeIdleWorkers();
-      let held = true;
+    // Gentle cleaning while the camera is open (see above): one photo at a time, the model on one core.
+    // Returns the function that ends it (calling it twice ends it once).
+    gently() {
+      gentleness += 1;
+      closeIdleWorkers(true);
+      let on = true;
       return () => {
-        if (!held) return;
-        held = false;
-        holds -= 1;
-        if (!holds) run();
+        if (!on) return;
+        on = false;
+        gentleness -= 1;
+        if (!gentleness) { closeIdleWorkers(true); run(); }
       };
     },
     // listener(status, change): change.pieceId says which piece, if one.

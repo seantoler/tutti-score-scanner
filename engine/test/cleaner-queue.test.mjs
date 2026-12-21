@@ -9,7 +9,7 @@ const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mill
 // A stand-in for the cleaning worker. Every worker made is kept in `made`; `busy` counts photos being
 // cleaned across all of them, and `mostBusy` remembers the most at once.
 function standInWorkers() {
-  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: null };
+  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: null, threadsAsked: [] };
   class StandInWorker {
     constructor() { this.lane = state.made.length; state.made.push(this); this.ended = false; }
     postMessage(message) {
@@ -24,6 +24,7 @@ function standInWorkers() {
       }
       if (message.type === 'pdf') { state.pdfAsked = message; setTimeout(() => this.answer({ job: message.job, type: 'pdf', pdf: new Blob(['pdf']) }), 2); return; }
       if (message.type !== 'clean') return;
+      state.threadsAsked.push({ worker: state.made.indexOf(this), threads: message.threads });
       state.busy += 1; state.mostBusy = Math.max(state.mostBusy, state.busy);
       // (asked for in a test: this worker breaks, as a phone's does when it runs out of memory)
       if (state.breakNext !== null && state.breakNext === state.made.indexOf(this) && state.busy === 2) {
@@ -213,3 +214,34 @@ test('a page turned once: rotation moves by half a turn and the page says it was
   assert.deepEqual([...new Uint8Array(await (await host.files.get(page.cleanKey)).arrayBuffer())], [3, 2, 1]);
 });
 
+
+test('while the camera is open, photos are cleaned gently: one at a time, the model on one core; afterwards as before', async () => {
+  const { state, StandInWorker } = standInWorkers();
+  globalThis.Worker = StandInWorker; globalThis.location = { search: '?two' };
+  copy += 1;
+  const { createCleaner } = await import(`../../app/scanner/cleaner.js?copy=${copy}`);
+  const host = standInHost(pieceOf(4));
+  const cleaner = createCleaner(host);
+  const done = async () => { for (let tries = 0; tries < 400; tries++) { await wait(10); if (cleaner.status().every((entry) => entry.kind === 'ended') && cleaner.status().length > 0) break; } };
+  const gentle = cleaner.gently();   // (the camera opens)
+  await cleaner.start();
+  await done();
+  assert.ok(host.pieces.get('piece-1').pages.every((page) => page.cleanKey && !page.failed), 'every photo was cleaned while the camera was open');
+  assert.equal(state.mostBusy, 1, 'one photo at a time, even with ?two');
+  assert.ok(state.threadsAsked.length === 4 && state.threadsAsked.every((asked) => asked.threads === 1), 'the model on one core');
+  const gentleWorker = state.threadsAsked[0].worker;
+  gentle(); gentle();   // (the camera closes; a second call changes nothing)
+  assert.ok(state.made[gentleWorker].ended, 'the one-core worker is closed once the camera closes');
+  // more photos after the camera closed: cleaned as before, on a fresh worker
+  const piece = host.pieces.get('piece-1');
+  for (let number = 5; number <= 8; number++) { piece.pages.push({ id: `page-${number}`, photoKey: `photo-${number}` }); await host.files.put(`photo-${number}`, new Blob(['photo'])); }
+  state.mostBusy = 0;
+  await cleaner.add('piece-1');
+  await done();
+  const after = state.threadsAsked.slice(4);
+  assert.equal(after.length, 4);
+  assert.ok(after.every((asked) => asked.threads === 0 && asked.worker !== gentleWorker), 'as many cores as before, on other workers');
+  assert.equal(state.mostBusy, 2, 'two at once again with ?two');
+  cleaner.stop();
+  delete globalThis.Worker; delete globalThis.location;
+});
