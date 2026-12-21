@@ -186,7 +186,9 @@ export function sheetEvidence({ found, wordLines = [], leans = [], toFlat, toPho
 
 /* ---------- the fit ---------- */
 
-/* Fits the sheet and camera. evidence: from sheetEvidence. frame: where the whole photo lies ({ x, y, w, h });
+/* Fits the sheet and camera. evidence: from sheetEvidence. (The paper's own edges and the fold, sheet-edges.js, were
+ * tried as lines here too, Dec 21, 2026: on balance they made pages worse, and with no barlines on the page they
+ * left it smeared; they say where the page ends instead, sheetPage.) frame: where the whole photo lies ({ x, y, w, h });
  * lens: as on 35 mm film (USUAL_LENS when not known); pageW: the page's width in pixels (to say misses in pixels).
  * Returns null (left out), else { sheet, toLens(x, y, out), fromLens(x, y, out), stats }. */
 export function fitSheet({ level, upright, leans }, { frame, lens, pageW }, log = () => {}) {
@@ -323,7 +325,7 @@ export function fitSheet({ level, upright, leans }, { frame, lens, pageW }, log 
  * the photo, see photoAsFlat), fromFirst(x, y, out) (a point of the page as first drawn, onto the new page), size }.
  * (The map does not go through the flat picture: the model's map from the flat picture to the photo cannot be run
  * backwards near the flat picture's edges, where it carries on level, and a page drawn that way bent there.) */
-export function sheetPage(fit, { toFlat, toPhoto }) {
+export function sheetPage(fit, { toFlat, toPhoto, edges = null }) {
   const { pageW, pageH } = toFlat, upper = new Float32Array(2), lower = new Float32Array(2), spot = new Float32Array(2), lens = [0, 0], paper = [0, 0];
   const lastRow = pageH - 1;
   const firstToPaper = (x, y, out) => {
@@ -343,7 +345,21 @@ export function sheetPage(fit, { toFlat, toPhoto }) {
     }
     values.sort((a, b) => a - b); return values[values.length >> 1];
   };
-  const left = edge(0, false, 0), right = edge(pageW - 1, false, 0), top = edge(0, true, 1), bottom = edge(lastRow, true, 1);
+  let left = edge(0, false, 0), right = edge(pageW - 1, false, 0), top = edge(0, true, 1), bottom = edge(lastRow, true, 1);
+  // where the paper's own edges and the fold were found (sheet-edges.js), the page ends there instead: the facing
+  // page beyond the fold is left out, and the page keeps the paper's own margins
+  const found = {};
+  if (edges) for (const [side, at] of [['left', 0], ['right', 0], ['top', 1], ['bottom', 1]]) {
+    if (!edges[side]) continue;
+    const values = [], points = edges[side].points;
+    for (let k = 0; k < points.length; k += 2) { fit.toLens(points[k], points[k + 1], lens); if (fit.sheet.paperOf(lens[0], lens[1], paper)) values.push(paper[at]); }
+    if (values.length < 6) continue;
+    values.sort((a, b) => a - b); found[side] = values[values.length >> 1];
+  }
+  if (found.left !== undefined) left = found.left;
+  if (found.right !== undefined) right = found.right;
+  if (found.top !== undefined) top = found.top;
+  if (found.bottom !== undefined) bottom = found.bottom;
   if (![left, right, top, bottom].every(Number.isFinite) || !(right > left) || !(bottom > top)) return null;
   const size = (pageW - 1) / (right - left), newH = Math.round((bottom - top) * size) + 1;
   const map = columnMap(pageW, newH), seen = [0, 0], photoAt = [0, 0];
@@ -358,7 +374,7 @@ export function sheetPage(fit, { toFlat, toPhoto }) {
     if (!firstToPaper(x, y, paper)) { out[0] = x; out[1] = y * newH / pageH; return false; }
     out[0] = (paper[0] - left) * size; out[1] = (paper[1] - top) * size; return true;
   };
-  return { map, fromFirst, size: [pageW, newH] };
+  return { map, fromFirst, size: [pageW, newH], bounds: Object.keys(found) };
 }
 
 /* For drawing straight from the photo (sheetPage's map): a map from the photo to itself, to stand where the flat

@@ -1,0 +1,277 @@
+/* The paper's own edges and the fold, found in the photo (docs/ENGINE-PLAN.md, Milestone 4, step 2).
+ *
+ * A page in a book is a sheet cut straight on three sides and bound on the fourth. In a phone photo the cut sides
+ * usually show against the table (dark beyond bright paper) and the bound side shows as the fold: a shadowed
+ * valley with the facing page rising bright again beyond it. These are the longest straight lines the paper has, so
+ * they tell the curled sheet (sheet-model.js) its shape where the print has few lines, and they say where the page
+ * ends: the facing page's strip is left out at the fold, and the page keeps its own margins.
+ *
+ * How: the photo is looked at four times smaller. Across each row, outward from the print on either side, and down
+ * each column, outward from the print above and below:
+ *
+ *   an edge     the paper gives way to something dark (darker than DARK of the paper) that stays dark;
+ *   a fold      the paper darkens into a valley (deeper than VALLEY of the paper) and is bright again beyond it.
+ *
+ * Each side keeps the kind most of its rows agree on; a smooth curve is fitted to those places, again without the
+ * ones far from it (a finger, a clip, a shadow), and each place is then found to the pixel in the full photo.
+ * A side where too few rows agree, or whose curve runs into the print, is not found.
+ *
+ * Plain JavaScript, no dependencies; safe in a worker.
+ */
+
+import { gridMapRow } from './page-map.js';
+
+const SMALL = 4;            // the photo is looked at this many times smaller
+const DARK = 0.62;          // beyond an edge, the brightness falls below this share of the paper's...
+const STAYS_DARK = 0.04;    // ...and stays there for at least this share of the photo's width
+const VALLEY = 0.85;        // a fold's valley is darker than this share of the paper...
+const RISES = 0.88;         // ...and beyond it the facing page comes back above this share
+const FOLD_REACH = 0.2;     // the facing page comes back within this share of the photo's width
+const FOLD_WIDE = 4;        // small pixels: a fold's valley is at least this wide (a line of small print beside the page is not)
+const LEAST_SHARE = 0.35;   // a side is found when at least this share of its rows or columns agree...
+const LEAST_SPAN = 0.5;     // ...over at least this share of the print's height (or width)
+const OFF_CURVE = 3;        // small pixels: a place this far from its side's curve is not on it
+const CLEAR_OF_PRINT = 0.005; // an edge or fold lies outside the print by at least this share of the photo's width
+// A fold that shows only as a crease (no shadow): looked for band by band down the page, beside the print on a side
+// where no edge was found, as the first place where the paper is darker all the way down the band than just
+// either side of it (the middle value down the band: a column of side text, broken into letters, does not darken it).
+const BANDS = 16;           // the page's height in this many bands (fingers holding the book at the fold cover some of them)
+const LEAST_BANDS = 5;      // a crease shows in at least this many bands, on one smooth curve
+const CREASE = 0.035;       // a crease is this share of the paper darker than the paper just either side of it...
+const CREASE_SIDE = 6;      // ...that many small pixels away
+const CREASE_REACH = 0.22;  // looked for within this share of the photo's width beyond the print
+const CREASE_LIGHT = 0.7;   // a crease is shading: the paper stays above this share of its brightness there (a printed line, a box's border, is darker)
+const FOLD_LEAN = 0.08;     // a fold runs nearly straight up and down the page (it leans at most this much: about 5 degrees)
+const STEP = 0.07;          // or the fold shows as a step: the facing page lies at another angle to the light, this share brighter or darker
+
+/* gray: Uint8Array, w x h (the upright photo). print: { x0, y0, x1, y1 }, where the print is in the photo.
+ * Returns { top, bottom, left, right }: for each side null, or { kind: 'edge' | 'fold', points: [x, y, ...] }
+ * (places in the photo, along the side, about every 8 photo pixels). */
+export function findSheetEdges(gray, w, h, print) {
+  const sw = Math.floor(w / SMALL), sh = Math.floor(h / SMALL), small = new Float32Array(sw * sh);
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+    let sum = 0; for (let j = 0; j < SMALL; j++) { const o = (y * SMALL + j) * w + x * SMALL; for (let i = 0; i < SMALL; i++) sum += gray[o + i]; }
+    small[y * sw + x] = sum / (SMALL * SMALL);
+  }
+  const box = { x0: Math.max(0, Math.floor(print.x0 / SMALL)), y0: Math.max(0, Math.floor(print.y0 / SMALL)), x1: Math.min(sw - 1, Math.ceil(print.x1 / SMALL)), y1: Math.min(sh - 1, Math.ceil(print.y1 / SMALL)) };
+  if (box.x1 - box.x0 < 20 || box.y1 - box.y0 < 20) return { top: null, bottom: null, left: null, right: null };
+  // the paper's brightness: a bright share of what lies within the print (paper between the notes)
+  const inside = [];
+  for (let y = box.y0; y <= box.y1; y += 3) for (let x = box.x0; x <= box.x1; x += 3) inside.push(small[y * sw + x]);
+  inside.sort((a, b) => a - b);
+  const paper = inside[Math.floor(0.85 * inside.length)];
+  // one scan: the brightness along a line outward from the print (smoothed over five small pixels), and what it meets
+  const scan = (valueAt, start, end, across) => {
+    const step = end > start ? 1 : -1, values = [];
+    for (let p = start; p !== end + step; p += step) values.push(valueAt(p));
+    const smooth = values.map((_, k) => { let s = 0, n = 0; for (let d = -2; d <= 2; d++) { const v = values[k + d]; if (v !== undefined) { s += v; n++; } } return s / n; });
+    const stays = Math.max(3, Math.round(STAYS_DARK * across)), reach = Math.round(FOLD_REACH * across);
+    for (let k = 0; k < smooth.length; k++) {
+      if (smooth[k] >= VALLEY * paper) continue;
+      // how far this dip runs (below VALLEY), and its darkest place
+      let end = k; while (end + 1 < smooth.length && smooth[end + 1] < VALLEY * paper) end++;
+      let low = k; for (let j = k; j <= end; j++) if (smooth[j] < smooth[low]) low = j;
+      if (end + 1 < smooth.length) {
+        // the paper comes back after the dip: a fold when the dip is broad and the brightness comes back to the
+        // facing page's within reach; otherwise a line of small print or a mark, passed over
+        let comesBack = -1; for (let j = end + 1; j < Math.min(smooth.length, low + reach); j++) if (smooth[j] > RISES * paper) { comesBack = j; break; }
+        if (comesBack >= 0 && end - k + 1 >= FOLD_WIDE) return { kind: 'fold', at: start + step * low };
+        if (comesBack >= 0 || end - k + 1 < stays) { k = end; continue; }
+      }
+      // an edge: dark that stays dark to the photo's side (or long enough); its place is where the brightness falls fastest
+      if (smooth[low] >= DARK * paper) { k = end; continue; }
+      let steepest = low, most = 0; for (let j = Math.max(1, k - 6); j <= Math.min(smooth.length - 2, low); j++) { const fall = smooth[j - 1] - smooth[j + 1]; if (fall > most) { most = fall; steepest = j; } }
+      return { kind: 'edge', at: start + step * steepest };
+    }
+    return null;
+  };
+  // an edge, from the photo's side inward: the table first (dark), then the paper; the edge is where the brightness
+  // rises fastest. (Looked for from outside so that a picture or a box printed near the page's edge is never met first.)
+  const inward = (valueAt, start, end) => {
+    const step = end > start ? 1 : -1, values = [];
+    for (let p = start; p !== end + step; p += step) values.push(valueAt(p));
+    if (values.length < 8) return null;
+    const smooth = values.map((_, k) => { let s = 0, n = 0; for (let d = -1; d <= 1; d++) { const v = values[k + d]; if (v !== undefined) { s += v; n++; } } return s / n; });
+    if (smooth[0] >= DARK * paper || smooth[1] >= DARK * paper) return null;   // the paper runs off the photo here
+    let k = 0; while (k < smooth.length && smooth[k] < 0.85 * paper) k++;
+    if (k >= smooth.length - 3 || smooth[k + 1] < 0.8 * paper || smooth[k + 2] < 0.8 * paper) return null;
+    let steepest = k, most = 0; for (let j = Math.max(1, k - 6); j <= Math.min(smooth.length - 2, k); j++) { const rise = smooth[j + 1] - smooth[j - 1]; if (rise > most) { most = rise; steepest = j; } }
+    return { kind: 'edge', at: start + step * steepest };
+  };
+  const sides = {
+    left: { rows: true, from: box.x0 - 2, to: 0 },
+    right: { rows: true, from: box.x1 + 2, to: sw - 1 },
+    top: { rows: false, from: box.y0 - 2, to: 0 },
+    bottom: { rows: false, from: box.y1 + 2, to: sh - 1 },
+  };
+  const out = {};
+  // a crease, band by band: { along (the band's middle row), at (its column) } for each band where one shows
+  const creaseOf = name => {
+    const outward = name === 'left' ? -1 : 1, from = name === 'left' ? box.x0 - 3 : box.x1 + 3, reach = Math.round(CREASE_REACH * sw), places = [];
+    const height = (box.y1 - box.y0) / BANDS;
+    for (let band = 0; band < BANDS; band++) {
+      const y0 = Math.round(box.y0 + band * height), y1 = Math.round(box.y0 + (band + 1) * height);
+      const profile = [];
+      for (let d = 0; d <= reach; d++) {
+        const x = from + outward * d; if (x < 0 || x >= sw) break;
+        const column = []; for (let y = y0; y < y1; y++) column.push(small[y * sw + x]);
+        column.sort((a, b) => a - b); profile.push(column[column.length >> 1] / paper);
+      }
+      for (let d = CREASE_SIDE; d < profile.length - CREASE_SIDE; d++) {
+        const before = profile[d - CREASE_SIDE], after = profile[d + CREASE_SIDE], here = profile[d];
+        // (the paper either side may be shaded where the page curls into the binding, but not as dark as a finger)
+        if (before < 0.6 || after < 0.6) continue;
+        const dip = here === Math.min(profile[d - 1], here, profile[d + 1]) && before - here >= CREASE && after - here >= CREASE && here > CREASE_LIGHT;
+        const rise = profile[d + 2] - profile[d - 2], steepest = d >= 3 && d + 3 < profile.length && Math.abs(rise) >= Math.abs(profile[d + 1] - profile[d - 3]) && Math.abs(rise) >= Math.abs(profile[d + 3] - profile[d - 1]);
+        // (a step: the brightness changes here, by most of the difference between the two sides, and they stay apart)
+        const step = steepest && Math.abs(after - before) >= STEP && Math.abs(rise) >= 0.6 * Math.abs(after - before) && Math.sign(rise) === Math.sign(after - before);
+        if (dip || step) { places.push({ along: (y0 + y1) / 2, at: from + outward * d, band }); d += 2; }
+      }
+    }
+    return places;
+  };
+  // a crease-fold on a side: every band offers its places (the fold, but also side text, the facing page's print);
+  // the fold is the straight run through places of at least LEAST_BANDS bands, the one nearest the print; then a
+  // gentle curve through its places, and row by row the darkest place near that curve in the full photo
+  const creaseFold = name => {
+    const all = creaseOf(name), outward = name === 'left' ? -1 : 1;
+    if (new Set(all.map(p => p.band)).size < LEAST_BANDS) return null;
+    let best = null;
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
+      const a = all[i], b = all[j]; if (a.band === b.band) continue;
+      const slope = (b.at - a.at) / (b.along - a.along); if (Math.abs(slope) > FOLD_LEAN) continue;   // (a fold runs up and down the page)
+      const on = all.filter(p => Math.abs(a.at + slope * (p.along - a.along) - p.at) <= OFF_CURVE), bands = new Set(on.map(p => p.band)).size;
+      if (bands < LEAST_BANDS) continue;
+      const middle = on.reduce((sum, p) => sum + p.at, 0) / on.length;
+      if (!best || middle * outward < best.middle * outward - OFF_CURVE || (Math.abs(middle - best.middle) <= OFF_CURVE && bands > best.bands)) best = { on, middle, bands };
+    }
+    if (!best) return null;
+    let places = best.on, curve = null;
+    for (let round = 0; round < 2; round++) {
+      curve = quadratic(places.map(p => p.along), places.map(p => p.at));
+      if (!curve) return null;
+      places = all.filter(p => Math.abs(p.at - curve(p.along)) <= OFF_CURVE);
+    }
+    if (new Set(places.map(p => p.band)).size < LEAST_BANDS) return null;
+    // ...and the fold lies wholly beyond the print
+    const printSide = name === 'left' ? box.x0 : box.x1;
+    for (let y = box.y0; y <= box.y1; y += 4) if ((curve(y) - printSide) * outward < CLEAR_OF_PRINT * sw) return null;
+    const points = [];
+    for (let y = box.y0 * SMALL; y <= box.y1 * SMALL; y += 8) {
+      const centre = curve(y / SMALL) * SMALL + SMALL / 2; let best = NaN, lowest = Infinity;
+      for (let d = -2 * SMALL; d <= 2 * SMALL; d++) {
+        const x = Math.round(centre + d); if (x < 3 || x >= w - 3) continue;
+        let sum = 0; for (let k = -3; k <= 3; k++) for (let j = -1; j <= 1; j++) sum += gray[(y + k) * w + x + j];
+        if (sum < lowest) { lowest = sum; best = x; }
+      }
+      // (a row where the darkest place is far from the curve, or as dark as ink or a finger, says nothing)
+      if (Number.isFinite(best) && Math.abs(best - centre) <= 1.5 * SMALL && lowest / 21 > 0.6 * paper) points.push(best, y);
+    }
+    return points.length >= 24 ? { kind: 'fold', points } : null;
+  };
+  // on the left and right, the fold first: beyond a fold lies the facing page, whose own far edge must not be taken
+  // for this page's. A book has one fold: when both sides seem to show one (the other is then a shaded box or margin),
+  // the fold is the one with the more paper beyond it, the facing page
+  const folds = { left: creaseFold('left'), right: creaseFold('right') };
+  if (folds.left && folds.right) {
+    const paperBeyond = name => {
+      const fold = folds[name], outward = name === 'left' ? -1 : 1; let count = 0;
+      for (let k = 0; k < fold.points.length; k += 2) {
+        const y = Math.min(sh - 1, Math.floor(fold.points[k + 1] / SMALL)), x0 = Math.floor(fold.points[k] / SMALL);
+        for (let x = x0 + outward; x >= 0 && x < sw; x += outward) if (small[y * sw + x] > 0.8 * paper) count++;
+      }
+      return count / (fold.points.length / 2);
+    };
+    if (paperBeyond('left') >= paperBeyond('right')) folds.right = null; else folds.left = null;
+  }
+  for (const [name, side] of Object.entries(sides)) {
+    if (side.rows && folds[name]) { out[name] = folds[name]; continue; }
+    const found = [], first = side.rows ? box.y0 : box.x0, last = side.rows ? box.y1 : box.x1, across = side.rows ? sw : sh;
+    let tried = 0;
+    if ((side.to - side.from) * (side.to > side.from ? 1 : -1) < 4) { out[name] = null; continue; }
+    for (let along = first; along <= last; along += 2) {
+      tried++;
+      // an edge from outside in (where the table shows at the photo's side); else from the print outward
+      let hit = side.rows ? inward(x => small[along * sw + x], side.to, side.from) : inward(y => small[y * sw + along], side.to, side.from);
+      if (!hit) hit = side.rows ? scan(x => small[along * sw + x], side.from, side.to, across) : scan(y => small[y * sw + along], side.from, side.to, across);
+      if (hit && hit.kind === 'fold') hit = null;   // (folds are looked for band by band, first: creaseFold)
+      if (hit) found.push({ along, at: hit.at, kind: hit.kind });
+    }
+    // the kind most places agree on; a curve through them (place across, by place along), fitted three times
+    const kind = 'edge';
+    let kept = found.filter(place => place.kind === kind);
+    let curve = null;
+    for (let round = 0; round < 3 && kept.length >= 6; round++) {
+      curve = quadratic(kept.map(place => place.along), kept.map(place => place.at));
+      if (!curve) break;
+      kept = found.filter(place => place.kind === kind && Math.abs(place.at - curve(place.along)) <= OFF_CURVE);
+    }
+    const span = kept.length ? (kept[kept.length - 1].along - kept[0].along) / Math.max(1, last - first) : 0;
+    if (!curve || kept.length < LEAST_SHARE * tried || span < LEAST_SPAN) { out[name] = null; continue; }
+    // clear of the print?
+    const clear = CLEAR_OF_PRINT * sw, printSide = side.rows ? (name === 'left' ? box.x0 : box.x1) : (name === 'top' ? box.y0 : box.y1), outward = name === 'left' || name === 'top' ? -1 : 1;
+    if (kept.some(place => (place.at - printSide) * outward < clear)) { out[name] = null; continue; }
+    // each place, to the pixel in the full photo: along the scan, where the brightness falls fastest (an edge) or is
+    // lowest (a fold), within two small pixels of the curve
+    const points = [];
+    for (const place of kept) {
+      const centre = curve(place.along) * SMALL + SMALL / 2, line = place.along * SMALL + SMALL / 2;
+      const value = d => { const x = side.rows ? Math.round(centre + d) : Math.round(line), y = side.rows ? Math.round(line) : Math.round(centre + d); if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return NaN; let s = 0; for (let k = -2; k <= 2; k++) s += side.rows ? gray[(y + k) * w + x] : gray[y * w + x + k]; return s / 5; };
+      let best = 0, bestScore = -Infinity;
+      for (let d = -2 * SMALL; d <= 2 * SMALL; d++) {
+        const score = kind === 'fold' ? -value(d) : outward * (value(d - 1) - value(d + 1));
+        if (score > bestScore) { bestScore = score; best = d; }
+      }
+      if (!Number.isFinite(bestScore)) continue;
+      const at = centre + best;
+      points.push(side.rows ? at : line, side.rows ? line : at);
+    }
+    out[name] = points.length >= 12 ? { kind, points } : null;
+  }
+  return out;
+}
+
+// The quadratic that best fits values at places (least squares): value(place), or null.
+function quadratic(places, values) {
+  const n = places.length; if (n < 3) return null;
+  let mid = 0; for (const p of places) mid += p; mid /= n;
+  let half = 1; for (const p of places) half = Math.max(half, Math.abs(p - mid));
+  const s = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], r = [0, 0, 0];
+  for (let k = 0; k < n; k++) { const t = (places[k] - mid) / half, pw = [1, t, t * t]; for (let i = 0; i < 3; i++) { r[i] += pw[i] * values[k]; for (let j = 0; j < 3; j++) s[i][j] += pw[i] * pw[j]; } }
+  for (let i = 0; i < 3; i++) {
+    let best = i; for (let q = i + 1; q < 3; q++) if (Math.abs(s[q][i]) > Math.abs(s[best][i])) best = q;
+    [s[i], s[best]] = [s[best], s[i]]; [r[i], r[best]] = [r[best], r[i]];
+    if (Math.abs(s[i][i]) < 1e-12) return null;
+    for (let q = 0; q < 3; q++) if (q !== i) { const f = s[q][i] / s[i][i]; for (let j = i; j < 3; j++) s[q][j] -= f * s[i][j]; r[q] -= f * r[i]; }
+  }
+  const c = [r[0] / s[0][0], r[1] / s[1][1], r[2] / s[2][2]];
+  return place => { const t = (place - mid) / half; return c[0] + t * (c[1] + t * c[2]); };
+}
+
+/* Marks the flat picture as junk (to be drawn as paper) wherever it shows the photo beyond the fold: the facing page.
+ * toPhoto: the flat picture -> photo; flat: { w, h, junk }; fold: the fold's places in the photo (from findSheetEdges);
+ * outward: -1 when the fold is at the page's left, 1 at its right. */
+export function beyondFold(toPhoto, flat, fold, outward) {
+  // the fold's column in the photo at each row, by straight lines between its places; past its ends, on at the
+  // lean of one straight line through all its places (the lean of the last two places alone, a few pixels apart,
+  // could run anywhere over the rest of the page)
+  const places = []; for (let k = 0; k < fold.length; k += 2) places.push([fold[k + 1], fold[k]]);
+  places.sort((a, b) => a[0] - b[0]);
+  if (places.length < 2) return;
+  let sy = 0, sx = 0, syy = 0, sxy = 0; for (const [y, x] of places) { sy += y; sx += x; syy += y * y; sxy += x * y; }
+  const n = places.length, spread = syy - sy * sy / n, lean = spread > 0 ? (sxy - sx * sy / n) / spread : 0;
+  const first = places[0], last = places[n - 1];
+  const foldAt = y => {
+    if (y <= first[0]) return first[1] + lean * (y - first[0]);
+    if (y >= last[0]) return last[1] + lean * (y - last[0]);
+    let low = 0, high = n - 1;
+    while (high - low > 1) { const mid = (low + high) >> 1; if (places[mid][0] <= y) low = mid; else high = mid; }
+    const [y0, x0] = places[low], [y1, x1] = places[high]; return y1 > y0 ? x0 + (x1 - x0) * (y - y0) / (y1 - y0) : x0;
+  };
+  const xs = new Float32Array(flat.w), ys = new Float32Array(flat.w), margin = 2;
+  for (let fy = 0; fy < flat.h; fy++) {
+    gridMapRow(toPhoto, fy, flat.w, xs, ys);
+    const o = fy * flat.w;
+    for (let fx = 0; fx < flat.w; fx++) if ((xs[fx] - foldAt(ys[fx])) * outward > margin) flat.junk[o + fx] = 1;
+  }
+}
