@@ -326,3 +326,16 @@ test('the working copy is cleaned only as far as its lines need; the page that i
   let dark = 0; for (let y = 0; y < firstStaff - 40; y++) for (let x = 0; x < page.W; x++) if (page.buf[y * page.W + x] < 128) dark++;
   assert.equal(dark, 0, `${dark} dark pixels are left in the top margin`);
 });
+
+test('on a page already drawn nearly straight, a barline misread into a slur is set aside, not followed', () => {
+  const { page, staves } = marginPage([160, 160, 160], [1440, 1440, 1440]);
+  const lines = findLines(page, WIDTH, HEIGHT, given(staves));
+  // one barline of the middle system read on into a slur that crosses it: its lower half drifts 60 px aside
+  const misread = lines.uprights.find(line => line.sure && !line.start && line.system === lines.systemOf[2]);
+  const top = Math.min(...misread.rows), bottom = Math.max(...misread.rows), half = (top + bottom) / 2;
+  const xs = Float32Array.from(misread.xs, (x, k) => (misread.rows[k] > half ? x + 60 * (misread.rows[k] - half) / (bottom - half) : x));
+  const uprights = lines.uprights.map(line => (line === misread ? { ...line, xs } : line));
+  const tidy = solveCorrection(WIDTH, HEIGHT, SPACE, uprights, lines.staffReadings, lines.staffEnds, () => {}, [], [], { nearlyStraight: true });
+  assert.ok(tidy.stats.uprightsSetAside >= 1, 'the misread line was used');
+  assert.ok(tidy.stats.largestSideways < 3, `the print was moved ${tidy.stats.largestSideways.toFixed(1)} px after the misread line`);
+});

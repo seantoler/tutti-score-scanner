@@ -207,10 +207,23 @@ function sharedMargins(staffEnds, space) {
 /* Sideways: every reading of an upright line lands on that line's own column, and the top of every word that
  * leans lands straight above its feet (leans: from letterLeans, letter-lean.js, the ones that have their say).
  * Returns null (too little to go by), else { at(x, y), used, setAside, largest }. */
-function solveSideways(pageW, pageH, space, uprights, staffEnds, leans = []) {
+function solveSideways(pageW, pageH, space, uprights, staffEnds, leans = [], nearlyStraight = false) {
   // only lines that are surely barlines or system lines: one seen in a single staff of a system of several may be
   // a long stem, a bracket around a time signature...
   let lines = uprights.filter(line => line.sure && line.rows.length >= 8);
+  // On a page already drawn nearly straight (through the curled sheet: only tidying is left), every upright line
+  // stands nearly straight already; one whose readings stray from its own best straight line by more than a staff
+  // space was misread (a barline followed on into a slur that crosses it), and is set aside before it can drag the
+  // print around it over to one column.
+  let crooked = 0;
+  if (nearlyStraight) lines = lines.filter(line => {
+    let n = 0, sr = 0, sx = 0, srr = 0, srx = 0;
+    for (let k = 0; k < line.rows.length; k++) { const r = line.rows[k], x = line.xs[k]; n++; sr += r; sx += x; srr += r * r; srx += r * x; }
+    const spread = srr - sr * sr / n, lean = spread > 0 ? (srx - sr * sx / n) / spread : 0, at = sx / n - lean * sr / n;
+    let worst = 0; for (let k = 0; k < line.rows.length; k++) worst = Math.max(worst, Math.abs(line.xs[k] - at - lean * line.rows[k]));
+    if (worst > space) { crooked++; return false; }
+    return true;
+  });
   // the margins are settled by the usual staves; a staff unlike them (a teacher's duet) follows them: it is brought
   // onto the margin the usual staves agree on, without having a say in where that is (in a photo its ends are often
   // far off, where the page curls toward the binding: its say would drag every other system over too). One whose
@@ -230,7 +243,7 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds, leans = []) {
   // around them; on a page with words and nothing else, the words' knots are held instead.
   const read = new Uint8Array(grid.count), inWords = new Uint8Array(grid.count);
   const termsAt = (x, y, marks = read) => { grid.at(x, y, knots, weights); const terms = new Array(32); for (let n = 0; n < 16; n++) { terms[2 * n] = knots[n]; terms[2 * n + 1] = weights[n]; marks[knots[n]] = 1; } return terms; };
-  let keep = lines.map(line => new Uint8Array(line.rows.length).fill(1)), solution = null, setAside = 0;
+  let keep = lines.map(line => new Uint8Array(line.rows.length).fill(1)), solution = null, setAside = crooked;
   let onLeft = null, onRight = null;   // what stands on each shared margin (for the page model, page-model.js)
   // the staves that follow the margins are brought onto them in one more round, the margins' columns then held
   // where the rounds before put them (held: { left, right })
@@ -314,7 +327,7 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds, leans = []) {
       stays.push(off <= 0.4 * line.rows.length || line.start);
     });
     if (!changed) { if (follow) { followNext(); continue; } break; }   // everything fits: the answer stands
-    setAside = stays.filter(stay => !stay).length;
+    setAside = crooked + stays.filter(stay => !stay).length;
     keep = keep.filter((_, index) => stays[index]); lines = lines.filter((_, index) => stays[index]);
   }
   // the largest move, taken where something was read (the surface runs on past the print, where its size means nothing)
@@ -456,9 +469,9 @@ function levelWords(staves, wordLines, space, log) {
  * print at (x, y) of the page as first drawn is to move right, and down. uprights (null when nothing was moved
  * sideways): the upright lines that were used, and which of them, or which staves' ends, stand on the shared left
  * and right margins ({ lines, onLeft: { lines: [numbers], ends }, onRight }), for the page model (page-model.js). */
-export function solveCorrection(pageW, pageH, space, uprights, staffReadings, staffEnds = [], log = () => {}, wordLines = [], leans = []) {
+export function solveCorrection(pageW, pageH, space, uprights, staffReadings, staffEnds = [], log = () => {}, wordLines = [], leans = [], { nearlyStraight = false } = {}) {
   const standing = leans.filter(word => !word.italic && !word.aside);
-  let sideways = solveSideways(pageW, pageH, space, uprights, staffEnds, standing), upDown = solveUpDown(staffReadings);
+  let sideways = solveSideways(pageW, pageH, space, uprights, staffEnds, standing, nearlyStraight), upDown = solveUpDown(staffReadings);
   // a correction that wants to move something a long way has gone wrong (a false line): that direction is left alone
   if (sideways && sideways.largest > MOST_SIDEWAYS * space) { log(`Sideways correction too large (${sideways.largest.toFixed(1)} px): left out`); sideways = null; }
   if (upDown && upDown.largest > MOST * space) { log(`Up-and-down correction too large (${upDown.largest.toFixed(1)} px): left out`); upDown = null; }

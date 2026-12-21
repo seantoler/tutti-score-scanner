@@ -1154,3 +1154,22 @@ on six sets. Staff lines level: the worst staff a little worse on three sets (Co
 Ruler: 24 of 25 (was 23): Into the Woods v2 p. 1 now passes. I Know Things Now v2 p. 2 still misses, its one
 wobbly staff line now 14.4% of a staff space (was 9.6%). `npm test` 143 pass (1 new: the staves' heights find how
 the camera looked down the page better than without them); `npm run check` 10/10; `npm run check:model` 12/12.
+
+## Dec 21, 2026 (night): a barline misread into a slur (p. 40)
+
+The problem: on p. 40 the tidy-up after the curled sheet moved the right third of the page about 50 px sideways,
+and the page sat 14.5 px (typical) off the PDF. Drawn through the sheet without the tidy-up, it sat 4.3 px off. The
+cause: one "barline" in the second system had been read on into the long slur that crosses it, so its readings ran
+68 px aside over its length; the tidy-up stood that line upright and dragged the print around it with it.
+
+The fix: on a page drawn through the curled sheet, every upright line is nearly straight already, so a line whose
+readings stray from its own best straight line by more than a staff space was misread, and is set aside before the
+tidy-up. On all 49 pages this set aside exactly one line, the one on p. 40.
+
+p. 40: 14.5 / 47.4 → 5.0 / 24.5 px (typical / worst 5 in 100). Piano pp. 36–41 as a set: 3.6 / 38.5 → 3.2 / 25.8.
+Every other page unchanged. The tidy-up's largest move on p. 40: 51.7 → 13.3 px. Ruler 24 of 25, as before.
+`npm test` 144 pass (1 new: a barline misread into a slur is set aside, not followed); `npm run check` 10/10;
+`npm run check:model` 12/12.
+
+Still off on p. 40: its picture and words at the top right sit about 15 px from where the PDF has them (the curl
+near the fold, at the top of the page where there are no staves).
