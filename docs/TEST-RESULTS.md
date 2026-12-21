@@ -988,3 +988,8 @@ past the print instead was tried: barlines between systems no longer came out up
 
 Lines of words level (`level.mjs`, typical / worst): unchanged within 0.2 px on most sets; worst lines on
 Counting Down Pixel 1.3 → 2.1 and I Know Things Now 1.1 → 1.9 px.
+
+The checks: `npm test` 130 pass (four new tests in `engine/test/letter-lean.test.mjs`); `npm run check` 10/10, the
+PDFs byte for byte as on main; `npm run check:model` 12/12; `npm run check:ruler` 20/25 within the bar, the 3
+known misses, and **2 new misses**: Into the Woods (itw5) p. 4 and I Know Things Now v2 (iktn6) p. 2, each one
+staff line's wobble just over the bar (5.3% and 5.2% of a staff space, against 5%; they were within it).
