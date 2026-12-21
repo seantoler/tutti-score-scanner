@@ -31,16 +31,18 @@
  * It is left out where it cannot be trusted: too few lines, a fit that does not settle, or one that is no better
  * than a flat sheet. Plain JavaScript, no dependencies; safe in a worker.
  */
-import { columnMap, columnMapAt, gridMapAt } from './page-map.js';
+import { columnMap, columnMapAt, gridMapAt, gridMapRow } from './page-map.js';
 import { sightOf, meetingDirection, cameraView, USUAL_LENS } from './page-model.js';
 
 const FILM_DIAGONAL = 43.27;     // mm: corner to corner of a frame of 35 mm film
 const EVERY = 4;                 // every 4th reading of a line is enough
-const LEAST_LINES = 8;           // at least this many level and upright lines together
+const LEAST_LINES = 8;           // at least this many level and upright lines together...
+const LEAST_UPRIGHT = 2;         // ...of them at least this many upright (a margin counts as one): level lines alone do not say how the camera was turned
 const ROUNDS = 25;               // the most steps the fit takes each time
 const TRIM = 3;                  // px: after the first fit, points this far from their line (and three times the middle miss) are left out
 const MOST_CURL = 0.12;          // the sheet rises at most this share of the distance to the camera (a book held open is not a tube)
 const BETTER = 0.9;              // the curled sheet must leave at most this share of a flat sheet's miss, or it is not used
+const FLAT_ENOUGH = 0.5;         // px: where a flat sheet already fits this well, there is no curl to find (the flat page model does the rest)
 const LEAN_WEIGHT = 2;           // how much one upright word counts, against one point of a line
 const ARC_STEP = 0.004;          // the paper's surface is measured across in steps this small (in lengths of the camera's distance)
 const ARC_REACH = 2;             // ...out to this far either side of the middle
@@ -188,7 +190,7 @@ export function sheetEvidence({ found, wordLines = [], leans = [], toFlat, toPho
  * lens: as on 35 mm film (USUAL_LENS when not known); pageW: the page's width in pixels (to say misses in pixels).
  * Returns null (left out), else { sheet, toLens(x, y, out), fromLens(x, y, out), stats }. */
 export function fitSheet({ level, upright, leans }, { frame, lens, pageW }, log = () => {}) {
-  if (level.length + upright.length < LEAST_LINES || level.length < 3) { log(`Curled sheet: too few lines (${level.length} level, ${upright.length} upright): left out`); return null; }
+  if (level.length + upright.length < LEAST_LINES || level.length < 3 || upright.length < LEAST_UPRIGHT) { log(`Curled sheet: too few lines (${level.length} level, ${upright.length} upright): left out`); return null; }
   const lensUsed = lens > 0 ? lens : USUAL_LENS;
   const length = Math.hypot(frame.w, frame.h) * lensUsed / FILM_DIAGONAL, middleX = frame.x + (frame.w - 1) / 2, middleY = frame.y + (frame.h - 1) / 2;
   const asLens = points => { const out = new Float64Array(points.length); for (let k = 0; k < points.length; k += 2) { out[k] = (points[k] - middleX) / length; out[k + 1] = (points[k + 1] - middleY) / length; } return out; };
@@ -302,6 +304,7 @@ export function fitSheet({ level, upright, leans }, { frame, lens, pageW }, log 
   const stats = { lens: lensUsed, flatMiss: rms(flat.cost), curledMiss: rms(curled.cost), rise: rising, levelLines: level.length, uprightLines: upright.length, words: leans.length, pointsUsed: counted() };
   const say = `${level.length} level and ${upright.length} upright lines and ${leans.length} upright words; lines miss by ${stats.curledMiss.toFixed(2)} px (a flat sheet: ${stats.flatMiss.toFixed(2)}), the sheet rises ${(100 * rising).toFixed(1)}% of the camera's distance`;
   if (!(rising <= MOST_CURL)) { log(`Curled sheet: ${say}: too curled to believe: left out`); return null; }
+  if (!(stats.flatMiss > FLAT_ENOUGH)) { log(`Curled sheet: ${say}: flat already: left out`); return null; }
   if (!(stats.curledMiss <= BETTER * stats.flatMiss)) { log(`Curled sheet: ${say}: no better than flat: left out`); return null; }
   log(`Curled sheet: ${say}`);
   return {
@@ -316,8 +319,10 @@ export function fitSheet({ level, upright, leans }, { frame, lens, pageW }, log 
 /* The new page and its map. fit: from fitSheet. toFlat, toPhoto: the page as first drawn (pageW x pageH) -> flat
  * picture -> photo. The new page shows the same part of the paper as the page as first drawn (its four edges,
  * carried onto the paper), as wide as it was; its height follows from the paper's shape.
- * Returns { map (new page -> flat picture, a columnMap; places off the flat picture are far outside it),
- * fromFirst(x, y, out) (a point of the page as first drawn, onto the new page), size }. */
+ * Returns { map (new page -> photo, a columnMap holding the photo's own places: the page is drawn straight from
+ * the photo, see photoAsFlat), fromFirst(x, y, out) (a point of the page as first drawn, onto the new page), size }.
+ * (The map does not go through the flat picture: the model's map from the flat picture to the photo cannot be run
+ * backwards near the flat picture's edges, where it carries on level, and a page drawn that way bent there.) */
 export function sheetPage(fit, { toFlat, toPhoto }) {
   const { pageW, pageH } = toFlat, upper = new Float32Array(2), lower = new Float32Array(2), spot = new Float32Array(2), lens = [0, 0], paper = [0, 0];
   const lastRow = pageH - 1;
@@ -341,39 +346,12 @@ export function sheetPage(fit, { toFlat, toPhoto }) {
   const left = edge(0, false, 0), right = edge(pageW - 1, false, 0), top = edge(0, true, 1), bottom = edge(lastRow, true, 1);
   if (![left, right, top, bottom].every(Number.isFinite) || !(right > left) || !(bottom > top)) return null;
   const size = (pageW - 1) / (right - left), newH = Math.round((bottom - top) * size) + 1;
-  // the flat picture's place for each photo place: found by stepping (the model's map runs flat -> photo). Its
-  // slopes are measured over a few pixels, inward (near the flat picture's edges the map carries on level, as the
-  // model leaves it, and a slope taken there would be nothing). Returns false when it did not settle.
-  const { flatW, flatH } = toPhoto, NUDGE = 4;
-  const flatOf = (sx, sy, guess) => {
-    let fx = guess[0], fy = guess[1];
-    for (let step = 0; step < 8; step++) {
-      gridMapAt(toPhoto, fx, fy, spot); const ex = spot[0] - sx, ey = spot[1] - sy;
-      if (Math.abs(ex) < 0.02 && Math.abs(ey) < 0.02) { guess[0] = fx; guess[1] = fy; return true; }
-      const nx = fx < flatW / 2 ? NUDGE : -NUDGE, ny = fy < flatH / 2 ? NUDGE : -NUDGE;
-      gridMapAt(toPhoto, fx + nx, fy, upper); gridMapAt(toPhoto, fx, fy + ny, lower);
-      const a = (upper[0] - spot[0]) / nx, b = (lower[0] - spot[0]) / ny, c = (upper[1] - spot[1]) / nx, d = (lower[1] - spot[1]) / ny, det = a * d - b * c;
-      if (!(Math.abs(det) > 1e-6)) break;
-      fx -= (d * ex - b * ey) / det; fy -= (-c * ex + a * ey) / det;
-      if (!(fx > -60 && fy > -60 && fx < flatW + 60 && fy < flatH + 60)) break;
-    }
-    guess[0] = fx; guess[1] = fy;
-    return Math.abs(spot[0] - sx) < 0.5 && Math.abs(spot[1] - sy) < 0.5;
-  };
-  const map = columnMap(pageW, newH), guess = new Float64Array(2), seen = [0, 0], photoAt = [0, 0];
-  const far = -1e6;
-  // (the first guess for a point: where the page as first drawn has about the same point; then the point above's answer)
-  const firstGuess = (x, row) => { columnMapAt(toFlat, Math.min(pageW - 1, x), Math.min(lastRow, Math.max(0, Math.round(row * pageH / newH))), upper); guess[0] = upper[0]; guess[1] = upper[1]; };
+  const map = columnMap(pageW, newH), seen = [0, 0], photoAt = [0, 0];
   for (let k = 0; k < map.cols; k++) {
-    const x = map.columns[k], u = left + x / size;
-    let settled = false;
+    const u = left + map.columns[k] / size;
     for (let row = 0; row < newH; row++) {
       fit.sheet.seen(u, top + row / size, seen); fit.fromLens(seen[0], seen[1], photoAt);
-      if (!settled) firstGuess(x, row);
-      settled = flatOf(photoAt[0], photoAt[1], guess);
-      if (!settled) { firstGuess(x, row); settled = flatOf(photoAt[0], photoAt[1], guess); }
-      const i = row * map.cols + k, inside = settled && guess[0] > -40 && guess[1] > -40 && guess[0] < flatW + 40 && guess[1] < flatH + 40;
-      map.fx[i] = inside ? guess[0] : far; map.fy[i] = inside ? guess[1] : far;
+      const i = row * map.cols + k; map.fx[i] = photoAt[0]; map.fy[i] = photoAt[1];
     }
   }
   const fromFirst = (x, y, out) => {
@@ -381,4 +359,102 @@ export function sheetPage(fit, { toFlat, toPhoto }) {
     out[0] = (paper[0] - left) * size; out[1] = (paper[1] - top) * size; return true;
   };
   return { map, fromFirst, size: [pageW, newH] };
+}
+
+/* For drawing straight from the photo (sheetPage's map): a map from the photo to itself, to stand where the flat
+ * picture's map to the photo stood, and the flat picture's marks carried into the photo. flat: { w, h, junk, clips,
+ * cutTop, cutBot } as the engine keeps them; toPhoto: the flat picture -> photo. Returns { toPhoto, flat }, shaped as
+ * render.js and color-layer.js take them: what the flat picture does not reach, or marks as junk (a finger, the
+ * next page), is junk in the photo too, and a clip stays a clip. */
+export function photoAsFlat(toPhoto, flat) {
+  const { photoW, photoH } = toPhoto, step = 8;
+  const cols = Math.ceil((photoW - 1) / step) + 1, rows = Math.ceil((photoH - 1) / step) + 1;
+  const px = new Float32Array(cols * rows), py = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { px[r * cols + c] = c * step; py[r * cols + c] = r * step; }
+  const same = { step, cols, rows, px, py, flatW: photoW, flatH: photoH, photoW, photoH };
+  // each pixel of the flat picture, carried to the photo: reached (1), junk (2), a clip (4)
+  const marks = new Uint8Array(photoW * photoH), xs = new Float32Array(flat.w), ys = new Float32Array(flat.w);
+  for (let fy = Math.max(0, Math.ceil(flat.cutTop)); fy <= Math.min(flat.h - 1, Math.floor(flat.cutBot)); fy++) {
+    gridMapRow(toPhoto, fy, flat.w, xs, ys);
+    const o = fy * flat.w;
+    for (let fx = 0; fx < flat.w; fx++) {
+      const x = Math.round(xs[fx]), y = Math.round(ys[fx]);
+      if (x < 0 || y < 0 || x >= photoW || y >= photoH) continue;
+      const i = y * photoW + x;
+      marks[i] |= flat.junk[o + fx] ? (flat.clips[o + fx] ? 6 : 2) : 1;
+    }
+  }
+  // (the flat picture is a little finer than the photo, so it reaches nearly every pixel; a pixel it missed takes
+  // its neighbors' marks)
+  const junk = new Uint8Array(photoW * photoH), clips = new Uint8Array(photoW * photoH);
+  for (let y = 0; y < photoH; y++) for (let x = 0; x < photoW; x++) {
+    const i = y * photoW + x; let m = marks[i];
+    if (!m) for (let dy = -1; dy <= 1 && !m; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && xx >= 0 && yy < photoH && xx < photoW && marks[yy * photoW + xx]) { m = marks[yy * photoW + xx]; break; } }
+    junk[i] = !(m & 1) || (m & 2) ? 1 : 0; clips[i] = m & 4 ? 1 : 0;
+  }
+  return { toPhoto: same, flat: { w: photoW, h: photoH, junk, clips, cutTop: 0, cutBot: photoH - 1 } };
+}
+
+/* ---------- the lines, carried onto the new page ---------- */
+
+/* What the page as first drawn was found to hold, carried onto the page drawn through the sheet (fromFirst: from
+ * sheetPage), for the joint correction to tidy with: there is no need to find it all again. found: from findLines;
+ * wordLines: from findWordLines; leans: from letterLeans; space: a staff space, px. Returns { uprights, staffReadings, staffEnds, wordLines,
+ * leans }, shaped as they were. */
+export function carryLines(fromFirst, { found, wordLines = [], leans = [] }, space) {
+  const at = [0, 0], carried = (x, y) => { fromFirst(x, y, at); return [at[0], at[1]]; };
+  // staff lines: each reading moved; the row each line is to land on, the middle of where its readings now are
+  const byLine = new Map();
+  const staffReadings = found.staffReadings.map(reading => {
+    const [x, y] = carried(reading.x, reading.y), moved = { ...reading, x, y };
+    const key = reading.staff * 5 + reading.line; if (!byLine.has(key)) byLine.set(key, []); byLine.get(key).push(moved);
+    return moved;
+  });
+  for (const readings of byLine.values()) {
+    const ys = readings.map(reading => reading.y).sort((a, b) => a - b), row = ys[ys.length >> 1];
+    for (const reading of readings) reading.row = row;
+  }
+  const uprights = found.uprights.map(line => {
+    const xs = new Float32Array(line.xs.length), rows = new Float32Array(line.rows.length);
+    for (let k = 0; k < xs.length; k++) { const [x, y] = carried(line.xs[k], line.rows[k]); xs[k] = x; rows[k] = y; }
+    return { ...line, xs, rows };
+  });
+  const staffEnds = (found.staffEnds || []).map(end => {
+    const out = { ...end };
+    for (const [side, rowsKey] of [['left', 'rowsLeft'], ['right', 'rowsRight']]) {
+      if (end[side] === null || !end[rowsKey]) continue;
+      const points = end[rowsKey].map(row => carried(end[side], row));
+      out[side] = points.reduce((sum, point) => sum + point[0], 0) / points.length;
+      out[rowsKey] = points.map(point => point[1]);
+    }
+    return out;
+  });
+  const lines = wordLines.map(line => {
+    const readings = line.readings.map(reading => { const [x, y] = carried(reading.x, reading.y); return { x, y }; });
+    const feet = readings.map(reading => reading.y).sort((a, b) => a - b);
+    const [left] = carried(line.left, line.row), [right] = carried(line.right, line.row);
+    const length = right - left, degree = length < 30 * space ? 1 : length < 60 * space ? 2 : 3;   // (as word-lines.js fits it)
+    const footAt = polynomialThrough(readings.map(r => r.x), readings.map(r => r.y), Math.min(degree, Math.max(1, readings.length - 2)), left, right) || (() => feet[feet.length >> 1]);
+    return { ...line, readings, row: feet[feet.length >> 1], left, right, footAt };
+  });
+  const words = leans.map(word => {
+    const [x, bottom] = carried(word.x, word.bottom), [topX, top] = carried(word.x + word.tan * (word.bottom - word.top), word.top);
+    return { ...word, x, bottom, top, tan: (topX - x) / Math.max(1e-6, bottom - top) };
+  });
+  return { uprights, staffReadings, staffEnds, wordLines: lines, leans: words };
+}
+
+// The polynomial of the given degree that best fits values at positions (least squares), measured across
+// [from, to]: value(position), or null.
+function polynomialThrough(positions, values, degree, from, to) {
+  const n = degree + 1, half = Math.max(1, (to - from) / 2), middle = (from + to) / 2;
+  if (positions.length < n) return null;
+  const a = Array.from({ length: n }, () => new Array(n).fill(0)), b = new Array(n).fill(0);
+  positions.forEach((position, k) => {
+    const t = (position - middle) / half, powers = [1]; for (let p = 1; p < n; p++) powers.push(powers[p - 1] * t);
+    for (let i = 0; i < n; i++) { b[i] += powers[i] * values[k]; for (let j = 0; j < n; j++) a[i][j] += powers[i] * powers[j]; }
+  });
+  const c = solveSquare(a, b);
+  if (!c) return null;
+  return position => { const t = (position - middle) / half; let value = 0; for (let p = n - 1; p >= 0; p--) value = value * t + c[p]; return value; };
 }
