@@ -928,3 +928,63 @@ looked at page by page, before beside after: every page whole, nothing cut off; 
 **Also seen (not fixed here):** Counting Down to Christmas through the app on the Pixel comes out about 1 in
 100 too wide for its height on every page (0.7 to 1.7), as Sean's ruler found on two sax pages; the iPad set
 and last night's camera-app photos do not. The lens's length is not it (24, 26 and 40 mm give the same).
+
+## Dec 20, 2026 (night): leaning letters stood upright
+
+Sean, after #48: lines of words now sit level, but on pp. 43, 44, 46, 47 and 49 of the piano book the letters
+themselves lean, "presumably towards or away from the curve of the page"; can that be fixed without
+straightening italics?
+
+**Measured first.** A new measure reads which way the letters of each line of words lean, from the direction of
+their nearly upright edges (checked by leaning a line of the book's own page by known angles: 2° reads 1.9, 4°
+reads 3.5 to 3.6, 8° reads 7.2, 12° reads 11.0; upright print in the books' PDFs reads 0.0, italics 9 to 13).
+On pp. 42 to 49 as merged in #48, 44 of 84 lines of upright print leaned more than 1.5° (p. 49: typically
+−6.9°, up to −12°). Two causes, both found by measuring:
+
+- *Nothing said which way letters stand.* Lines of words only had their feet read; above or below the music
+  there are no barlines to stand anything up.
+- *The correction itself leaned them.* Past the print it read, the sideways correction pulled its moves back
+  to nothing within a few staff spaces (a small cost on every move, everywhere). Where a page leans, the music
+  is moved a long way (30 px and more), and pulling that back to nothing over the words above the first system
+  and below the last leaned them further: p. 49's top lines lean about −4.5° in the first drawing and up to
+  −14° once corrected.
+
+**Built.** `engine/src/letter-lean.js`: each line of words is cut into words; each word's lean is read; a word
+that leans more than 6° further right than the print around it (other lines of words near it, and the music
+near it: stems, barlines) is italic and has no say (italic type leans 10 to 15°; a photo's lean changes
+gradually and tilts everything in a place alike). The joint correction (`solve-page.js`) stands the other words
+upright. And the cost on moving is now paid only where an upright line or a staff's end was read, so past the
+print the correction carries on as it was instead of pulling back. On a page of words and nothing else, the
+words' places are held instead (without that, Unit 5 p. 36 came out black: nothing held the page; a guard now
+leaves the correction out if it ever fails to settle). In the round that brings a teacher's duet onto the
+margins, the margins themselves are now held where the earlier rounds put them, as its comment always said.
+
+**Letters' lean, lines of upright print leaning more than 1.5°** (the books' PDFs: none):
+
+| Set | #48 | Now |
+| --- | --- | --- |
+| Piano pp. 42–49 | 44 of 84 | 8 of 85 |
+| Piano pp. 36–41 | 17 of 73 | 6 of 72 |
+| Counting Down to Christmas, Pixel | 18 of 54 | 7 of 54 |
+| Counting Down to Christmas, iPad | 5 of 54 | 0 of 55 |
+| Into the Woods 7 | 0 of 29 | 0 of 29 |
+| I Know Things Now 6 | 6 of 35 | 1 of 34 |
+| Getting to Know You 1 | 0 of 33 | 1 of 35 |
+| What If 1 | 1 of 35 | 0 of 35 |
+
+Pass number set before building: every upright line within 1.5°. **Missed:** 23 lines on five sets are still
+over it (piano pp. 42–49: p. 43's two lines of counting between systems, −1.4 to −2.6° with an italic "Count:"
+at their start, p. 44's top lines about −2°, p. 48's top lines about −2°; p. 49's lines all within 1.8°, were
+up to −12°). Italics: 22 italic lines found in both the PDF and our page all keep their lean (+8 to +14°; the
+book +6 to +13°). Three more could not be compared (no line found at their place, before or now).
+
+**Against the books' PDFs** (`against_pdf.py`, typical / 95 in 100, px at 300 dpi; #48 → now): piano pp. 42–49
+14.4/47.1 → 10.5/39.3; Counting Down Pixel 6.0/16.9 → 5.5/15.8, iPad 5.9/18.5 → 5.7/16.0; I Know Things Now
+4.5/21.0 → 4.3/14.1; Getting to Know You 5.1/14.5 → 5.0/12.3; What If 3.5/9.5 → 3.5/9.1. **Three sets worse in
+part:** piano pp. 36–41 12.5/41.0 → 12.5/45.4 (p. 40: the music sits better, but the words and picture at the
+top are now a little to the side, 8 to 10 px: the music's lean, carried on above it, was not the paper's);
+Unit 6's two pages taken twice (piano2-v2) 12.1/63.4 → 13.1/52.4; Into the Woods 4.0/9.7 → 3.8/10.8. Holding the lean at nothing
+past the print instead was tried: barlines between systems no longer came out upright, and more lines leaned.
+
+Lines of words level (`level.mjs`, typical / worst): unchanged within 0.2 px on most sets; worst lines on
+Counting Down Pixel 1.3 → 2.1 and I Know Things Now 1.1 → 1.9 px.

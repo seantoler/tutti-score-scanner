@@ -17,6 +17,9 @@
  *
  *                Lines of words (word-lines.js) must come out level as well: each one's own move along its
  *                length is blended in among the staff lines' (levelWords, below).
+ *   letters      the upright strokes of ordinary letters must come out upright too (letter-lean.js): for each
+ *                word that is not italic, the print at its letters' tops must land straight above the print at
+ *                their feet. This is what stands up a block of words with no barlines near it.
  *
  * Both are found by least squares: all these wishes written as equations and solved together, exactly, with
  * readings that turn out not to fit (a note or a slur read with a line, a stem taken for a barline) set aside
@@ -36,7 +39,14 @@ const KNOTS_ALONG = 6, KNOTS_DOWN = 1.5;   // the sideways surface's knots: this
 const BEND_ALONG = 1, BEND_DOWN = 0.1, TWIST = 0.2;
 const LEVEL_BEND = 4;           // how much a bend along a staff line's moves costs, against one reading being 1 px off its row
 const LEVEL_TOGETHER = 4;       // how much it costs for a staff's neighboring lines to move differently
-const SMALL = 0.0005;           // how much moving anything at all costs (keeps the page where it is, where no line says otherwise)
+const SMALL = 0.0005;           // how much moving anything at all costs (keeps the page where it is, where no line says otherwise; up and down)
+// Sideways, the cost of moving is only paid where print was read (Dec 20, 2026): paid everywhere, it pulled the moves
+// back to nothing a few staff spaces past the print, and that pull leaned whatever was printed there (words above the
+// first system and below the last leaned more than in the photo). Past the print only bends cost something, so the
+// correction carries on there as it was: a page that leans, leans on. (Its price: a title or picture far above the
+// music can end up a little to the side, where the lean of the music, carried on, was not the paper's; Dec 20, 2026,
+// docs/TEST-RESULTS.md. Holding the lean at nothing past the print instead was tried and left barlines leaning.)
+const STILL = 1e-8;             // (and a very small cost on every move everywhere, so that the sums stay solvable)
 const OFF_UPRIGHT = 2.5;        // px: a reading this far off its line after the fit is set aside...
 const OFF_LEVEL = 1.0;          // ...and a staff-line reading this far off its row (a note or a slur was read with it)
 const MOST = 3;                 // staff spaces: no up-and-down correction moves anything farther than this, or it is not used
@@ -48,6 +58,7 @@ const WORD_FADE = 3;            // letter heights: beyond its ends, a line of wo
 // are told apart: sharedMargins, below. In staff spaces.
 const SET_IN = 3, STICKS_OUT = 7;
 const ON_MARGIN = 10;           // how firmly the line that starts a system is held to the left margin's column
+const LEAN_WEIGHT = 1;          // how much one word's lean counts, against one reading of an upright line being 1 px off
 const LATTICE_ALONG = 8, LATTICE_DOWN = 2;   // the finished correction is stored every 8 pixels along and every 2 down
 
 // A smooth surface over the page, held by knots (numbered row by row) pitchX apart along and pitchY apart down.
@@ -193,9 +204,10 @@ function sharedMargins(staffEnds, space) {
   return shared;
 }
 
-/* Sideways: every reading of an upright line lands on that line's own column. Returns null (too little to go
- * by), else { at(x, y), used, setAside, largest }. */
-function solveSideways(pageW, pageH, space, uprights, staffEnds) {
+/* Sideways: every reading of an upright line lands on that line's own column, and the top of every word that
+ * leans lands straight above its feet (leans: from letterLeans, letter-lean.js, the ones that have their say).
+ * Returns null (too little to go by), else { at(x, y), used, setAside, largest }. */
+function solveSideways(pageW, pageH, space, uprights, staffEnds, leans = []) {
   // only lines that are surely barlines or system lines: one seen in a single staff of a system of several may be
   // a long stem, a bracket around a time signature...
   let lines = uprights.filter(line => line.sure && line.rows.length >= 8);
@@ -210,10 +222,14 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
     const nearest = margins[side].reduce((best, other) => (!best || Math.abs(other[rows][2] - end[rows][2]) < Math.abs(best[rows][2] - end[rows][2]) ? other : best), null);
     if ((side === 'left' ? 1 : -1) * (end[side] - nearest[side]) <= SET_IN * space) following[side].push(end);
   }
-  if (lines.length < 2 && !margins.left.length && !margins.right.length) return null;
+  if (lines.length < 2 && !margins.left.length && !margins.right.length && !leans.length) return null;
   const grid = surface(pageW, pageH, KNOTS_ALONG * space, KNOTS_DOWN * space), halfBand = 3 * grid.nx + 3, knots = new Int32Array(16), weights = new Float64Array(16), { nx, ny } = grid;
   const valueAt = (solution, x, y) => { grid.at(x, y, knots, weights); let t = 0; for (let n = 0; n < 16; n++) t += weights[n] * solution[knots[n]]; return t; };
-  const termsAt = (x, y) => { grid.at(x, y, knots, weights); const terms = new Array(32); for (let n = 0; n < 16; n++) { terms[2 * n] = knots[n]; terms[2 * n + 1] = weights[n]; } return terms; };
+  // read: 1 for each knot that holds a place where an upright line or a staff's end was read. A word's lean says
+  // which way is upright, not where anything belongs, so its knots (inWords) stay free to move with the print
+  // around them; on a page with words and nothing else, the words' knots are held instead.
+  const read = new Uint8Array(grid.count), inWords = new Uint8Array(grid.count);
+  const termsAt = (x, y, marks = read) => { grid.at(x, y, knots, weights); const terms = new Array(32); for (let n = 0; n < 16; n++) { terms[2 * n] = knots[n]; terms[2 * n + 1] = weights[n]; marks[knots[n]] = 1; } return terms; };
   let keep = lines.map(line => new Uint8Array(line.rows.length).fill(1)), solution = null, setAside = 0;
   let onLeft = null, onRight = null;   // what stands on each shared margin (for the page model, page-model.js)
   // the staves that follow the margins are brought onto them in one more round, the margins' columns then held
@@ -252,6 +268,9 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
       else for (const row of end.rowsRight) system.add(termsAt(end.right, row), -end.right, 1, rightColumn, -1);
     }
     if (held) {   // the staves that follow: onto the margins' columns as they were settled (a start line by its column; else the staff's ends)
+      // (and the columns themselves stay where they were settled: the staves that follow have no say in them)
+      if (margins.left.length) system.add([], held.left, ON_MARGIN, leftColumn, 1);
+      if (margins.right.length) system.add([], held.right, ON_MARGIN, rightColumn, 1);
       const startOfStaff = end => lines.findIndex(line => line.start && line.system === end.system);
       for (const end of following.left) {
         const start = startOfStaff(end);
@@ -261,16 +280,23 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
       for (const end of following.right) for (const row of end.rowsRight) system.add(termsAt(end.right, row), held.right - end.right, 1);
     }
     system.add([], 0, 1e-3, leftColumn, 1); system.add([], 0, 1e-3, rightColumn, 1);
+    // the words: what moves the print at their tops, less what moves it at their feet, takes away their lean
+    for (const word of leans) {
+      const top = termsAt(word.x, word.top, inWords), bottom = termsAt(word.x, word.bottom, inWords);
+      for (let n = 1; n < 32; n += 2) bottom[n] = -bottom[n];
+      system.add(top.concat(bottom), -word.tan * (word.bottom - word.top), LEAN_WEIGHT);
+    }
     onLeft = { lines: [...tied].map(number => startOf.get(number)), ends: margins.left.filter(end => !startOf.has(end.system)) };
     onRight = { lines: [...tiedRight].map(number => endOf.get(number)), ends: margins.right.filter(end => !(endOf.get(end.system) >= 0)) };
     // the cost of bends (each knot against the middle of its two neighbors: along the staves, down the page, and the twist between) and of size
-    const along = Math.sqrt(BEND_ALONG), down = Math.sqrt(BEND_DOWN), twist = Math.sqrt(TWIST), small = Math.sqrt(SMALL);
+    const along = Math.sqrt(BEND_ALONG), down = Math.sqrt(BEND_DOWN), twist = Math.sqrt(TWIST), small = Math.sqrt(SMALL), still = Math.sqrt(STILL);
+    const kept = read.some(Boolean) ? read : inWords;
     for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
       const k = j * nx + i;
       if (i > 0 && i < nx - 1) system.add([k - 1, 1, k, -2, k + 1, 1], 0, along);
       if (j > 0 && j < ny - 1) system.add([k - nx, 1, k, -2, k + nx, 1], 0, down);
       if (i < nx - 1 && j < ny - 1) system.add([k, 1, k + 1, -1, k + nx, -1, k + nx + 1, 1], 0, twist);
-      system.add([k, 1], 0, small);
+      system.add([k, 1], 0, kept[k] ? small : still);
     }
     const answer = system.solve();
     solution = answer.main;
@@ -292,12 +318,14 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds) {
     keep = keep.filter((_, index) => stays[index]); lines = lines.filter((_, index) => stays[index]);
   }
   // the largest move, taken where something was read (the surface runs on past the print, where its size means nothing)
+  if (!solution.every(Number.isFinite)) return null;   // (nothing settled the moves: no correction, rather than a broken one)
   let largest = 0;
   for (const line of lines) for (let k = 0; k < line.rows.length; k += 8) largest = Math.max(largest, Math.abs(valueAt(solution, line.xs[k], line.rows[k])));
   for (const end of margins.left) largest = Math.max(largest, Math.abs(valueAt(solution, end.left, end.rowsLeft[2])));
   for (const end of margins.right) largest = Math.max(largest, Math.abs(valueAt(solution, end.right, end.rowsRight[2])));
   for (const end of following.left) largest = Math.max(largest, Math.abs(valueAt(solution, end.left, end.rowsLeft[2])));
   for (const end of following.right) largest = Math.max(largest, Math.abs(valueAt(solution, end.right, end.rowsRight[2])));
+  for (const word of leans) largest = Math.max(largest, Math.abs(valueAt(solution, word.x, word.top)), Math.abs(valueAt(solution, word.x, word.bottom)));
   const systemsOn = side => new Set([...margins[side], ...following[side]].map(end => end.system)).size;
   return { at: (x, y) => valueAt(solution, x, y), used: lines.length, setAside, largest, systemsOnLeftMargin: systemsOn('left'), systemsOnRightMargin: systemsOn('right'), lines, onLeft, onRight };
 }
@@ -423,13 +451,14 @@ function levelWords(staves, wordLines, space, log) {
 }
 
 /* Works out the correction. uprights, staffReadings and staffEnds: from findLines. space: a staff space on the page, pixels.
- * wordLines: from findWordLines (word-lines.js), or none.
+ * wordLines: from findWordLines (word-lines.js), or none. leans: from letterLeans (letter-lean.js), or none.
  * Returns null when there is nothing to go by, else { sideways(x, y), upDown(x, y), stats, uprights }: how far the
  * print at (x, y) of the page as first drawn is to move right, and down. uprights (null when nothing was moved
  * sideways): the upright lines that were used, and which of them, or which staves' ends, stand on the shared left
  * and right margins ({ lines, onLeft: { lines: [numbers], ends }, onRight }), for the page model (page-model.js). */
-export function solveCorrection(pageW, pageH, space, uprights, staffReadings, staffEnds = [], log = () => {}, wordLines = []) {
-  let sideways = solveSideways(pageW, pageH, space, uprights, staffEnds), upDown = solveUpDown(staffReadings);
+export function solveCorrection(pageW, pageH, space, uprights, staffReadings, staffEnds = [], log = () => {}, wordLines = [], leans = []) {
+  const standing = leans.filter(word => !word.italic && !word.aside);
+  let sideways = solveSideways(pageW, pageH, space, uprights, staffEnds, standing), upDown = solveUpDown(staffReadings);
   // a correction that wants to move something a long way has gone wrong (a false line): that direction is left alone
   if (sideways && sideways.largest > MOST_SIDEWAYS * space) { log(`Sideways correction too large (${sideways.largest.toFixed(1)} px): left out`); sideways = null; }
   if (upDown && upDown.largest > MOST * space) { log(`Up-and-down correction too large (${upDown.largest.toFixed(1)} px): left out`); upDown = null; }
@@ -445,8 +474,9 @@ export function solveCorrection(pageW, pageH, space, uprights, staffReadings, st
     largestSideways: sideways ? sideways.largest : 0, largestUpDown: upDown ? upDown.largest : 0,
     systemsOnLeftMargin: sideways ? sideways.systemsOnLeftMargin : 0, systemsOnRightMargin: sideways ? sideways.systemsOnRightMargin : 0,
     wordLinesUsed: upDown && upDown.words ? upDown.words : 0,
+    wordsStoodUp: sideways ? standing.length : 0, italicWords: leans.filter(word => word.italic).length,
   };
-  log(`Joint correction: ${stats.uprightsUsed} upright lines used, ${stats.uprightsSetAside} set aside, ${stats.systemsOnLeftMargin} systems on the left margin and ${stats.systemsOnRightMargin} on the right (largest move ${stats.largestSideways.toFixed(1)} px); ${stats.staffReadingsUsed} of ${staffReadings.length} staff-line readings, ${stats.wordLinesUsed} of ${wordLines.length} lines of words (largest move ${stats.largestUpDown.toFixed(1)} px)`);
+  log(`Joint correction: ${stats.uprightsUsed} upright lines used, ${stats.uprightsSetAside} set aside, ${stats.systemsOnLeftMargin} systems on the left margin and ${stats.systemsOnRightMargin} on the right (largest move ${stats.largestSideways.toFixed(1)} px); ${stats.staffReadingsUsed} of ${staffReadings.length} staff-line readings, ${stats.wordLinesUsed} of ${wordLines.length} lines of words (largest move ${stats.largestUpDown.toFixed(1)} px); ${stats.wordsStoodUp} words stood upright, ${stats.italicWords} italic left leaning`);
   return { sideways: (x, y) => (sideways ? sideways.at(x, y) : 0), upDown: (x, y) => (upDown ? upDown.at(x, y) : 0), stats, uprights: sideways ? { lines: sideways.lines, onLeft: sideways.onLeft, onRight: sideways.onRight } : null };
 }
 

@@ -11,6 +11,7 @@ import { drawOnce, grayOf } from './render.js';
 import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
 import { findWordLines } from './word-lines.js';
+import { letterLeans } from './letter-lean.js';
 import { cameraRespacing } from './page-model.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
@@ -688,7 +689,10 @@ function flattenPage(src, opt, log) {
       const wordLines = opt.words === false ? [] : findWordLines(v, OW, HT, lines.staves, spacing * sy);
       if (wordLines.length) log(`Lines of words: ${wordLines.length} found`);
       lines.wordLines = wordLines;
-      const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log, wordLines);
+      // which way the letters of each word lean (letter-lean.js), so that the correction can stand them upright
+      // (opt.leans: false leaves it out, for comparing)
+      const leans = opt.leans === false || !wordLines.length ? [] : letterLeans(v, OW, HT, wordLines, lines.staves, spacing * sy);
+      const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log, wordLines, leans);
       if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
       // The page model, step 1 (Milestone 4, page-model.js): the same lines, followed back to the photo, say how the
       // camera was held over the sheet; the page is re-spaced along and down to agree (level lines stay level,
