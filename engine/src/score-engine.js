@@ -6,13 +6,14 @@
  *   scanner - raw images from an overhead book scanner (CZUR): two-page spreads, darker lines
  * Both were tested blind against CZUR's and vFlat's own processing in Nov 2026 (see docs/TEST-RESULTS.md).
  */
-import { columnMap } from './page-map.js';
+import { columnMap, columnMapAt } from './page-map.js';
 import { drawOnce, grayOf } from './render.js';
 import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
 import { findWordLines } from './word-lines.js';
 import { letterLeans } from './letter-lean.js';
 import { cameraRespacing } from './page-model.js';
+import { sheetEvidence, fitSheet, sheetPage } from './sheet-model.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
@@ -692,7 +693,40 @@ function flattenPage(src, opt, log) {
       // which way the letters of each word lean (letter-lean.js), so that the correction can stand them upright
       // (opt.leans: false leaves it out, for comparing)
       const leans = opt.leans === false || !wordLines.length ? [] : letterLeans(v, OW, HT, wordLines, lines.staves, spacing * sy);
-      const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log, wordLines, leans);
+      // The page model, step 3 (Milestone 4, sheet-model.js): one curled sheet and one camera, fitted to every line
+      // found, carried back to the photo. When it holds, the page is drawn through that sheet, its lines are found
+      // again there, and the joint correction only tidies what the sheet could not explain; the page model's step 1
+      // (the camera and a flat sheet) is then not needed. (opt.sheet: false leaves it out, for comparing.)
+      let onSheet = null;
+      if (opt.sheet !== false) {
+        const frame = opt.source.frame || { x: 0, y: 0, w: opt.source.map.photoW, h: opt.source.map.photoH };
+        const fit = fitSheet(sheetEvidence({ found: lines, wordLines, leans, toFlat, toPhoto: opt.source.map }), { frame, lens: opt.lens, pageW: OW }, log);
+        const drawnOn = fit && sheetPage(fit, { toFlat, toPhoto: opt.source.map });
+        if (fit && !drawnOn) log('Curled sheet: the page could not be laid on it: left out');
+        if (drawnOn) {
+          const at = [0, 0], firstW = OW, firstH = HT;
+          // where the print of the page as first drawn has gone (the clean-up looks for the staff lines there)
+          const middleRow = firstH >> 1, middleColumn = firstW >> 1;
+          movedTo = { along: x => { drawnOn.fromFirst(x, middleRow, at); return at[0]; }, down: y => { drawnOn.fromFirst(middleColumn, y, at); return at[1]; } };
+          OW = Wr = drawnOn.size[0]; HT = drawnOn.size[1];
+          log('Drawing the page through the curled sheet');
+          const second = drawOnce({ photo, toPhoto: opt.source.map, toFlat: drawnOn.map, flat: { w, h, junk, clips, cutTop, cutBot } });
+          const v2 = cleanUp(second.out, second.bad, second.clipOut, !opt.fullWorkingCopy);
+          const sheetStaves = pageStaves.map(staff => {
+            const middle = (staff.left + staff.right) / 2, rows = staff.rows.map(row => { drawnOn.fromFirst(middle, row, at); return at[1]; });
+            drawnOn.fromFirst(staff.left, staff.rows[2], at); const left = at[0]; drawnOn.fromFirst(staff.right, staff.rows[2], at);
+            return { rows, left, right: at[0] };
+          }).filter(staff => staff.rows[0] >= 0 && staff.rows[4] < HT);
+          const lines2 = findLines(v2, OW, HT, sheetStaves);
+          const words2 = opt.words === false ? [] : findWordLines(v2, OW, HT, lines2.staves, spacing * sy);
+          const leans2 = opt.leans === false || !words2.length ? [] : letterLeans(v2, OW, HT, words2, lines2.staves, spacing * sy);
+          const tidy = solveCorrection(OW, HT, spacing * sy, lines2.uprights, lines2.staffReadings, lines2.staffEnds, log, words2, leans2);
+          pageToFlat = tidy ? correctedMap(drawnOn.map, tidy) : drawnOn.map;
+          straightened = { ...(tidy ? tidy.stats : {}), staves: lines2.staves.length, stavesMissed: lines2.staves.filter(staff => staff.missed).length, sheet: fit.stats };
+          onSheet = fit.stats;
+        }
+      }
+      const correction = onSheet ? null : solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log, wordLines, leans);
       if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
       // The page model, step 1 (Milestone 4, page-model.js): the same lines, followed back to the photo, say how the
       // camera was held over the sheet; the page is re-spaced along and down to agree (level lines stay level,
