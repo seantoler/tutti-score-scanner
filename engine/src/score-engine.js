@@ -14,7 +14,7 @@ import { findWordLines } from './word-lines.js';
 import { letterLeans } from './letter-lean.js';
 import { cameraRespacing } from './page-model.js';
 import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './sheet-model.js';
-import { findSheetEdges, beyondFold } from './sheet-edges.js';
+import { findSheetEdges, beyondFold, reachesPastPaper } from './sheet-edges.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
@@ -172,11 +172,35 @@ function components(m, w, h) {
 
 // The sheet's sides, for the color trial: this share of the width (and of the height) from each edge.
 const SIDE_SHARE = 22 / 675, END_SHARE = 6 / 900;
-// The color of skin, paper being white: red clearly above green (but not a red: at most twice it), and green
-// level with blue or above it (up to two and a half times, for brown skin). The fingers in Sean's photos read
-// red/green 1.37 to 1.73 and green/blue 1.06 to 1.20; the piano book's gold picture 1.08 and 1.46, its magenta
-// ones 1.6 to 1.9 and 0.7 to 0.8 (Dec 18, 2026).
-const skinColored = (redOverGreen, greenOverBlue) => redOverGreen >= 1.25 && redOverGreen <= 2 && greenOverBlue >= 0.95 && greenOverBlue <= 2.5;
+// How far past the paper's edge or the fold (a share of the photo's width) a colored thing must reach to be taken
+// for a hand: well past the few pixels by which an edge is found.
+const PAST_PAPER = 0.01;
+// Tinted at all, against the paper's color (for following a held colored thing to see where it runs: a finger
+// runs on past the fold): the largest of red, green and blue above TINT_LIGHT of the paper's, and the smallest below
+// the largest by TINT of it; looked at every TINT_STEP-th pixel; followed at most TINT_REACH (a share of the flat
+// picture's width) beyond the thing's own box.
+const TINT = 0.12, TINT_LIGHT = 0.2, TINT_STEP = 3, TINT_REACH = 0.15;
+// Where a held colored thing runs on to, through tinted pixels: every place reached, on the flat picture, and
+// whether it runs on to the flat picture's own side (what was seen of the sheet ends there, and the thing goes on).
+function runsOn(thing, tinted, w, h) {
+  const places = thing.places.slice(); if (!tinted) return { places, toSide: false, cells: [] };
+  let toSide = false;
+  const { grid, cw, ch } = tinted, [bx, by, bw, bh] = thing.box, reach = TINT_REACH * w;
+  const cx0 = Math.max(0, Math.floor((bx - reach) / TINT_STEP)), cy0 = Math.max(0, Math.floor((by - reach) / TINT_STEP));
+  const cx1 = Math.min(cw - 1, Math.ceil((bx + bw + reach) / TINT_STEP)), cy1 = Math.min(ch - 1, Math.ceil((by + bh + reach) / TINT_STEP));
+  const seen = new Uint8Array(cw * ch), queue = [];
+  for (let k = 0; k < thing.places.length; k += 2) { const c = Math.round(thing.places[k + 1] / TINT_STEP) * cw + Math.round(thing.places[k] / TINT_STEP); if (c >= 0 && c < seen.length && !seen[c]) { seen[c] = 1; queue.push(c); } }
+  for (let head = 0; head < queue.length; head++) {
+    const c = queue[head], x = c % cw, y = (c - x) / cw;
+    if (head % 2 === 0) places.push(x * TINT_STEP, y * TINT_STEP);
+    if (x <= 1 || y <= 1 || x >= cw - 2 || y >= ch - 2) toSide = true;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy; if (nx < cx0 || nx > cx1 || ny < cy0 || ny > cy1) continue;
+      const o = ny * cw + nx; if (!seen[o] && grid[o]) { seen[o] = 1; queue.push(o); }
+    }
+  }
+  return { places, toSide, cells: queue, cw };
+}
 function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
   const w = x1 - x0, h = H, n = w * h;
   const g = new Uint8Array(n), col = new Uint8Array(n);
@@ -198,43 +222,67 @@ function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
   const bgRaw = floodFromBorder(dark, w, h);
   const clips = new Uint8Array(n);
   const bgD = dilateMask(bgRaw, w, h, 22);
+  const held = [];   // (colored things clear of the sides, kept as print for now: keepPrint below)
+  let tinted = null, sure = null;
   if (eraseColor) {
     const op = dilateMask(erodeMask(col, w, h, 2), w, h, 2);
     const C = components(op, w, h);
     // keepPrint (the color trial, color-layer.js): a finger, a clip or the table comes in from the sheet's
     // side, so a colored thing that reaches a side, or anything beyond the paper, is erased as always. One that
-    // keeps clear of them is printed there and stays, unless it is the color of skin: the flat picture can run
-    // on past the fingers that hold the page (onto the facing page), and then they reach no side.
+    // keeps clear of them is held: printed there, unless it turns out to reach past the paper's own edges or the
+    // fold once those are found (the flat picture can run on past the fingers that hold the page, onto the
+    // facing page, and then they reach no side). Fingers are told by where they lie, never by their color
+    // (Dec 21, 2026: a test of skin color fits some hands and not others, and takes a skin-colored picture for a finger).
     let erase = null;
     if (keepPrint) {
       erase = new Uint8Array(C.n + 1); const side = Math.round(SIDE_SHARE * w), end = Math.round(END_SHARE * h);
       for (let k = 1; k <= C.n; k++) { const [bx0, by0, bx1, by1] = C.boxes[k]; if (bx0 < side || bx1 >= w - side || by0 < end || by1 >= h - end) erase[k] = 1; }
       for (let i = 0; i < n; i++) if (C.lab[i] && bgD[i]) erase[C.lab[i]] = 1;
-      // each large colored thing's own color, against the paper's (the mean of the pixels about as bright as most)
+    }
+    // a large colored thing's place, filled across between its own ends row by row and column by column
+    const fillOf = (k, mask, mw, ox, oy) => {
+      const [bx0, by0, bx1, by1] = C.boxes[k];
+      for (let y = by0; y <= by1; y++) { let a = -1, b = -1; for (let x = bx0; x <= bx1; x++) if (C.lab[y * w + x] === k) { if (a < 0) a = x; b = x; } if (a >= 0) for (let x = a; x <= b; x++) mask[(y - oy) * mw + x - ox] = 1; }
+      for (let x = bx0; x <= bx1; x++) { let a = -1, b = -1; for (let y = by0; y <= by1; y++) if (C.lab[y * w + x] === k) { if (a < 0) a = y; b = y; } if (a >= 0) for (let y = a; y <= b; y++) mask[(y - oy) * mw + x - ox] = 1; }
+    };
+    if (erase) for (let k = 1; k <= C.n; k++) {
+      if (C.areas[k] < 4000 || erase[k]) continue;
+      // held: its place, and every sixth pixel of it, to be followed to the photo
+      const [bx0, by0, bx1, by1] = C.boxes[k], bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, fill = new Uint8Array(bw * bh), places = [];
+      fillOf(k, fill, bw, bx0, by0);
+      for (let y = by0; y <= by1; y += 6) for (let x = bx0; x <= bx1; x += 6) if (C.lab[y * w + x] === k) places.push(x, y);
+      held.push({ box: [bx0, by0, bw, bh], fill, places });
+    }
+    // where the flat picture is tinted at all, against the paper's own color (every TINT_STEP-th pixel): a finger's
+    // whole length, of any skin, shows some color against white paper even where it is too dim or too pale to count
+    // as colored above; the paper, the gutter's gray shadow and black print do not
+    if (held.length) {
       let usual = 0; { const hist = new Uint32Array(256); for (let i = 0; i < n; i += 7) hist[g[i]]++; for (let c = 0, half = n / 14; usual < 255 && (c += hist[usual]) < half; usual++); }
-      const sums = new Float64Array((C.n + 1) * 3), paper = [0, 0, 0]; let papers = 0;
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-        const i = y * w + x, k = C.lab[i], si = (y * W + x0 + x) * 4;
-        if (k) { if (C.areas[k] >= 4000 && !erase[k]) { sums[k * 3] += rgba[si]; sums[k * 3 + 1] += rgba[si + 1]; sums[k * 3 + 2] += rgba[si + 2]; } }
-        else if (i % 53 === 0 && !col[i] && g[i] >= 0.85 * usual) { paper[0] += rgba[si]; paper[1] += rgba[si + 1]; paper[2] += rgba[si + 2]; papers++; }
-      }
-      if (papers) for (let k = 1; k <= C.n; k++) {
-        if (C.areas[k] < 4000 || erase[k]) continue;
-        const red = sums[k * 3] / paper[0], green = sums[k * 3 + 1] / paper[1], blue = sums[k * 3 + 2] / paper[2];
-        if (skinColored(red / green, green / blue)) erase[k] = 1;
+      const paper = [0, 0, 0]; let papers = 0;
+      for (let i = 0; i < n; i += 53) if (!col[i] && g[i] >= 0.85 * usual) { const y = (i / w) | 0, si = (y * W + x0 + i - y * w) * 4; paper[0] += rgba[si]; paper[1] += rgba[si + 1]; paper[2] += rgba[si + 2]; papers++; }
+      if (papers) {
+        const cw = Math.ceil(w / TINT_STEP), ch = Math.ceil(h / TINT_STEP), grid = new Uint8Array(cw * ch);
+        const pr = papers / paper[0], pg = papers / paper[1], pb = papers / paper[2];
+        for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
+          const si = (cy * TINT_STEP * W + x0 + cx * TINT_STEP) * 4, r = rgba[si] * pr, gg = rgba[si + 1] * pg, b = rgba[si + 2] * pb;
+          const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+          grid[cy * cw + cx] = mx > TINT_LIGHT && mx - mn > TINT * mx ? 1 : 0;
+        }
+        tinted = { grid, cw, ch };
       }
     }
+    // the things to erase for certain (sure); for now the held ones are erased too, so that the lines are found on
+    // exactly the page they would be found on without keepPrint (settleHeld then gives the pictures back)
     for (let k = 1; k <= C.n; k++) {
       if (C.areas[k] < 4000) continue;
       if (erase && !erase[k]) continue;
-      const [bx0, by0, bx1, by1] = C.boxes[k];
-      for (let y = by0; y <= by1; y++) { let a = -1, b = -1; for (let x = bx0; x <= bx1; x++) if (C.lab[y * w + x] === k) { if (a < 0) a = x; b = x; } if (a >= 0) for (let x = a; x <= b; x++) clips[y * w + x] = 1; }
-      for (let x = bx0; x <= bx1; x++) { let a = -1, b = -1; for (let y = by0; y <= by1; y++) if (C.lab[y * w + x] === k) { if (a < 0) a = y; b = y; } if (a >= 0) for (let y = a; y <= b; y++) clips[y * w + x] = 1; }
+      fillOf(k, clips, w, 0, 0);
     }
+    if (held.length) { sure = clips.slice(); for (const { box: [bx, by, bw, bh], fill } of held) for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (fill[y * bw + x]) clips[(by + y) * w + bx + x] = 1; }
   }
   const clipsD = dilateMask(clips, w, h, 25);
   const junk = new Uint8Array(n); for (let i = 0; i < n; i++) junk[i] = bgD[i] | clipsD[i];
-  return { g, w, h, bgRaw, clips: clipsD, junk };
+  return { g, w, h, bgRaw, clips: clipsD, junk, held, tinted, sure, bgD };
 }
 // Ink: pixels darker than the paper around them by the threshold t (out of
 // 255; INK_T unless given).
@@ -357,7 +405,7 @@ function endFit(yv, xv) {
 }
 
 function flattenPage(src, opt, log) {
-  const { g, w, h, bgRaw, clips, junk } = src;
+  const { g, w, h, bgRaw, clips, junk, held, tinted, sure, bgD } = src;
   log('Finding staves');
   const ink = inkMask(g, junk, w, h), hl = hlineMask(ink, w, h, 31);
   const { staves, d } = findStaves(hl, w, h);
@@ -700,6 +748,26 @@ function flattenPage(src, opt, log) {
       // the lines already found are carried onto it, and the joint correction only tidies what the sheet could not
       // explain; the page model's step 1
       // (the camera and a flat sheet) is then not needed. (opt.sheet: false leaves it out, for comparing.)
+      // The colored things held as print (prepare, keepPrint): one that runs on, through any tint, past the paper's
+      // edges or the fold, or to the side of what was seen of the sheet, is a hand holding the page (whatever its
+      // color), and is erased with all of its tinted run (the rest of the finger, its shaded side); the others are
+      // print, and are given back to the page. Until now all were erased, as without keepPrint.
+      const settleHeld = paperEdges => {
+        if (!held.length) return;
+        const raw = sure.slice(); let hands = 0;
+        for (const thing of held) {
+          const run = runsOn(thing, tinted, w, h);
+          if (!run.toSide && !reachesPastPaper(paperEdges, opt.source.map, run.places, PAST_PAPER * photo.w)) continue;
+          hands++;
+          const { box: [bx, by, bw, bh], fill } = thing;
+          for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (fill[y * bw + x]) raw[(by + y) * w + bx + x] = 1;
+          // (the rest of its run: inside its own box the thing itself already says what to erase)
+          for (const c of run.cells) { const cx = (c % run.cw) * TINT_STEP, cy = ((c / run.cw) | 0) * TINT_STEP; if (cx >= bx && cx < bx + bw && cy >= by && cy < by + bh) continue; for (let y = cy; y < Math.min(h, cy + TINT_STEP); y++) for (let x = cx; x < Math.min(w, cx + TINT_STEP); x++) raw[y * w + x] = 1; }
+        }
+        log(`Colored things clear of the sides: ${held.length}, running on past the paper: ${hands}`);
+        const grown = dilateMask(raw, w, h, 25);
+        clips.set(grown); for (let i = 0; i < junk.length; i++) junk[i] = bgD[i] | grown[i];
+      };
       let onSheet = null, edgesSeen = null;
       if (opt.sheet !== false) {
         const frame = opt.source.frame || { x: 0, y: 0, w: opt.source.map.photoW, h: opt.source.map.photoH };
@@ -722,11 +790,12 @@ function flattenPage(src, opt, log) {
           if (print.x1 > print.x0) {
             paperEdges = edgesSeen = findSheetEdges(photo.gray, photo.w, photo.h, print);
             log(`Paper's edges: ${['top', 'bottom', 'left', 'right'].map(side => `${side} ${paperEdges[side] ? paperEdges[side].kind : 'not found'}`).join(', ')}`);
-            // beyond the fold lies the facing page: the flat picture is marked as junk there, so that it is drawn as
-            // paper, whichever way the page is drawn (through the sheet or not)
-            for (const side of ['left', 'right']) if (paperEdges[side] && paperEdges[side].kind === 'fold') beyondFold(opt.source.map, { w, h, junk }, paperEdges[side].points, side === 'left' ? -1 : 1);
           }
         }
+        settleHeld(paperEdges);
+        // beyond the fold lies the facing page: the flat picture is marked as junk there, so that it is drawn as paper,
+        // whichever way the page is drawn (through the sheet or not)
+        if (paperEdges) for (const side of ['left', 'right']) if (paperEdges[side] && paperEdges[side].kind === 'fold') beyondFold(opt.source.map, { w, h, junk }, paperEdges[side].points, side === 'left' ? -1 : 1);
         const fit = fitSheet(evidence, { frame, lens: opt.lens, pageW: OW }, log);
         const drawnOn = fit && sheetPage(fit, { toFlat, toPhoto: opt.source.map, edges: paperEdges });
         if (fit && !drawnOn) log('Curled sheet: the page could not be laid on it: left out');
@@ -746,6 +815,7 @@ function flattenPage(src, opt, log) {
           onSheet = fit.stats;
         }
       }
+      if (opt.sheet === false) settleHeld(null);
       const correction = onSheet ? null : solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log, wordLines, leans);
       if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length, paperEdges: edgesSeen }; }
       // The page model, step 1 (Milestone 4, page-model.js): the same lines, followed back to the photo, say how the
@@ -763,7 +833,7 @@ function flattenPage(src, opt, log) {
     v = cleanUp(drawn.out, drawn.bad, drawn.clipOut);
     // opt.keepColor (a trial, docs/TEST-RESULTS.md): printed tints and pictures, found on the finished page and
     // drawn from the photo in color, to be laid over the black-and-white page (color-layer.js)
-    if (opt.keepColor) { log('Looking for printed color'); color = printedColor({ photo: opt.source, toPhoto: through.toPhoto, toFlat: pageToFlat, bad: drawn.bad, gray: v }); }
+    if (opt.keepColor) { log('Looking for printed color'); color = printedColor({ photo: opt.source, toPhoto: through.toPhoto, toFlat: pageToFlat, bad: drawn.bad, gray: v, paperSides: (straightened && straightened.sheet && straightened.sheet.endsAt) || [] }); }
   }
   let ct = HT, cb = 0;
   for (let i = 0; i < v.length; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) { const r = (i / OW) | 0; if (r < ct) ct = r; if (r > cb) cb = r; } }

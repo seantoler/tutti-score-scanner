@@ -46,7 +46,7 @@ const STROKE_REACH = 4;         // on a light tint, dark strokes up to 8 pixels 
  * rectangle of the page with its color (3 bytes a pixel) and how much of it to lay over the page (0 to 255);
  * `found` says what each group was judged by (for tests and for the scan tool).
  */
-export function printedColor({ photo, toPhoto, toFlat, bad, gray }) {
+export function printedColor({ photo, toPhoto, toFlat, bad, gray, paperSides = [] }) {
   const { pageW, pageH } = toFlat, cells = quarterPage(photo, toPhoto, toFlat, bad);
   const { w, h, off } = cells, count = w * h;
   const paper = smoothPaper(cells); if (!paper) return null;
@@ -67,7 +67,11 @@ export function printedColor({ photo, toPhoto, toFlat, bad, gray }) {
   const groups = components(shrink(grow(big, w, h, GROUP_REACH), w, h, GROUP_REACH), w, h);
   if (!groups.count) return null;
   const edge = grow(off, w, h, 3);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x < SIDE_CELLS || x >= w - SIDE_CELLS || y < END_CELLS || y >= h - END_CELLS) edge[y * w + x] = 1;
+  // the sheet's sides: where the page ends at the paper's own edge or the fold (paperSides), a hand reaching in
+  // across it has already been erased (it reaches past the paper: sheet-edges.js), so only the end cells are kept
+  // clear there, as at the top and bottom; elsewhere the side may be anywhere, and the wide margin stays
+  const left = paperSides.includes('left') ? END_CELLS : SIDE_CELLS, right = paperSides.includes('right') ? END_CELLS : SIDE_CELLS;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x < left || x >= w - right || y < END_CELLS || y >= h - END_CELLS) edge[y * w + x] = 1;
   const found = [], paint = new Uint8Array(count);
   for (let g = 1; g <= groups.count; g++) {
     const judged = judgeGroup(groups, g, { w, h, big, off, edge, light, color });
