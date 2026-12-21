@@ -44,7 +44,6 @@ const MOST_CURL = 0.12;          // the sheet rises at most this share of the di
 const BETTER = 0.9;              // the curled sheet must leave at most this share of a flat sheet's miss, or it is not used
 const FLAT_ENOUGH = 0.5;         // px: where a flat sheet already fits this well, there is no curl to find (the flat page model does the rest)
 const LEAN_WEIGHT = 2;           // how much one upright word counts, against one point of a line
-const EDGE_WEIGHT = 0.3;         // ...and one point of the paper's edge or the fold (found to a pixel or two, where a staff line is found to a fraction)
 const ARC_STEP = 0.004;          // the paper's surface is measured across in steps this small (in lengths of the camera's distance)
 const ARC_REACH = 2;             // ...out to this far either side of the middle
 
@@ -187,28 +186,26 @@ export function sheetEvidence({ found, wordLines = [], leans = [], toFlat, toPho
 
 /* ---------- the fit ---------- */
 
-/* Fits the sheet and camera. evidence: from sheetEvidence, and the paper's own edges (sheet-edges.js) as
- * edges: { level: [points], upright: [points] } (its top and bottom edges lie level on the paper, its outer edge and
- * the fold stand upright). frame: where the whole photo lies ({ x, y, w, h });
+/* Fits the sheet and camera. evidence: from sheetEvidence. (The paper's own edges and the fold, sheet-edges.js, were
+ * tried as lines here too, Dec 21, 2026: on balance they made pages worse, and with no barlines on the page they
+ * left it smeared; they say where the page ends instead, sheetPage.) frame: where the whole photo lies ({ x, y, w, h });
  * lens: as on 35 mm film (USUAL_LENS when not known); pageW: the page's width in pixels (to say misses in pixels).
  * Returns null (left out), else { sheet, toLens(x, y, out), fromLens(x, y, out), stats }. */
-export function fitSheet({ level, upright, leans, edges = { level: [], upright: [] } }, { frame, lens, pageW }, log = () => {}) {
-  if (level.length + upright.length < LEAST_LINES || level.length < 3 || upright.length + edges.upright.length < LEAST_UPRIGHT) { log(`Curled sheet: too few lines (${level.length} level, ${upright.length} upright): left out`); return null; }
+export function fitSheet({ level, upright, leans }, { frame, lens, pageW }, log = () => {}) {
+  if (level.length + upright.length < LEAST_LINES || level.length < 3 || upright.length < LEAST_UPRIGHT) { log(`Curled sheet: too few lines (${level.length} level, ${upright.length} upright): left out`); return null; }
   const lensUsed = lens > 0 ? lens : USUAL_LENS;
   const length = Math.hypot(frame.w, frame.h) * lensUsed / FILM_DIAGONAL, middleX = frame.x + (frame.w - 1) / 2, middleY = frame.y + (frame.h - 1) / 2;
   const asLens = points => { const out = new Float64Array(points.length); for (let k = 0; k < points.length; k += 2) { out[k] = (points[k] - middleX) / length; out[k + 1] = (points[k + 1] - middleY) / length; } return out; };
   const levelSeen = level.map(asLens), uprightSeen = upright.map(asLens), leanSeen = leans.map(asLens);
-  const edgeLevelSeen = edges.level.map(asLens), edgeUprightSeen = edges.upright.map(asLens);
   // the turn to start from: as a flat sheet would be seen (page-model.js), when there are lines both ways; else facing the camera
   let start = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-  if (uprightSeen.length + edgeUprightSeen.length >= 2) {
-    const view = cameraView(meetingDirection([...levelSeen, ...edgeLevelSeen].map(sightOf)), meetingDirection([...uprightSeen, ...edgeUprightSeen].map(sightOf)));
+  if (uprightSeen.length >= 2) {
+    const view = cameraView(meetingDirection(levelSeen.map(sightOf)), meetingDirection(uprightSeen.map(sightOf)));
     if (view.offSquare < 10) start = [view.across[0], view.down[0], view.facing[0], view.across[1], view.down[1], view.facing[1], view.across[2], view.down[2], view.facing[2]];
   }
   // (the sheet's frame: columns across, down, facing; the camera sees the point P at start P + (0, 0, 1))
   // every point, and which line it is on; keep: whether it is still used
-  const lines = [...levelSeen.map(points => ({ points, level: true, weight: 1 })), ...uprightSeen.map(points => ({ points, level: false, weight: 1 })),
-    ...edgeLevelSeen.map(points => ({ points, level: true, weight: EDGE_WEIGHT, edge: true })), ...edgeUprightSeen.map(points => ({ points, level: false, weight: EDGE_WEIGHT, edge: true }))];
+  const lines = [...levelSeen.map(points => ({ points, level: true })), ...uprightSeen.map(points => ({ points, level: false }))];
   lines.forEach(line => { line.keep = new Uint8Array(line.points.length / 2).fill(1); });
   const leanKeep = new Uint8Array(leanSeen.length).fill(1);
   const place = [0, 0], other = [0, 0];
@@ -224,7 +221,7 @@ export function fitSheet({ level, upright, leans, edges = { level: [], upright: 
         const value = line.level ? place[1] : place[0]; values.push(value); total += value; count++;
       }
       const mean = count ? total / count : 0;
-      for (const value of values) { if (Number.isNaN(value)) continue; const miss = (value - mean) * scale * line.weight; if (out) out[n] = miss; n++; sum += miss * miss; }
+      for (const value of values) { if (Number.isNaN(value)) continue; const miss = (value - mean) * scale; if (out) out[n] = miss; n++; sum += miss * miss; }
     }
     leanSeen.forEach((pair, k) => {
       if (!leanKeep[k]) return;
@@ -238,7 +235,7 @@ export function fitSheet({ level, upright, leans, edges = { level: [], upright: 
   let reach = [-ARC_REACH, ARC_REACH];
   {
     const sheet = sheetOf([0, 0, 0, 0, 0, 0, 0], start); let least = Infinity, most = -Infinity;
-    for (const line of lines) if (!line.edge) for (let k = 0; k < line.keep.length; k++) if (sheet.paperOf(line.points[2 * k], line.points[2 * k + 1], place)) { least = Math.min(least, place[0]); most = Math.max(most, place[0]); }
+    for (const line of lines) for (let k = 0; k < line.keep.length; k++) if (sheet.paperOf(line.points[2 * k], line.points[2 * k + 1], place)) { least = Math.min(least, place[0]); most = Math.max(most, place[0]); }
     if (!(most > least)) { log('Curled sheet: the lines could not be placed: left out'); return null; }
     scale = 0.8 * pageW / (most - least);   // (the print covers about four fifths of the page's width)
     reach = [least, most];
@@ -292,7 +289,7 @@ export function fitSheet({ level, upright, leans, edges = { level: [], upright: 
     for (const line of lines) {
       let total = 0, count = 0; const values = [];
       for (let k = 0; k < line.keep.length; k++) { sheet.paperOf(line.points[2 * k], line.points[2 * k + 1], place); const value = line.level ? place[1] : place[0]; values.push(value); total += value; count++; }
-      const mean = total / count; line.values = values.map(value => Math.abs(value - mean) * scale * line.weight); all.push(...line.values);
+      const mean = total / count; line.values = values.map(value => Math.abs(value - mean) * scale); all.push(...line.values);
     }
     const sorted = all.slice().sort((a, b) => a - b), limit = Math.max(TRIM, 3 * sorted[sorted.length >> 1]);
     for (const line of lines) { line.values.forEach((miss, k) => { line.keep[k] = miss <= limit ? 1 : 0; }); if (line.keep.reduce((s, k) => s + k, 0) < 3) line.keep.fill(0); }
@@ -306,8 +303,8 @@ export function fitSheet({ level, upright, leans, edges = { level: [], upright: 
   {
     for (let x = reach[0]; x <= reach[1]; x += (reach[1] - reach[0]) / 40) rising = Math.max(rising, Math.abs(sheet.rise(x)));
   }
-  const stats = { lens: lensUsed, flatMiss: rms(flat.cost), curledMiss: rms(curled.cost), rise: rising, levelLines: level.length, uprightLines: upright.length, words: leans.length, paperEdges: edges.level.length + edges.upright.length, pointsUsed: counted() };
-  const say = `${level.length} level and ${upright.length} upright lines, ${stats.paperEdges} of the paper's edges and ${leans.length} upright words; lines miss by ${stats.curledMiss.toFixed(2)} px (a flat sheet: ${stats.flatMiss.toFixed(2)}), the sheet rises ${(100 * rising).toFixed(1)}% of the camera's distance`;
+  const stats = { lens: lensUsed, flatMiss: rms(flat.cost), curledMiss: rms(curled.cost), rise: rising, levelLines: level.length, uprightLines: upright.length, words: leans.length, pointsUsed: counted() };
+  const say = `${level.length} level and ${upright.length} upright lines and ${leans.length} upright words; lines miss by ${stats.curledMiss.toFixed(2)} px (a flat sheet: ${stats.flatMiss.toFixed(2)}), the sheet rises ${(100 * rising).toFixed(1)}% of the camera's distance`;
   if (!(rising <= MOST_CURL)) { log(`Curled sheet: ${say}: too curled to believe: left out`); return null; }
   if (!(stats.flatMiss > FLAT_ENOUGH)) { log(`Curled sheet: ${say}: flat already: left out`); return null; }
   if (!(stats.curledMiss <= BETTER * stats.flatMiss)) { log(`Curled sheet: ${say}: no better than flat: left out`); return null; }

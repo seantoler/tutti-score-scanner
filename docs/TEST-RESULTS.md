@@ -1049,3 +1049,47 @@ Other checks: `npm test` 133 pass (3 new, `engine/test/sheet-model.test.mjs`); `
 for byte as on main; `npm run check:model` 12/12. Lines of words level: unchanged within 0.2 px typical; worst line
 on I Know Things Now 1.9 → 4.4 px. Staff lines level: one staff on Unit 6 taken twice 4.1 → 8.1 px worst. Letters'
 lean: lines of upright print over 1.5°, 23 → 22 over eight sets.
+
+## Dec 21, 2026: the paper's own edges and the fold (page model step 2)
+
+What changed: the engine now looks in the photo, around the print, for the paper's own edges and for the fold
+(`engine/src/sheet-edges.js`). A cut edge is found where the table shows, first from the photo's border inward,
+else from the print outward. The fold is found band by band down the page, as a shaded crease or a step in
+brightness, in a straight run through at least 5 of 16 bands, the run nearest the print and wholly clear of it.
+A book has one fold: when both sides seem to show one, the fold is the side with the more paper beyond it (the
+facing page). The finished page ends at the edges and the fold, and the facing page beyond the fold is drawn as
+paper. Tried first as lines for the sheet's fit too (Dec 21 morning): worse on balance, p. 36 came out smeared, so
+they only say where the page ends.
+
+Found on the 49 pages of the nine sets: top edge 48, bottom edge 46; on the bound side 33 folds; outer edges 46 of
+the sides that show one; 19 sides not found (the paper running off the photo, or fingers over it). Nothing is
+made up where nothing is found.
+
+Against the PDFs (typical / worst 5 in 100, px at 300 dpi), the curled sheet (#52) and now:
+
+| Set | #52 | Now |
+| --- | --- | --- |
+| Piano pp. 42–49 | 5.7 / 22.5 | 5.6 / 22.4 |
+| Piano pp. 36–41 | 3.7 / 38.1 | 3.6 / 38.4 |
+| Unit 6 taken twice | 3.9 / 15.7 | 3.9 / 15.5 |
+| Counting Down, Pixel | 4.8 / 11.8 | 4.7 / 11.7 |
+| Counting Down, iPad | 4.2 / 13.3 | 4.2 / 13.9 |
+| Into the Woods 7 | 3.5 / 19.3 | 3.4 / 18.4 |
+| I Know Things Now 6 | 2.6 / 7.7 | 2.6 / 8.2 |
+| Getting to Know You 1 | 3.2 / 9.2 | 3.2 / 9.4 |
+| What If 1 | 2.0 / 5.9 | 2.0 / 5.8 |
+
+Placement unchanged within noise, as meant: this step decides where the page ends, not its shape. What shows:
+p. 36's strip of the facing page is gone; the flag on p. 36 keeps its color; the colored places kept on the piano
+pages are as before or one more (25 → 26 over three sets). **Not fixed:** p. 48's picture of the hands stays gray.
+It sits within about 0.1 in of the fold, and the color step leaves everything that close to a side alone, in case
+it is a finger; telling a finger by the color of skin would let it through (a next step).
+
+Two mistakes caught on the way and fixed, each with a test: a shaded line near the outer edge taken for a second
+fold (then the flag on p. 36 lost its color), and a fold seen only along the top of a page carried on down the
+page at the lean of its last two places, which wiped the foot of the page (Into the Woods p. 2, v2 p. 6).
+
+Other checks: the ruler 23 of 25 (was 22): Into the Woods p. 5 now passes; still missing, as in #52, I Know Things
+Now v2 p. 2 (one staff line's wobble 9.6%, was 13.3%) and Into the Woods v2 p. 1 (margins 14 px, was 12.6).
+`npm test` 140 pass (7 new, `engine/test/sheet-edges.test.mjs`); `npm run check` 10/10; `npm run check:model`
+12/12. Time on the test computer 8.3 s a page (7.7 with #52).

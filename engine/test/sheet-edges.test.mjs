@@ -3,7 +3,7 @@
 // fold, and a finger across the fold. Made-up pictures only, never real scans.  npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findSheetEdges } from '../src/sheet-edges.js';
+import { findSheetEdges, beyondFold } from '../src/sheet-edges.js';
 
 const W = 1600, H = 2000;
 
@@ -61,4 +61,45 @@ test('paper running off the photo on a side: nothing is made up there', () => {
   const edges = findSheetEdges(gray, W, H, print);
   assert.equal(edges.left, null);
   assert.equal(edges.top, null);
+});
+
+test('beyond the fold, the flat picture is marked to be drawn as paper; this side of it is left alone', () => {
+  // a flat picture that is the photo itself (a map from it to itself), 400 x 300, and a fold leaning a little at x = 250
+  const w = 400, h = 300, step = 8, cols = Math.ceil((w - 1) / step) + 1, rows = Math.ceil((h - 1) / step) + 1;
+  const px = new Float32Array(cols * rows), py = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { px[r * cols + c] = c * step; py[r * cols + c] = r * step; }
+  const toPhoto = { step, cols, rows, px, py, flatW: w, flatH: h, photoW: w, photoH: h };
+  const fold = []; for (let y = 20; y < 280; y += 10) fold.push(250 + 0.05 * (y - 150), y);
+  const junk = new Uint8Array(w * h);
+  beyondFold(toPhoto, { w, h, junk }, fold, 1);
+  for (const y of [0, 150, 299]) {
+    const at = 250 + 0.05 * (y - 150);
+    assert.equal(junk[y * w + Math.floor(at - 3)], 0, `row ${y}: this side of the fold was marked`);
+    assert.equal(junk[y * w + Math.ceil(at + 4)], 1, `row ${y}: beyond the fold was not marked`);
+  }
+});
+
+test('a book has one fold: a shaded crease near the outer edge is not a second one', () => {
+  const { gray, foldAt } = photo({ finger: false });
+  // a thin shaded line down the page's outer margin, like a crease or a box's shadow, with only a little paper beyond
+  for (let y = 150; y < 1850; y++) for (let x = 250; x < 255; x++) gray[y * W + x] = 205;
+  const edges = findSheetEdges(gray, W, H, print);
+  assert.equal(edges.right && edges.right.kind, 'fold');
+  near(edges.right.points, 0, (x, y) => foldAt(y), 4);
+  assert.ok(!edges.left || edges.left.kind === 'edge', 'the outer side was taken for a fold');
+});
+
+test('a fold seen only along part of the page is carried on at its own lean, not wherever its last places point', () => {
+  const w = 400, h = 1200, step = 8, cols = Math.ceil((w - 1) / step) + 1, rows = Math.ceil((h - 1) / step) + 1;
+  const px = new Float32Array(cols * rows), py = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { px[r * cols + c] = c * step; py[r * cols + c] = r * step; }
+  const toPhoto = { step, cols, rows, px, py, flatW: w, flatH: h, photoW: w, photoH: h };
+  // an upright fold at x = 60, seen only from y = 100 to 400 (fingers below), its last two places 3 px apart
+  const fold = []; for (let y = 100; y < 400; y += 8) fold.push(60, y);
+  fold.push(57, 400);
+  const junk = new Uint8Array(w * h);
+  beyondFold(toPhoto, { w, h, junk }, fold, -1);
+  // at the foot of the page the print, well this side of the fold, is not wiped
+  for (const y of [800, 1100]) assert.equal(junk[y * w + 120], 0, `row ${y}: the print was marked as beyond the fold`);
+  assert.equal(junk[1100 * w + 30], 1, 'beyond the fold, at the foot of the page, was not marked');
 });

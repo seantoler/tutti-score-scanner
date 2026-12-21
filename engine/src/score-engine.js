@@ -14,7 +14,7 @@ import { findWordLines } from './word-lines.js';
 import { letterLeans } from './letter-lean.js';
 import { cameraRespacing } from './page-model.js';
 import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './sheet-model.js';
-import { findSheetEdges } from './sheet-edges.js';
+import { findSheetEdges, beyondFold } from './sheet-edges.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
@@ -722,7 +722,9 @@ function flattenPage(src, opt, log) {
           if (print.x1 > print.x0) {
             paperEdges = edgesSeen = findSheetEdges(photo.gray, photo.w, photo.h, print);
             log(`Paper's edges: ${['top', 'bottom', 'left', 'right'].map(side => `${side} ${paperEdges[side] ? paperEdges[side].kind : 'not found'}`).join(', ')}`);
-            evidence.edges = { level: ['top', 'bottom'].filter(side => paperEdges[side]).map(side => paperEdges[side].points), upright: ['left', 'right'].filter(side => paperEdges[side]).map(side => paperEdges[side].points) };
+            // beyond the fold lies the facing page: the flat picture is marked as junk there, so that it is drawn as
+            // paper, whichever way the page is drawn (through the sheet or not)
+            for (const side of ['left', 'right']) if (paperEdges[side] && paperEdges[side].kind === 'fold') beyondFold(opt.source.map, { w, h, junk }, paperEdges[side].points, side === 'left' ? -1 : 1);
           }
         }
         const fit = fitSheet(evidence, { frame, lens: opt.lens, pageW: OW }, log);
