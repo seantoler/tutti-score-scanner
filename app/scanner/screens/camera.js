@@ -1,12 +1,13 @@
 // screens/camera.js — the camera that stays open (#/piece/<id>/camera), Doop frame 7.
 //
 // Photos are taken one after another without leaving the screen: the round
-// button takes a photo, and the photo joins the piece as its next page. The
-// photos wait to be cleaned until the camera closes (cleaner.js, hold; Sean,
-// Dec 20, 2026: cleaning beside the camera made its picture worse on the
+// button takes a photo, and the photo joins the piece as its next page. It
+// is cleaned in the background, gently while the camera is open (cleaner.js,
+// gently: one photo at a time, the model on one core; Sean, Dec 20, 2026:
+// cleaning at full speed beside the camera made its picture worse on the
 // Pixel 6). At the lower left: the last page taken, with how many pages the
-// piece has and how many are waiting. Done goes back to the piece's page,
-// and the cleaning begins.
+// piece has and how many are still being cleaned. Done goes back to the
+// piece's page.
 //
 // Auto's switch sits beside the tip under the picture (Doop frame 7d), so
 // nothing covers the picture but the outline, the message and the ring.
@@ -164,9 +165,9 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   bar.append(last, shutter, done);
   root.append(view, tipRow, bar);
 
-  // While the camera is open, no photo is begun cleaning (cleaner.js, hold): the camera gets the
-  // phone's memory. The photos wait and are cleaned once the camera closes.
-  const letGo = cleaner.hold();
+  // While the camera is open, photos are cleaned gently (cleaner.js, gently): one at a time, the model
+  // on one core, so the camera keeps the rest of the phone.
+  const letGo = cleaner.gently();
 
   // --- The last page taken ----------------------------------------------------------
   // Where the viewer opens after a retake, or Cancel goes: the page's own number.
