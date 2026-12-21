@@ -1118,3 +1118,39 @@ reaching past a found edge or the fold); `npm run check` 10/10; `npm run check:m
 Not fixed: p. 48's picture stays gray. Its fold is found about a quarter inch too near the print (a finger and
 the page's own shading lie over the gutter there), so the page ends right at the picture, and a picture touching
 the page's end is not kept in color. The way the fold is chosen there needs another look.
+
+## Dec 21, 2026 (night): every staff the same height (Into the Woods p. 1)
+
+The problem: with the curled sheet (#52), Into the Woods p. 1 came out worse than before (3.4 → 10.1 px typical
+against the PDF). Measured band by band down the page, the middle of the page sat 15–20 px out of place against its
+top and bottom: the sheet had the camera looking down the page at a slightly wrong angle. That angle is read
+mostly from the barlines, and on a title page they are short and low on the page.
+
+The fix: on paper every usual staff is the same height. The fit now also asks that of the staves (each staff's
+height counts as much as one of its lines; a smaller duet staff is left out). How tall the staves look at the top
+of the photo against the bottom says how the camera looked down the page.
+
+Tried first and taken back: letting the fit also find how the lens bends straight lines. It found large bends the
+lenses do not have, three pages of Into the Woods fell back to the flat sheet, and p. 1 got much worse (43 px).
+
+Against the PDFs (typical / worst 5 in 100, px at 300 dpi), with #54 and now:
+
+| Set | Before | Now |
+| --- | --- | --- |
+| Piano pp. 42–49 | 5.7 / 22.7 | 5.6 / 22.8 |
+| Piano pp. 36–41 | 3.6 / 38.4 | 3.6 / 38.5 |
+| Unit 6 taken twice | 3.9 / 15.5 | 3.9 / 15.5 |
+| Counting Down, Pixel | 4.8 / 11.7 | 4.7 / 10.8 |
+| Counting Down, iPad | 4.2 / 13.9 | 4.2 / 13.9 |
+| Into the Woods 7 | 3.4 / 18.4 | 3.1 / 10.8 |
+| I Know Things Now 6 | 2.6 / 8.2 | 2.5 / 7.8 |
+| Getting to Know You 1 | 3.2 / 9.4 | 3.1 / 8.9 |
+| What If 1 | 2.0 / 5.8 | 1.8 / 5.3 |
+
+Into the Woods p. 1: 10.1 / 22.3 → 5.9 / 11.8 (3.4 / 8.8 before the curled sheet: still not back to that).
+Counting Down (Pixel) p. 1: 8.6 / 13.6 → 5.9 / 11.5. No page worse by 1 px or more. Lines of words level: better
+on six sets. Staff lines level: the worst staff a little worse on three sets (Counting Down, iPad, 5.2 → 5.9 px).
+
+Ruler: 24 of 25 (was 23): Into the Woods v2 p. 1 now passes. I Know Things Now v2 p. 2 still misses, its one
+wobbly staff line now 14.4% of a staff space (was 9.6%). `npm test` 143 pass (1 new: the staves' heights find how
+the camera looked down the page better than without them); `npm run check` 10/10; `npm run check:model` 12/12.
