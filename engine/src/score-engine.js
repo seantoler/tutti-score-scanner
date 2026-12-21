@@ -10,6 +10,7 @@ import { columnMap } from './page-map.js';
 import { drawOnce, grayOf } from './render.js';
 import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
+import { findWordLines } from './word-lines.js';
 import { cameraRespacing } from './page-model.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
@@ -675,13 +676,19 @@ function flattenPage(src, opt, log) {
     // staff line is found (find-lines.js) and one smooth correction in both directions is fitted to them all
     // (solve-page.js). (opt.joint: false leaves it out, to see what it does.)
     let pageToFlat = toFlat;
-    if (joint && staves.length >= 1) {
+    // (a page with no staves at all is straightened by its lines of words alone, when it has any)
+    if (joint && (staves.length >= 1 || opt.words !== false)) {
       const first = edges.top ? 1 : 0;
       const pageStaves = staves.map((_, i) => ({ rows: [0, 1, 2, 3, 4].map(k => Yk[first + i * 5 + k] + PADT), left: sXL[i] * sy, right: sXR[i] * sy }))
         .filter(staff => staff.rows[0] >= 0 && staff.rows[4] < HT);
       log('Finding barlines and system lines');
       const lines = findLines(v, OW, HT, pageStaves);
-      const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log);
+      // Lines of words (word-lines.js, Dec 20, 2026): titles, instructions, lyrics and counting are printed level
+      // too, and are brought level with the staff lines. (opt.words: false leaves them out, for comparing.)
+      const wordLines = opt.words === false ? [] : findWordLines(v, OW, HT, lines.staves, spacing * sy);
+      if (wordLines.length) log(`Lines of words: ${wordLines.length} found`);
+      lines.wordLines = wordLines;
+      const correction = solveCorrection(OW, HT, spacing * sy, lines.uprights, lines.staffReadings, lines.staffEnds, log, wordLines);
       if (correction) { pageToFlat = correctedMap(toFlat, correction); straightened = { ...correction.stats, staves: lines.staves.length, stavesMissed: lines.staves.filter(staff => staff.missed).length }; }
       // The page model, step 1 (Milestone 4, page-model.js): the same lines, followed back to the photo, say how the
       // camera was held over the sheet; the page is re-spaced along and down to agree (level lines stay level,

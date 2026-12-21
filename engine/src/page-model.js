@@ -244,8 +244,13 @@ export function linesForCamera(found, correction, toFlat, toPhoto) {
     }
     return { on, seen };
   };
+  // (a staff unlike the others, smaller or shorter, is left out here, with its barlines: it is straightened like the
+  // rest, but the camera goes by the usual staves only. Tried on the test sets, Dec 20, 2026: a teacher's duet at the
+  // foot of a page of words and pictures was enough for the model to run there, and it made those pages worse.)
+  const unlike = new Set(), unlikeSystems = new Set();
+  (found.staves || []).forEach((staff, index) => { if (staff.unlike) { unlike.add(index); unlikeSystems.add(found.systemOf[index]); } });
   const byLine = new Map();
-  for (const reading of found.staffReadings) { const key = reading.staff * 5 + reading.line; if (!byLine.has(key)) byLine.set(key, []); byLine.get(key).push(reading); }
+  for (const reading of found.staffReadings) { if (unlike.has(reading.staff)) continue; const key = reading.staff * 5 + reading.line; if (!byLine.has(key)) byLine.set(key, []); byLine.get(key).push(reading); }
   const level = [];
   for (const readings of byLine.values()) {
     if (readings.length < 5 * EVERY) continue;
@@ -256,7 +261,7 @@ export function linesForCamera(found, correction, toFlat, toPhoto) {
   if (used) {
     const pointsOf = line => { const points = []; for (let k = 0; k < line.rows.length; k += EVERY) points.push(line.xs[k], line.rows[k]); return points; };
     const onMargin = new Set([...used.onLeft.lines, ...used.onRight.lines]);
-    used.lines.forEach((line, index) => { if (!onMargin.has(index)) upright.push(lineOf(pointsOf(line))); });
+    used.lines.forEach((line, index) => { if (!onMargin.has(index) && !unlikeSystems.has(line.system)) upright.push(lineOf(pointsOf(line))); });
     for (const [margin, side, rows] of [[used.onLeft, 'left', 'rowsLeft'], [used.onRight, 'right', 'rowsRight']]) {
       const points = [];
       for (const index of margin.lines) points.push(...pointsOf(used.lines[index]));

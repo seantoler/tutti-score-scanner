@@ -164,6 +164,11 @@ test('the lines that start the systems on the shared left margin count as one lo
   // a point is given where it is in the photo (the page as first drawn) and where the correction puts it
   assert.ok(Math.abs(level[0].seen[0] - 100) < 1e-3 && Math.abs(level[0].seen[1] - 100.5) < 1e-3, `seen at ${level[0].seen[0]}, ${level[0].seen[1]}`);
   assert.ok(Math.abs(level[0].on[0] - 102) < 1e-6 && Math.abs(level[0].on[1] - 100) < 1e-6);
+  // a staff unlike the others (a teacher's duet, find-lines.js) is left out, with the barlines of its system: the camera goes by the usual staves
+  const duetReadings = []; for (let number = 0; number < 5; number++) for (let x = 100; x <= 700; x += 8) duetReadings.push({ x, y: 1100 + 12 * number, row: 1100 + 12 * number, staff: 1, line: number });
+  const withDuet = linesForCamera({ staffReadings: [...staffReadings, ...duetReadings], staves: [{}, { unlike: true }], systemOf: [0, 1] }, { ...correction, uprights: { ...correction.uprights, lines: [...lines.map(line => ({ ...line, system: 0 })), { ...line(400, 1100, 1148), system: 1 }] } }, toFlat, toPhoto);
+  assert.equal(withDuet.level.length, 5, 'the duet\'s five lines are left out');
+  assert.equal(withDuet.upright.length, 5, 'and so is its barline');
   // with nothing moved sideways (no upright lines used) there are no upright lines to go by
   assert.equal(linesForCamera({ staffReadings }, { ...correction, uprights: null }, toFlat, toPhoto).upright.length, 0);
 });

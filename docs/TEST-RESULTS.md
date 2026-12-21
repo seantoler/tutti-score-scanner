@@ -844,3 +844,87 @@ the model takes 26 mm (Sean's Pixel 6 says 24, his iPad 29; on these photos the 
 little, but it should be read). And the model is not yet shown to help or harm on photos of two pages at
 once beyond the made-up test (the scan tool tells the engine where the whole photo lies; the app does not yet).
 
+
+## Dec 20, 2026 (evening): lines of words, and the smaller and shorter staves
+
+Sean, after page model step 1: the piano pages still come out slightly wavy on lines of words, and the small
+teacher-duet line near the bottom (p. 43) is "especially bad". Two things were found and built:
+
+- **The duet staves were never found.** The engine looked only for staves of the page's usual size across the
+  usual width. A teacher's duet is printed smaller (55 to 88 in 100 of the size; in this book 82), and a few
+  bars set beside a picture are shorter (and often larger: the "Bass C Pentascale" staff on p. 43 is 1.25
+  times the size). Neither was found, so nothing held them level; the duet was carried along by the staff
+  above it. `engine/src/find-lines.js` now looks for both where no usual staff turns up. In the book's own
+  PDF the duet begins and ends on the margins like every other staff, and the short staves do not, so: a
+  shorter staff is kept off the shared margins; a smaller one *follows* them, brought onto the margin the
+  usual staves agree on without having a say in where that is (`engine/src/solve-page.js`; in a photo a duet's
+  end is often far off where the page curls toward the binding, and letting it vote dragged every system above
+  it sideways: measured on p. 43, Dec 20 Pixel photo).
+- **Lines of words were not used at all.** New `engine/src/word-lines.js` finds lines of printed words
+  (titles, instructions, lyrics, counting, page numbers): letters side by side with their feet at one height,
+  each foot read to a fraction of a pixel; anything touching a staff is music and left out. The joint
+  correction brings each line level, blended in among the staff lines and fading out past its ends. A page
+  with no staves at all is now straightened by its words alone.
+
+**How level the lines come out** (new tool `engine/tools/level.mjs`: how far each line rises or falls along its
+length, px at 300 dpi; typical / what 9 lines in 10 stay within):
+
+| Set | Lines of words: main → now | The book's PDF | Staff lines: main → now |
+| --- | --- | --- | --- |
+| Piano Unit 6, new (Dec 20, 8 pages) | 3.0 / 9.7 → **0.3 / 3.0** | 0.2 / 1.2 | 0.5 / 8.8 → 0.5 / 5.9 |
+| Piano Unit 5 (6) | 2.9 / 14.6 → **0.3 / 2.1** | 0.3 / 0.8 | 0.5 / 15.1 → 0.4 / 4.0 |
+| Piano Unit 6, Pixel (4) | 4.8 / 14.0 → **0.4 / 5.3** | | 0.5 / 10.5 → 0.4 / 5.6 |
+| Counting Down to Christmas, Pixel (6) | 0.8 / 3.1 → **0.3 / 1.3** | 0.2 / 0.8 | 0.5 / 1.5 → 0.5 / 1.5 |
+| Counting Down to Christmas, iPad (6) | 1.0 / 8.4 → **0.2 / 4.1** | | 0.6 / 7.1 → 0.5 / 6.7 |
+| Into the Woods (6) | 1.1 / 3.2 → **0.3 / 1.8** | 0.1 / 0.4 | 0.4 / 1.0 → same |
+| I Know Things Now (5) | 1.1 / 2.6 → **0.2 / 1.1** | 0.2 / 0.7 | 0.5 / 1.9 → 0.5 / 2.3 |
+| Getting to Know You (3) | 0.7 / 4.3 → **0.2 / 1.8** | 0.1 / 0.4 | 0.5 / 1.7 → same |
+| What If (5) | 0.8 / 1.5 → **0.2 / 0.8** | 0.2 / 0.7 | 0.4 / 1.0 → same |
+
+Lines of words now come out within a few tenths of a pixel of level on every set, close to the book's own PDF.
+On p. 43 the duet staff went from rising and falling 14 px along its length to under 2 (Dec 20 photo).
+(The "9 in 10" column takes in a few shapes that are not lines of print: a slur, a picture's edge.)
+
+**Against the publisher's PDF** (`against_pdf.py`, first column, typical / 95 in 100, px at 300 dpi):
+
+| Set | Main | Now |
+| --- | --- | --- |
+| Piano Unit 6, new (8 pages) | 15.5 / 50.0 | **14.4 / 47.1** |
+| Piano Unit 5 (6) | 14.6 / 49.6 | **12.5 / 41.0** |
+| Piano Unit 6, Pixel (4) | 12.8 / 69.2 | **12.1 / 63.4** |
+| Counting Down to Christmas, Pixel (6) | 6.0 / 16.9 | 6.0 / 16.9 |
+| Counting Down to Christmas, iPad (6) | 6.0 / 18.3 | 5.9 / 18.5 |
+| Into the Woods (6) | 4.0 / 9.7 | 4.0 / 9.7 |
+| I Know Things Now (5) | 4.6 / 21.7 | 4.5 / 21.0 |
+| Getting to Know You (3) | 5.1 / 14.6 | 5.1 / 14.5 |
+| What If (5) | 3.5 / 9.4 | 3.5 / 9.5 |
+
+No set got worse. The piano pages are still far from the PDF overall: most of what is left there is the
+sheet's shape as a whole (where it is taken to end, how it is tilted), which is page model step 2, not
+something these lines can settle.
+
+**What was tried and not kept** (each measured on all nine sets):
+
+- *The lines of words in the page model as well.* Taken on every page, they helped the method-book pages a
+  little and made Into the Woods worse (4.0 → 4.3). Taken only where the staves alone are too few, they helped
+  two pages a lot (p. 42 new photo 17.4 → 6.9) and wrecked one (p. 42, Dec 20 photo: one corner 78 px off). Left
+  out: the camera goes by the usual staves, as before.
+- *The duet staves in the page model.* On p. 40 the duet was just enough for the model to run where it had been
+  left out, and the page came out worse (17.6 → 23.3). Left out: a staff unlike the others is straightened, but
+  the camera does not go by it.
+- *A duet with a say in the margins* (dragged every system above it sideways, p. 43), and *every unlike staff
+  off the margins* (the duet's own corner stayed 20 px off). Kept: the duet follows.
+- *Lines of words that lean.* A short run of letters can chain into a "line" at a slant; a line of words must
+  now lean less than 3 degrees anywhere, or it is not taken.
+
+**The other checks:** `npm test`: 126 pass (8 new tests in `engine/test/words-and-small-staves.test.mjs`, on
+made-up pages, and one check more in `page-model.test.mjs`). `npm run check`: 10 sets ✓, every PDF the same as
+main's byte for byte (that path does not find lines). `npm run check:model`: 12 sets ✓, the same staff counts;
+looked at page by page, before beside after: every page whole, nothing cut off; lines of words more level on all
+12 (for example Let It Snow 2.9 → 0.7 px typical, We Need a Little Christmas 1.4 → 0.2). `npm run check:ruler`:
+22 of 25 within the bar, the same 3 known misses, no new miss. **Time per page** on the test computer (2 cores): 7.5 → 7.8 s
+(the 49 photos above); finding the lines of words takes about 0.1 s of that.
+
+**Also seen (not fixed here):** Counting Down to Christmas through the app on the Pixel comes out about 1 in
+100 too wide for its height on every page (0.7 to 1.7), as Sean's ruler found on two sax pages; the iPad set
+and last night's camera-app photos do not. The lens's length is not it (24, 26 and 40 mm give the same).
