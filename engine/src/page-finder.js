@@ -101,25 +101,24 @@ function foldLine(gray, pixels, width, side) {
   const upright = side === 'left' || side === 'right';
   const along = i => (upright ? i % width : (i / width) | 0);
   // For each column (or row) of the area: how bright its paper is. The paper, not the print
-  // on it: the brightness four fifths of its pixels stay under.
-  const lines = new Map();
+  // on it: the brightness four fifths of its pixels stay under. (Counted, not sorted: each
+  // line's brightnesses go into a tally of the 256 levels, and the level four fifths of the way
+  // up is read off it; the same level a sort would give, at a fraction of the work.)
   let first = Infinity, last = -Infinity;
-  for (const i of pixels) {
-    const at = along(i);
-    if (!lines.has(at)) lines.set(at, []);
-    lines.get(at).push(gray[i]);
-    if (at < first) first = at;
-    if (at > last) last = at;
-  }
+  for (const i of pixels) { const at = along(i); if (at < first) first = at; if (at > last) last = at; }
   const span = last - first + 1;
   if (span < 30) return -1;
+  const tally = new Uint32Array(span * 256), count = new Uint32Array(span);
+  for (const i of pixels) { const k = along(i) - first; tally[k * 256 + gray[i]] += 1; count[k] += 1; }
   let longest = 0;
-  for (const values of lines.values()) if (values.length > longest) longest = values.length;
+  for (let k = 0; k < span; k++) if (count[k] > longest) longest = count[k];
   const paper = new Float64Array(span).fill(-1);
-  for (const [at, values] of lines) {
-    if (values.length < 0.5 * longest) continue;       // only where the area is as tall as a page
-    values.sort((a, b) => a - b);
-    paper[at - first] = values[Math.floor(0.8 * (values.length - 1))];
+  for (let k = 0; k < span; k++) {
+    if (!count[k] || count[k] < 0.5 * longest) continue;       // only where the area is as tall as a page
+    const wanted = Math.floor(0.8 * (count[k] - 1));
+    let seen = 0, level = 0;
+    for (; level < 256; level++) { seen += tally[k * 256 + level]; if (seen > wanted) break; }
+    paper[k] = level;
   }
   const nearStart = side === 'left' || side === 'top';
   const from = nearStart ? 4 : Math.round(0.6 * span), to = nearStart ? Math.round(0.4 * span) : span - 5;

@@ -1173,3 +1173,14 @@ Every other page unchanged. The tidy-up's largest move on p. 40: 51.7 → 13.3 p
 
 Still off on p. 40: its picture and words at the top right sit about 15 px from where the PDF has them (the curl
 near the fold, at the top of the page where there are no staves).
+
+## Dec 21, 2026 (night): the camera's page outline, faster
+
+Most of the camera's quick look at each frame went into finding the fold on a facing page that runs off the
+picture: for every column of the paper it sorted the brightness of all its pixels. It now counts them into a tally
+of the 256 levels instead and reads the same level off the tally. On 315 test frames (the 105 test photos made
+camera-sized, also darkened and turned sideways) every answer is the same as before, exactly; the look takes 2.85 ms
+instead of 5.0 ms on the test computer (on a phone, several times both). `npm test` passes.
+
+The camera still looks every 140 ms and eases the drawn outline halfway to each new one, which is likely most of
+the slowness Sean sees; changing either changes how the screen feels, so it waits for him to try.
