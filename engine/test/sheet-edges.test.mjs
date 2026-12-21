@@ -3,7 +3,7 @@
 // fold, and a finger across the fold. Made-up pictures only, never real scans.  npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findSheetEdges, beyondFold } from '../src/sheet-edges.js';
+import { findSheetEdges, beyondFold, reachesPastPaper } from '../src/sheet-edges.js';
 
 const W = 1600, H = 2000;
 
@@ -102,4 +102,22 @@ test('a fold seen only along part of the page is carried on at its own lean, not
   // at the foot of the page the print, well this side of the fold, is not wiped
   for (const y of [800, 1100]) assert.equal(junk[y * w + 120], 0, `row ${y}: the print was marked as beyond the fold`);
   assert.equal(junk[1100 * w + 30], 1, 'beyond the fold, at the foot of the page, was not marked');
+});
+
+test('a thing that reaches well past a found edge or the fold is taken for a hand; one that stops at the paper is not', () => {
+  // the flat picture is the photo itself; the page's right side is a fold at x = 300, its top a cut edge at y = 50
+  const w = 400, h = 400, step = 8, cols = Math.ceil((w - 1) / step) + 1, rows = Math.ceil((h - 1) / step) + 1;
+  const px = new Float32Array(cols * rows), py = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { px[r * cols + c] = c * step; py[r * cols + c] = r * step; }
+  const toPhoto = { step, cols, rows, px, py, flatW: w, flatH: h, photoW: w, photoH: h };
+  const fold = [], top = [];
+  for (let y = 60; y < 380; y += 10) fold.push(300, y);
+  for (let x = 20; x < 300; x += 10) top.push(x, 50);
+  const edges = { top: { kind: 'edge', points: top }, bottom: null, left: null, right: { kind: 'fold', points: fold } };
+  const block = (x0, x1, y0, y1) => { const places = []; for (let y = y0; y <= y1; y += 4) for (let x = x0; x <= x1; x += 4) places.push(x, y); return places; };
+  assert.equal(reachesPastPaper(edges, toPhoto, block(250, 360, 150, 180), 10), true, 'a finger across the fold');
+  assert.equal(reachesPastPaper(edges, toPhoto, block(100, 130, 0, 120), 10), true, 'a finger in over the top edge');
+  assert.equal(reachesPastPaper(edges, toPhoto, block(200, 296, 100, 160), 10), false, 'a picture right up to the fold');
+  assert.equal(reachesPastPaper(edges, toPhoto, block(200, 305, 100, 160), 10), false, 'a picture within the fold\'s few pixels');
+  assert.equal(reachesPastPaper({ top: null, bottom: null, left: null, right: null }, toPhoto, block(250, 360, 150, 180), 10), false, 'nothing found: nothing said');
 });

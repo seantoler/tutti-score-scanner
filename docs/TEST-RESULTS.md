@@ -1093,3 +1093,28 @@ Other checks: the ruler 23 of 25 (was 22): Into the Woods p. 5 now passes; still
 Now v2 p. 2 (one staff line's wobble 9.6%, was 13.3%) and Into the Woods v2 p. 1 (margins 14 px, was 12.6).
 `npm test` 140 pass (7 new, `engine/test/sheet-edges.test.mjs`); `npm run check` 10/10; `npm run check:model`
 12/12. Time on the test computer 8.3 s a page (7.7 with #52).
+
+## Dec 21, 2026 (night): fingers told by where they reach, not by the color of skin
+
+What changed: when printed color is kept, a colored thing clear of the page's sides used to be erased if its color
+fell in a "skin" range (set from Sean's own fingers, Dec 18). That could fail for hands of another skin tone, and
+it erased any skin-colored picture. It is gone. Now such a thing is held until the paper's edges and the fold are
+found (step 2). It is then followed, through any tint at all against the paper's own color, as far as it runs. A
+hand always comes from off the paper, so its run goes on past an edge or the fold, or to the side of what was seen
+of the sheet: it is erased, and the whole run with it (the rest of the finger, its shaded side). A printed picture
+stops at the paper: it is given back as print. While the lines are found, all of them are erased, as without
+color, so the black-and-white page is the same with and without color kept (tested).
+
+Where it was found on the nine sets: colored things clear of the sides on 10 of 49 pages; 7 of them hands (Counting
+Down, Pixel, pp. 1, 3, 5; Into the Woods p. 4), all erased; every picture kept (25 colored places on the piano
+pages, as before). Counting Down p. 5 is cleaner than before: the skin test erased the fingertip but left its
+shaded side as a black half-circle at the page's edge; now the whole finger goes.
+
+Against the PDFs: unchanged (within 0.1 px typical on every set). Ruler 23 of 25, as before. `npm test` 142 pass
+(2 new: a skin-colored picture in the middle of the page is kept, which the old rule failed; a hand is told by
+reaching past a found edge or the fold); `npm run check` 10/10; `npm run check:model` 12/12. Time unchanged
+(timed back to back: 8.3 / 8.6 s a page before, 8.4 / 8.6 after).
+
+Not fixed: p. 48's picture stays gray. Its fold is found about a quarter inch too near the print (a finger and
+the page's own shading lie over the gutter there), so the page ends right at the picture, and a picture touching
+the page's end is not kept in color. The way the fold is chosen there needs another look.
