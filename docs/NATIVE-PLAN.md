@@ -89,8 +89,8 @@ Each phase ends only when its pass mark is measured and Sean has looked. A misse
 | Phase | What is built | Pass mark |
 | --- | --- | --- |
 | 0. Clean up the code | Audit fixes, one PR each | Checkers at zero; A1–A3 fixed; engine byte-identical |
-| 1. Builds on GitHub | Signed app from every PR | Sean installs a GitHub-built app on the Pixel with no PC |
-| 2. Native camera | CameraX, level guide, tap to focus | Full-resolution photos; ready for the next photo within 0.5 s |
+| 1. Builds on GitHub (**done** Dec 22, 2026) | Signed app from every PR | Sean installs a GitHub-built app on the Pixel with no PC |
+| 2. Native camera (built Dec 22, 2026; waiting for the Pixel's times) | CameraX, level guide, tap to focus | Full-resolution photos; ready for the next photo within 0.5 s |
 | 3. Live outline | Model on the AI chip, native drawing; curved edges next | Follows the page at screen rate; settles within 0.3 s; within 1% of the hand-marked edge on 95 in 100 frames |
 | 4. Auto capture | Still, sharp, whole page | Fires hand-held on 9 in 10 tries; no blurred photos kept |
 | 5. Native files | Files and sharing, library moved from the old app | Library moved intact; a 100-page book shares on the Pixel |

@@ -1,15 +1,16 @@
 # The Android app
 
 The same scanner, wrapped as an Android app with Capacitor, so that photos are taken with
-the phone's native camera (Android's CameraX, through @capgo/camera-preview) instead of the
+the phone's native camera (Android's CameraX, through the app's own `ScannerCameraPlugin.kt`) instead of the
 browser's, which focused badly. Everything else (the engine, the library, the PDFs) is the
 web app in `app/`, unchanged. Photos still never leave the phone.
 
 What is different inside the Android app (`app/js/standalone-host.js`, `inAndroidApp`):
 
 - **Take photos** opens the app's camera screen (Doop frame 7) with the native camera drawn
-  behind it: real autofocus, tap to focus, photos at the camera's full resolution. No live
-  outline or Auto in the app yet. (Google's ML Kit scanner was tried first and dropped,
+  behind it: real autofocus, tap to focus, photos at the camera's full resolution, and a
+  level guide (Doop frame 7e). No live outline or Auto in the app yet: they are the native
+  plan's phases 3 and 4. (Google's ML Kit scanner was tried first and dropped,
   Dec 14, 2026: its photos were about a third of the resolution.)
 - **Export**: Save to Downloads writes into the phone's Download folder; Send to an app… and
   Print open Android's Share menu (Files, Drive, forScore, MobileSheets or a print app).
@@ -82,7 +83,13 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
 
 ## Notes
 
-- Test the camera on the Pixel, not in Android Studio's emulator.
+- **The app's native parts** are in `android/app/src/main/kotlin/`: `ScannerCameraPlugin.kt` (the
+  camera; its top says what the page can ask of it), `LevelView.kt` (the level guide) and `Level.kt`
+  (its arithmetic, tested by `LevelTest.kt`).
+- **Every test build is also used on an emulated Pixel 6** on GitHub (`tools/phone-test.mjs`): the
+  keyboard on New piece, and taking photos. Its screens are beside the app on the Releases page
+  (`emulated-phone-screens.jpg`). The emulator's camera is a cartoon and slow, so focus, sharpness and
+  speed are judged on the Pixel. The test build says under the picture how long each photo took.
 - `android/` is the Android project (committed); `native-www/` and
   `android/app/src/main/assets/public/` are copies made by `npm run android` (git-ignored).
 - The Capacitor command line needs Node.js 24 or newer.
