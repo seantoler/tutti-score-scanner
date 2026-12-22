@@ -25,6 +25,7 @@ import { isWaiting } from '../cleaner.js';
 import { goTo } from '../router.js';
 import { exportFileName, shortFileName, composersOf, namesAsLine, removePage } from '../pieces.js';
 import { zipOf } from '../zip.js';
+import { testLog } from '../test-log.js';
 
 // The kind of pages last chosen in Export's menu, kept while the app is open
 // (Settings, step 8, will keep it for good).
@@ -66,6 +67,15 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   const root = element('div', 'scanner-piece');
   const pictureAddresses = new Map(); // file key → picture address, kept while the screen shows
   let piece = null;
+  // In a test build (and with ?timing in the address) a cleaned page's tile says how long its cleaning took.
+  let showsTimes = new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('timing');
+  if (host.about && !showsTimes) {
+    host.about().then(({ testBuild }) => {
+      if (!testBuild || signal.aborted) return;
+      showsTimes = true;
+      if (piece) drawPages();
+    }, () => {});
+  }
 
   // The title is renamed by tapping it (its dotted underline says so): it turns into a box,
   // Enter or tapping away keeps the new name, Escape puts the old one back.
@@ -174,7 +184,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     // Also for testing only (Sean, Dec 18, 2026: getting six photos and a PDF off an iPad one by one
     // is a hassle): the photos and the PDF in one .zip file, through the Share menu where the device
     // lets a .zip through it (iPad, iPhone), otherwise to Downloads.
-    const togetherEntry = exportEntry(icon('download'), 'Save photos and PDF together', 'For testing: one .zip file with every photo and the PDF.');
+    const togetherEntry = exportEntry(icon('download'), 'Save photos and PDF together', 'For testing: one .zip file with every photo, the PDF and a log of the times.');
     togetherEntry.setAttribute('role', 'menuitem');
     const togetherRow = element('li');
     togetherRow.append(togetherEntry);
@@ -187,14 +197,21 @@ export function pieceScreen({ host, address, signal, cleaner }) {
       const zipName = shortFileName(`${title}.zip`);
       try {
         const files = [];
+        const photos = [];             // the photos put in, for the log
         const keys = [...new Set((piece.pages || []).map((page) => page.photoKey).filter(Boolean))];
         for (const key of keys) {
           const photo = await host.files.get(key);
-          if (photo) files.push({ name: `Photo ${files.length + 1}.jpg`, bytes: new Uint8Array(await photo.arrayBuffer()) });
+          if (!photo) continue;
+          const name = `Photo ${files.length + 1}.jpg`;
+          files.push({ name, bytes: new Uint8Array(await photo.arrayBuffer()) });
+          const { cleaning = null, taken = null } = piece.pages.find((page) => page.photoKey === key);
+          photos.push({ key, name, bytes: photo.size, width: cleaning?.photoWidth || taken?.width, height: cleaning?.photoHeight || taken?.height });
         }
         const pdf = await pdfFor(exportMode);
         const pdfName = fileNameFor(piece);
         files.push({ name: shortFileName(pdfName.toLowerCase().endsWith('.pdf') ? pdfName : `${pdfName}.pdf`), bytes: new Uint8Array(await pdf.arrayBuffer()) });
+        const about = host.about ? await host.about().catch(() => null) : null;
+        files.push({ name: 'Test log.txt', bytes: new TextEncoder().encode(testLog({ piece, photos, about })) });
         const outcome = await host.saveFile(new Blob([zipOf(files)], { type: 'application/zip' }), zipName, 'share');
         if (outcome === 'downloaded') host.toast({ kind: 'success', text: `“${zipName}” is in your Downloads folder.` });
       } catch (error) {
@@ -303,6 +320,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     let caption = String(number);
     if (waiting) caption = `${number} · waiting`;
     else if (page.failed) caption = `${number} · couldn’t clean`;
+    else if (showsTimes && page.cleaning) caption = `${number} · ${Math.round(page.cleaning.total / 1000)} s`;
 
     const key = page.previewKey || page.photoKey;
     frame.dataset.shows = page.previewKey ? 'clean' : 'photo';

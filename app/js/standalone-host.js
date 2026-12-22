@@ -210,6 +210,16 @@ async function saveToAndroidDownloads(blob, name) {
   throw new Error('Too many files with this name in Downloads.');
 }
 
+// The app and the device in words, for the test log (host-contract.js). The device's own line about itself is
+// what every browser sends to every site; here it only goes into a file that the person saves.
+async function about() {
+  const cores = navigator.hardwareConcurrency ? `; ${navigator.hardwareConcurrency} processor cores` : '';
+  const device = `${navigator.userAgent}${cores}`;
+  if (!inAndroidApp) return { app: 'web app', device, testBuild: false };
+  const facts = await callPlugin('App', 'getInfo');
+  return { app: `Android app, version ${facts.version}`, device, testBuild: facts.id.endsWith('.test') };
+}
+
 function pickPhotos({ camera } = {}) {
   return new Promise((resolve) => {
     const box = document.createElement('input');
@@ -317,13 +327,14 @@ async function openNativeCamera() {
   // photo itself follows a moment later, once it is written.
   async function takePhoto(whenTaken) {
     await started;
-    const { id } = await callCamera('shoot');
+    const { id, focusWait } = await callCamera('shoot');
     if (whenTaken) whenTaken();
     const { path, width, height } = await callCamera('photo', { id });
     const blob = await (await fetch(capacitor.convertFileSrc(path))).blob();
     callCamera('forget', { path }).catch(() => {});
-    camera.photoSize = { width, height };
-    return new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
+    const photo = new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
+    photo.shot = { width, height, focusWait };
+    return photo;
   }
 
   function focusAt(x, y) {
@@ -337,7 +348,6 @@ async function openNativeCamera() {
     focusAt,
     canFocusAt: true,
     testBuild: false,
-    photoSize: null,
     close() {
       closed = true;
       watcher.disconnect();
@@ -889,6 +899,7 @@ export function makeStandaloneHost() {
     // In the Android app, Take photos opens Google's scanner (pickPhotos) instead of the in-app camera.
     openCamera: inAndroidApp ? openNativeCamera : openCamera,
     inAndroidApp,
+    about,
     exportPdf,
     saveFile,
     toast,

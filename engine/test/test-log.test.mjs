@@ -1,0 +1,43 @@
+// Tests for the test log that goes into the .zip of photos and PDF (app/scanner/test-log.js). Run with:  npm test
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { testLog } from '../../app/scanner/test-log.js';
+
+const cleaning = (total, more = {}) => ({ startedAt: '2026-12-22T23:19:30.000Z', cameraOpen: true, total, read: 400, model: total - 3000, engine: 2400, preview: 200, threads: 1, usedModel: true, ...more });
+const taken = { at: '2026-12-22T23:19:24.900Z', ready: 101, kept: 190, width: 3072, height: 4080, focusWait: 30 };
+
+test('each photo has its size, its shot and its cleaning; then all of them together', () => {
+  const piece = { title: 'All to Us', pages: [
+    { id: 'a', photoKey: 'one', cleanKey: 'c1', taken, cleaning: cleaning(14200) },
+    { id: 'b', photoKey: 'two', cleanKey: 'c2', part: 0, cleaning: cleaning(21000, { threads: 4, cameraOpen: false }) },
+    { id: 'c', photoKey: 'two', cleanKey: 'c3', part: 1, cleaning: cleaning(21000, { threads: 4, cameraOpen: false }) },
+  ] };
+  const text = testLog({ piece, photos: [
+    { key: 'one', name: 'Photo 1.jpg', bytes: 2250192, width: 3072, height: 4080 },
+    { key: 'two', name: 'Photo 2.jpg', bytes: 3300000, width: 4080, height: 3072 },
+  ], about: { app: 'Android app, version 1.0.12', device: 'Pixel 6' } });
+  assert.match(text, /App: Android app, version 1\.0\.12\r\nDevice: Pixel 6/);
+  assert.match(text, /Photo 1\.jpg \(page 1\): 3072 × 4080, 2\.3 MB/);
+  assert.match(text, /ready again after 0\.10 s, of which 0\.03 s waiting for the lens; photo kept after 0\.19 s/);
+  assert.match(text, /Cleaning: 14\.2 s, begun while the camera was open/);
+  assert.match(text, /flattening model 11\.2 s on 1 processor core, engine 2\.4 s/);
+  assert.match(text, /begun 5\.1 s after the photo was taken/);
+  assert.match(text, /Photo 2\.jpg \(page 2 and 3\): 4080 × 3072/);
+  assert.match(text, /not with this app's camera/);
+  assert.match(text, /All 2 photos: 35\.2 s of cleaning, 17\.6 s each on average \(14\.2 s to 21\.0 s\)/);
+});
+
+test('a page still waiting, one that failed, one without the model, and one from before the times', () => {
+  const piece = { title: '', pages: [
+    { id: 'a', photoKey: 'one' },
+    { id: 'b', photoKey: 'two', failed: 'No page was found in this photo.', cleaning: cleaning(9000, { usedModel: false, threads: 0 }) },
+    { id: 'c', photoKey: 'three', cleanKey: 'c3' },
+  ] };
+  const text = testLog({ piece, photos: ['one', 'two', 'three'].map((key, index) => ({ key, name: `Photo ${index + 1}.jpg`, bytes: 1e6 })) });
+  assert.match(text, /Piece: \(no title\)/);
+  assert.match(text, /not cleaned yet/);
+  assert.match(text, /no flattening model/);
+  assert.match(text, /Not cleaned: No page was found/);
+  assert.match(text, /done before the app kept times/);
+  assert.doesNotMatch(text, /undefined|NaN|All \d/);
+});

@@ -282,3 +282,12 @@ test('pages cleaned without the flattening model: said once, not once a page (au
   const { host: usual } = await cleanPiece(2, '');
   assert.equal(usual.toasts.filter((message) => /flattening model/.test(message.text)).length, 0, 'nothing said when the model was used');
 });
+
+test('how long each page took is kept with it, for the test log', async () => {
+  const { piece } = await cleanPiece(2, '');
+  for (const page of piece.pages) {
+    assert.equal(page.cleaning.total, 10);
+    assert.equal(page.cleaning.cameraOpen, false);
+    assert.ok(!Number.isNaN(Date.parse(page.cleaning.startedAt)));
+  }
+});
