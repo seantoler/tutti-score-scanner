@@ -3,6 +3,8 @@
 The living version of this plan is the doc "Tutti Score Scanner: Plan": https://claude.ai/artifact/UB6mW8kmQiTRoxBhJUDRfu
 This file is a copy for Claude Code; if they differ, the doc wins.
 
+**Dec 22, 2026:** the next stage, the native Android app, has its own plan: docs/NATIVE-PLAN.md (doc: https://claude.ai/artifact/8fuCF4MozbrWHkTZgHuBUw).
+
 ## Decisions (Nov 28, 2026)
 
 | Topic | Decision |
