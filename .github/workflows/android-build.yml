@@ -36,6 +36,7 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
+          cache: gradle   # (Android's libraries are kept between builds: their server turns away too many asks)
       - name: Install the app's packages
         run: npm ci
       - name: Put the web app into the Android project
