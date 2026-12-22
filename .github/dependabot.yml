@@ -1,0 +1,17 @@
+# Dependabot (Dec 22, 2026): once a month, GitHub opens a pull request when a newer version of a package the
+# project uses comes out, grouped so it is one pull request per area, not one per package. Sean reviews and
+# merges them like any other. (Security warnings come separately and at once: Settings → Code security.)
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: monthly }
+    groups: { app-and-checkers: { patterns: ["*"] } }
+  - package-ecosystem: npm
+    directory: /engine
+    schedule: { interval: monthly }
+    groups: { engine-tools: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ["*"] } }

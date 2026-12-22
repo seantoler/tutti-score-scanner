@@ -9,7 +9,12 @@
     "sync-design": "node tools/sync-design.mjs ../tutti-studio",
     "check-design": "node tools/sync-design.mjs ../tutti-studio --check",
     "android": "node tools/build-native.mjs && npx cap sync android",
-    "android:open": "npx cap open android"
+    "android:open": "npx cap open android",
+    "lint": "eslint .",
+    "typecheck": "tsc -p tsconfig.checks.json",
+    "unused": "knip --no-exit-code",
+    "duplicates": "jscpd --config .jscpd.json",
+    "checks": "npm run lint; npm run typecheck; npm run unused; npm run duplicates"
   },
   "dependencies": {
     "@capacitor/android": "^9.2.0",
@@ -20,6 +25,12 @@
     "@capgo/camera-preview": "^9.0.1"
   },
   "devDependencies": {
-    "@capacitor/cli": "^9.2.0"
+    "@capacitor/cli": "^9.2.0",
+    "@eslint/js": "^9.39.5",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.1",
+    "jscpd": "^5.4.4",
+    "knip": "^6.57.0",
+    "typescript": "^7.1.2"
   }
 }
