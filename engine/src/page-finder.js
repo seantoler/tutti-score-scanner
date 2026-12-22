@@ -305,35 +305,78 @@ export function pictureChange(before, after) {
   return count ? sum / count : 255;
 }
 
+/* The page as four corners found another way (the page-corner model, a trial: app/scanner/page-corner-worker.js),
+ * as a findPage answer, so the camera screen can use it the same way. `seen` is findPage's answer for the same picture,
+ * for how bright the paper is. corners: [[x, y] × 4] top left, top right, bottom right, bottom left, as fractions of
+ * the picture; score: how sure the model is (0–1). Straight sides (the model gives corners only).
+ */
+const SURE_OF_A_PAGE = 0.5, AT_THE_BORDER = 0.01;
+export function pageFromCorners(corners, score, seen) {
+  if (!corners || !(score >= SURE_OF_A_PAGE)) return { found: false, corners: null, edge: null, center: null, cover: 0, area: 0, problem: 'none', paper: seen ? seen.paper : 0 };
+  const edge = [];
+  for (let side = 0; side < 4; side++) {
+    const a = corners[side], b = corners[(side + 1) % 4];
+    for (let k = 0; k < EDGE_POINTS; k++) { const t = k / EDGE_POINTS; edge.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]); }
+  }
+  const area = areaOf(corners), center = [corners.reduce((sum, c) => sum + c[0], 0) / 4, corners.reduce((sum, c) => sum + c[1], 0) / 4];
+  const paper = seen && seen.found ? seen.paper : 0;
+  // a side that runs off the picture: two corners at the border on that side
+  const near = (k, test) => test(corners[k]);
+  const off = [
+    near(0, c => c[0] <= AT_THE_BORDER) && near(3, c => c[0] <= AT_THE_BORDER),
+    near(1, c => c[0] >= 1 - AT_THE_BORDER) && near(2, c => c[0] >= 1 - AT_THE_BORDER),
+    near(0, c => c[1] <= AT_THE_BORDER) && near(1, c => c[1] <= AT_THE_BORDER),
+    near(3, c => c[1] >= 1 - AT_THE_BORDER) && near(2, c => c[1] >= 1 - AT_THE_BORDER),
+  ].filter(Boolean).length;
+  let problem = null;
+  if (off >= 2) problem = 'cut';
+  else if (area < TOO_SMALL) problem = 'far';
+  else if (seen && seen.found && paper < TOO_DARK) problem = 'dark';
+  return { found: true, corners: corners.map(c => [c[0], c[1]]), edge, center, cover: area, area, problem, paper };
+}
+
+/* The page-corner model's answers, evened out from look to look (the model's corners wander by a percent or two
+ * between looks of a page held still): the mean of its last three answers, while they stay within KEEP_TOGETHER of
+ * each other; a new answer further off than that starts afresh, so a page that moves is followed at once.
+ * Give it the same `state` object each look (an empty object at first). Returns the corners to use.
+ */
+const KEEP_TOGETHER = 0.06, ANSWERS_EVENED = 3;
+export function evenedCorners(state, corners) {
+  const recent = state.recent || [];
+  if (recent.length && cornersMoved(recent[recent.length - 1], corners) > KEEP_TOGETHER) recent.length = 0;
+  recent.push(corners); if (recent.length > ANSWERS_EVENED) recent.shift();
+  state.recent = recent;
+  return [0, 1, 2, 3].map(k => [0, 1].map(d => recent.reduce((sum, answer) => sum + answer[k][d], 0) / recent.length));
+}
+
 /* A steady view of the page from look to look, for the camera screen (Dec 22, 2026: the outline jumped between two
  * guesses, at the fold above all, and every jump counted as the hand moving, so the wait to take a photo started
  * over and over). Give it the same `state` object each look (an empty object at first) and that look's findPage
  * answer; it says which page to show and whether the page moved:
- *   - a new outline is taken only when three looks in a row agree on it (their corners within AGREE of each other);
- *     until then the one already shown stays (a guess that comes and goes is never shown);
+ *   - the outline shown stays until the looks leave it: when three looks in a row agree on a new outline it is
+ *     taken; and when two looks in a row disagree with the one shown (or find no page), the outline follows the
+ *     newest look (or goes away), so it never stays behind on a place the page has left (Sean, Dec 22: it stayed
+ *     on the wrong shape well after the phone moved away from the book). A guess flickering back and forth agrees
+ *     with the one shown every other look, and is never shown;
  *   - the page counts as moved when the outline shown moves by more than `still`, or when every one of three looks
  *     in a row moved that much, each away from where it was both one and two looks before (a hand moving the phone;
- *     one guess flickering between two places keeps coming back, and does not count);
- *   - one look that finds no page keeps the page shown; two in a row lose it.
+ *     one guess flickering between two places keeps coming back, and does not count).
  * Returns { page, moved }: page is a findPage answer (found false when there is none).
  */
-const AGREE = 0.03, AGREEING_LOOKS = 3;
+const AGREE = 0.03, AGREEING_LOOKS = 3, LEAVING_LOOKS = 2;
 export function steadyLook(state, page, still) {
   const before = state.last, twoBack = state.recent && state.recent.length >= 2 ? state.recent[state.recent.length - 2] : null;
   state.last = page;
   state.recent = [...(state.recent || []), page].slice(-AGREEING_LOOKS);
-  if (!page.found) {
-    state.missing = (state.missing || 0) + 1;
-    if (state.missing >= 2 || !state.shown) { state.shown = null; state.movingLooks = 0; return { page, moved: true }; }
-    return { page: state.shown, moved: false };
-  }
-  state.missing = 0;
+  const shownBefore = state.shown || null;
+  const leaves = !page.found || !shownBefore || cornersMoved(shownBefore.corners, page.corners) >= AGREE;
+  state.leaving = leaves ? (state.leaving || 0) + 1 : 0;
   // moving: away from where it was a look ago and two looks ago (a guess flickering back and forth comes back)
-  const moving = pageMoved(before, page) > still && (!twoBack || pageMoved(twoBack, page) > still);
+  const moving = page.found && pageMoved(before, page) > still && (!twoBack || pageMoved(twoBack, page) > still);
   state.movingLooks = moving ? (state.movingLooks || 0) + 1 : 0;
-  const agree = state.recent.length === AGREEING_LOOKS && state.recent.every(look => look.found && cornersMoved(look.corners, page.corners) < AGREE);
-  const shownBefore = state.shown;
-  if (!state.shown || agree) state.shown = page;
+  const agree = page.found && state.recent.length === AGREEING_LOOKS && state.recent.every(look => look.found && cornersMoved(look.corners, page.corners) < AGREE);
+  if (!shownBefore ? page.found : agree || state.leaving >= LEAVING_LOOKS) state.shown = page.found ? page : null;
+  if (!state.shown) return { page, moved: true };
   const moved = state.movingLooks >= AGREEING_LOOKS || !shownBefore || pageMoved(shownBefore, state.shown) > still;
   return { page: state.shown, moved };
 }
