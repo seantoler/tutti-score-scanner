@@ -133,28 +133,35 @@ async function tryTheCamera() {
   adb(`shell pm grant ${APP} android.permission.CAMERA`);
   await inPage(`document.querySelector('.scanner-bottom-bar .scanner-pill').click()`);
   check('the camera opens', await openTheCamera());
-  adb('emu sensor set acceleration 0.9:0.7:9.7');
-  await wait(1500);
-  takePicture('camera-tilted');
+  // Flat above the page, then tilted: the pictures show the level guide's one cross, then two (its right side and
+  // its top lifted: the moving cross goes left and down).
   adb('emu sensor set acceleration 0:0:9.81');
-  await wait(1500);
+  await wait(4000);
   takePicture('camera-level');
+  adb('emu sensor set acceleration 0.9:1.7:9.6');
+  await wait(4000);
+  takePicture('camera-tilted');
+  console.log(`  gravity: ${/gravity[^\n]*/i.exec(adb('emu sensor get acceleration'))?.[0] || adb('emu sensor get acceleration').trim().split('\n')[0]}`);
 
   for (let number = 1; number <= 3; number += 1) {
     await tap('.scanner-shutter');
     await wait(120);
     if (!await until(SHUTTER_READY)) break;
   }
-  await wait(6000);
+  await until(`/kept after/.test(document.querySelector('.scanner-camera-tip').textContent) && /^3 pages/.test(document.querySelector('.scanner-camera-count').textContent)`, 60000);
   takePicture('three-photos');
   console.log(`  ${await inPage(`document.querySelector('.scanner-camera-tip').textContent`)}`);
   // One more, and Done at once.
   await tap('.scanner-shutter');
   await wait(150);
   await inPage(`document.querySelector('.scanner-camera-done').click()`);
-  await wait(6000);
+  // (the emulator writes a photo slowly: it is given a minute to arrive)
+  let photos = [];
+  for (const end = Date.now() + 60000; photos.length < 4 && Date.now() < end;) {
+    await wait(1000);
+    photos = await inPage(PHOTOS);
+  }
   takePicture('after-done');
-  const photos = await inPage(PHOTOS);
   check('every photo is kept, the one taken just before Done too', photos.length === 4, `${photos.length} of 4: ${photos.map((photo) => `${photo.width} × ${photo.height}, ${Math.round(photo.bytes / 1024)} KB`).join('; ')}`);
   check('in the order they were taken', photos.every((photo, index) => index === 0 || photo.takenAt >= photos[index - 1].takenAt));
   check('upright', photos.every((photo) => photo.height > photo.width));
