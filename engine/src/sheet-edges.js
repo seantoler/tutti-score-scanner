@@ -19,7 +19,7 @@
  * Plain JavaScript, no dependencies; safe in a worker.
  */
 
-import { gridMapRow } from './page-map.js';
+import { gridMapRow, gridMapAt } from './page-map.js';
 
 const SMALL = 4;            // the photo is looked at this many times smaller
 const DARK = 0.62;          // beyond an edge, the brightness falls below this share of the paper's...
@@ -252,26 +252,57 @@ function quadratic(places, values) {
  * toPhoto: the flat picture -> photo; flat: { w, h, junk }; fold: the fold's places in the photo (from findSheetEdges);
  * outward: -1 when the fold is at the page's left, 1 at its right. */
 export function beyondFold(toPhoto, flat, fold, outward) {
-  // the fold's column in the photo at each row, by straight lines between its places; past its ends, on at the
-  // lean of one straight line through all its places (the lean of the last two places alone, a few pixels apart,
-  // could run anywhere over the rest of the page)
-  const places = []; for (let k = 0; k < fold.length; k += 2) places.push([fold[k + 1], fold[k]]);
-  places.sort((a, b) => a[0] - b[0]);
-  if (places.length < 2) return;
-  let sy = 0, sx = 0, syy = 0, sxy = 0; for (const [y, x] of places) { sy += y; sx += x; syy += y * y; sxy += x * y; }
-  const n = places.length, spread = syy - sy * sy / n, lean = spread > 0 ? (sxy - sx * sy / n) / spread : 0;
-  const first = places[0], last = places[n - 1];
-  const foldAt = y => {
-    if (y <= first[0]) return first[1] + lean * (y - first[0]);
-    if (y >= last[0]) return last[1] + lean * (y - last[0]);
-    let low = 0, high = n - 1;
-    while (high - low > 1) { const mid = (low + high) >> 1; if (places[mid][0] <= y) low = mid; else high = mid; }
-    const [y0, x0] = places[low], [y1, x1] = places[high]; return y1 > y0 ? x0 + (x1 - x0) * (y - y0) / (y1 - y0) : x0;
-  };
+  const foldAt = edgeAt(fold, true); if (!foldAt) return;
   const xs = new Float32Array(flat.w), ys = new Float32Array(flat.w), margin = 2;
   for (let fy = 0; fy < flat.h; fy++) {
     gridMapRow(toPhoto, fy, flat.w, xs, ys);
     const o = fy * flat.w;
     for (let fx = 0; fx < flat.w; fx++) if ((xs[fx] - foldAt(ys[fx])) * outward > margin) flat.junk[o + fx] = 1;
   }
+}
+
+// A found edge or fold as a function: for the left or right side (upright: true) its column at each row of the photo,
+// for the top or bottom its row at each column. Straight lines between its places; past its ends, on at the lean of
+// one straight line through all its places (the lean of the last two places alone, a few pixels apart, could run
+// anywhere over the rest of the page). null for fewer than two places.
+export function edgeAt(points, upright) {
+  const places = []; for (let k = 0; k < points.length; k += 2) places.push(upright ? [points[k + 1], points[k]] : [points[k], points[k + 1]]);
+  places.sort((a, b) => a[0] - b[0]);
+  if (places.length < 2) return null;
+  let sa = 0, sv = 0, saa = 0, sav = 0; for (const [a, v] of places) { sa += a; sv += v; saa += a * a; sav += a * v; }
+  const n = places.length, spread = saa - sa * sa / n, lean = spread > 0 ? (sav - sa * sv / n) / spread : 0;
+  const first = places[0], last = places[n - 1];
+  return along => {
+    if (along <= first[0]) return first[1] + lean * (along - first[0]);
+    if (along >= last[0]) return last[1] + lean * (along - last[0]);
+    let low = 0, high = n - 1;
+    while (high - low > 1) { const mid = (low + high) >> 1; if (places[mid][0] <= along) low = mid; else high = mid; }
+    const [a0, v0] = places[low], [a1, v1] = places[high]; return a1 > a0 ? v0 + (v1 - v0) * (along - a0) / (a1 - a0) : v0;
+  };
+}
+
+/* Whether something on the flat picture reaches out past the paper: past a found edge (onto the table) or past the
+ * fold (onto the facing page) by more than `reach` photo pixels, at `least` of its places or more. A hand holding
+ * the page always comes from off the paper, so its fingers cross an edge or the fold; a printed picture stops at
+ * the paper. This tells the two apart by where they lie, whatever their color (in place of a test of skin color,
+ * which would fit some hands and not others, and would take a skin-colored picture for a finger).
+ * edges: findSheetEdges's answer; toPhoto: the flat picture's map to the photo; places: [x, y, ...] on the flat picture.
+ */
+export function reachesPastPaper(edges, toPhoto, places, reach, least = 3) {
+  const sides = [];
+  for (const [name, outward] of [['left', -1], ['right', 1], ['top', -1], ['bottom', 1]]) {
+    const edge = edges && edges[name]; if (!edge) continue;
+    const upright = name === 'left' || name === 'right', at = edgeAt(edge.points, upright);
+    if (at) sides.push({ upright, outward, at });
+  }
+  if (!sides.length) return false;
+  const photo = [0, 0]; let past = 0;
+  for (let k = 0; k < places.length; k += 2) {
+    gridMapAt(toPhoto, places[k], places[k + 1], photo);
+    for (const side of sides) {
+      const beyond = side.upright ? (photo[0] - side.at(photo[1])) * side.outward : (photo[1] - side.at(photo[0])) * side.outward;
+      if (beyond > reach) { if (++past >= least) return true; break; }
+    }
+  }
+  return false;
 }

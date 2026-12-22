@@ -223,3 +223,13 @@ test('the engine with keepColor: a colored picture inside the page is kept, a co
   const middle = erased.buf[Math.round(1485 / 3200 * erased.H) * erased.W + Math.round(1200 / 2400 * erased.W)];
   assert.ok(middle > 200, `without keepColor the colored picture is erased (${middle})`);
 });
+
+test('a skin-colored picture in the middle of the page is print, kept in color: fingers are told by where they reach, never by their color', async () => {
+  const photo = fakePhoto({ width: 2400, height: 3200, staves: 8 });
+  // the color of the fingers in Sean's photos, as a picture between two staves, well clear of the sides
+  addColoredMark(photo, { left: 1000, top: 1420, width: 400, height: 130, red: 205, green: 150, blue: 120 });
+  const flat = await modelFlatten(photo.rgba, photo.width, photo.height, () => flatGrid(), { outH: 3200 });
+  const [page] = processImage(flat.data, flat.w, flat.h, { profile: 'phone', parts: [[0, 1]], eraseColor: true, pageW: 9, pageH: 12, preflattened: true, keepColor: true, source: { rgba: photo.rgba, w: photo.width, h: photo.height, map: flat.map } });
+  assert.equal(page.error, undefined);
+  assert.ok(page.color && page.color.regions.length === 1, `the picture is kept: ${JSON.stringify(page.color && page.color.found)}`);
+});

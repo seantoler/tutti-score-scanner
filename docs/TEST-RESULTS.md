@@ -1093,3 +1093,94 @@ Other checks: the ruler 23 of 25 (was 22): Into the Woods p. 5 now passes; still
 Now v2 p. 2 (one staff line's wobble 9.6%, was 13.3%) and Into the Woods v2 p. 1 (margins 14 px, was 12.6).
 `npm test` 140 pass (7 new, `engine/test/sheet-edges.test.mjs`); `npm run check` 10/10; `npm run check:model`
 12/12. Time on the test computer 8.3 s a page (7.7 with #52).
+
+## Dec 21, 2026 (night): fingers told by where they reach, not by the color of skin
+
+What changed: when printed color is kept, a colored thing clear of the page's sides used to be erased if its color
+fell in a "skin" range (set from Sean's own fingers, Dec 18). That could fail for hands of another skin tone, and
+it erased any skin-colored picture. It is gone. Now such a thing is held until the paper's edges and the fold are
+found (step 2). It is then followed, through any tint at all against the paper's own color, as far as it runs. A
+hand always comes from off the paper, so its run goes on past an edge or the fold, or to the side of what was seen
+of the sheet: it is erased, and the whole run with it (the rest of the finger, its shaded side). A printed picture
+stops at the paper: it is given back as print. While the lines are found, all of them are erased, as without
+color, so the black-and-white page is the same with and without color kept (tested).
+
+Where it was found on the nine sets: colored things clear of the sides on 10 of 49 pages; 7 of them hands (Counting
+Down, Pixel, pp. 1, 3, 5; Into the Woods p. 4), all erased; every picture kept (25 colored places on the piano
+pages, as before). Counting Down p. 5 is cleaner than before: the skin test erased the fingertip but left its
+shaded side as a black half-circle at the page's edge; now the whole finger goes.
+
+Against the PDFs: unchanged (within 0.1 px typical on every set). Ruler 23 of 25, as before. `npm test` 142 pass
+(2 new: a skin-colored picture in the middle of the page is kept, which the old rule failed; a hand is told by
+reaching past a found edge or the fold); `npm run check` 10/10; `npm run check:model` 12/12. Time unchanged
+(timed back to back: 8.3 / 8.6 s a page before, 8.4 / 8.6 after).
+
+Not fixed: p. 48's picture stays gray. Its fold is found about a quarter inch too near the print (a finger and
+the page's own shading lie over the gutter there), so the page ends right at the picture, and a picture touching
+the page's end is not kept in color. The way the fold is chosen there needs another look.
+
+## Dec 21, 2026 (night): every staff the same height (Into the Woods p. 1)
+
+The problem: with the curled sheet (#52), Into the Woods p. 1 came out worse than before (3.4 → 10.1 px typical
+against the PDF). Measured band by band down the page, the middle of the page sat 15–20 px out of place against its
+top and bottom: the sheet had the camera looking down the page at a slightly wrong angle. That angle is read
+mostly from the barlines, and on a title page they are short and low on the page.
+
+The fix: on paper every usual staff is the same height. The fit now also asks that of the staves (each staff's
+height counts as much as one of its lines; a smaller duet staff is left out). How tall the staves look at the top
+of the photo against the bottom says how the camera looked down the page.
+
+Tried first and taken back: letting the fit also find how the lens bends straight lines. It found large bends the
+lenses do not have, three pages of Into the Woods fell back to the flat sheet, and p. 1 got much worse (43 px).
+
+Against the PDFs (typical / worst 5 in 100, px at 300 dpi), with #54 and now:
+
+| Set | Before | Now |
+| --- | --- | --- |
+| Piano pp. 42–49 | 5.7 / 22.7 | 5.6 / 22.8 |
+| Piano pp. 36–41 | 3.6 / 38.4 | 3.6 / 38.5 |
+| Unit 6 taken twice | 3.9 / 15.5 | 3.9 / 15.5 |
+| Counting Down, Pixel | 4.8 / 11.7 | 4.7 / 10.8 |
+| Counting Down, iPad | 4.2 / 13.9 | 4.2 / 13.9 |
+| Into the Woods 7 | 3.4 / 18.4 | 3.1 / 10.8 |
+| I Know Things Now 6 | 2.6 / 8.2 | 2.5 / 7.8 |
+| Getting to Know You 1 | 3.2 / 9.4 | 3.1 / 8.9 |
+| What If 1 | 2.0 / 5.8 | 1.8 / 5.3 |
+
+Into the Woods p. 1: 10.1 / 22.3 → 5.9 / 11.8 (3.4 / 8.8 before the curled sheet: still not back to that).
+Counting Down (Pixel) p. 1: 8.6 / 13.6 → 5.9 / 11.5. No page worse by 1 px or more. Lines of words level: better
+on six sets. Staff lines level: the worst staff a little worse on three sets (Counting Down, iPad, 5.2 → 5.9 px).
+
+Ruler: 24 of 25 (was 23): Into the Woods v2 p. 1 now passes. I Know Things Now v2 p. 2 still misses, its one
+wobbly staff line now 14.4% of a staff space (was 9.6%). `npm test` 143 pass (1 new: the staves' heights find how
+the camera looked down the page better than without them); `npm run check` 10/10; `npm run check:model` 12/12.
+
+## Dec 21, 2026 (night): a barline misread into a slur (p. 40)
+
+The problem: on p. 40 the tidy-up after the curled sheet moved the right third of the page about 50 px sideways,
+and the page sat 14.5 px (typical) off the PDF. Drawn through the sheet without the tidy-up, it sat 4.3 px off. The
+cause: one "barline" in the second system had been read on into the long slur that crosses it, so its readings ran
+68 px aside over its length; the tidy-up stood that line upright and dragged the print around it with it.
+
+The fix: on a page drawn through the curled sheet, every upright line is nearly straight already, so a line whose
+readings stray from its own best straight line by more than a staff space was misread, and is set aside before the
+tidy-up. On all 49 pages this set aside exactly one line, the one on p. 40.
+
+p. 40: 14.5 / 47.4 → 5.0 / 24.5 px (typical / worst 5 in 100). Piano pp. 36–41 as a set: 3.6 / 38.5 → 3.2 / 25.8.
+Every other page unchanged. The tidy-up's largest move on p. 40: 51.7 → 13.3 px. Ruler 24 of 25, as before.
+`npm test` 144 pass (1 new: a barline misread into a slur is set aside, not followed); `npm run check` 10/10;
+`npm run check:model` 12/12.
+
+Still off on p. 40: its picture and words at the top right sit about 15 px from where the PDF has them (the curl
+near the fold, at the top of the page where there are no staves).
+
+## Dec 21, 2026 (night): the camera's page outline, faster
+
+Most of the camera's quick look at each frame went into finding the fold on a facing page that runs off the
+picture: for every column of the paper it sorted the brightness of all its pixels. It now counts them into a tally
+of the 256 levels instead and reads the same level off the tally. On 315 test frames (the 105 test photos made
+camera-sized, also darkened and turned sideways) every answer is the same as before, exactly; the look takes 2.85 ms
+instead of 5.0 ms on the test computer (on a phone, several times both). `npm test` passes.
+
+The camera still looks every 140 ms and eases the drawn outline halfway to each new one, which is likely most of
+the slowness Sean sees; changing either changes how the screen feels, so it waits for him to try.
