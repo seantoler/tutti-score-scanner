@@ -110,7 +110,7 @@ for (const f of files) {
       // frame: where the whole photo lies in the cut-out's pixels (the middle of the whole photo is where the lens looked)
       const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, frame: { x: -crop.x0, y: 0, w: full.w, h: full.h } } : undefined;
       // LOG=1 and NO_JOINT=1: see the top of this file
-      const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model|Curled sheet|Paper's edges|Tone:/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
+      const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model|Curled sheet|Paper's edges|Colored things|Tone:/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
       const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, lens, camera: !process.env.NO_CAMERA, words: !process.env.NO_WORDS, leans: !process.env.NO_LEANS, sheet: !process.env.NO_SHEET, edges: !process.env.NO_EDGES, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
       // EDGES_DUMP=folder: the photo the page was drawn from (a quarter size, gray) and the paper's edges found in it, to look at
       if (process.env.EDGES_DUMP && source && pg.straightened && pg.straightened.paperEdges) {

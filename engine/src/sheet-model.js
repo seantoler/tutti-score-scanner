@@ -148,13 +148,17 @@ export function sheetEvidence({ found, wordLines = [], leans = [], toFlat, toPho
   (found.staves || []).forEach((staff, index) => { if (staff.unlike) unlike.add(index); });
   const level = [], upright = [], leaning = [];
   // the staff lines, line by line (a smaller or shorter staff too: on paper its lines are level all the same)
-  const byLine = new Map();
+  const byLine = new Map(), lineOf = new Map();
   for (const reading of found.staffReadings) { const key = reading.staff * 5 + reading.line; if (!byLine.has(key)) byLine.set(key, []); byLine.get(key).push(reading); }
-  for (const readings of byLine.values()) {
+  for (const [key, readings] of byLine) {
     if (readings.length < 5 * EVERY) continue;
     const points = []; for (let k = 0; k < readings.length; k += EVERY) inPhoto(readings[k].x, readings[k].y, points);
-    level.push(points);
+    lineOf.set(key, level.length); level.push(points);
   }
+  // the usual staves' heights: on paper every usual staff is the same height (its top and bottom lines, by their
+  // places in level), which says how the camera looked down the page; a smaller staff is left out
+  const staffHeights = [];
+  (found.staves || []).forEach((staff, index) => { if (!unlike.has(index) && lineOf.has(index * 5) && lineOf.has(index * 5 + 4)) staffHeights.push([lineOf.get(index * 5), lineOf.get(index * 5 + 4)]); });
   // the lines of words, by the feet of their letters
   for (const line of wordLines) {
     if (line.readings.length < 6) continue;
@@ -181,7 +185,7 @@ export function sheetEvidence({ found, wordLines = [], leans = [], toFlat, toPho
     const pair = []; inPhoto(word.x, word.bottom, pair); inPhoto(word.x + word.tan * (word.bottom - word.top), word.top, pair);
     leaning.push(pair);
   }
-  return { level, upright, leans: leaning };
+  return { level, upright, leans: leaning, staffHeights };
 }
 
 /* ---------- the fit ---------- */
@@ -191,7 +195,7 @@ export function sheetEvidence({ found, wordLines = [], leans = [], toFlat, toPho
  * left it smeared; they say where the page ends instead, sheetPage.) frame: where the whole photo lies ({ x, y, w, h });
  * lens: as on 35 mm film (USUAL_LENS when not known); pageW: the page's width in pixels (to say misses in pixels).
  * Returns null (left out), else { sheet, toLens(x, y, out), fromLens(x, y, out), stats }. */
-export function fitSheet({ level, upright, leans }, { frame, lens, pageW }, log = () => {}) {
+export function fitSheet({ level, upright, leans, staffHeights = [] }, { frame, lens, pageW }, log = () => {}) {
   if (level.length + upright.length < LEAST_LINES || level.length < 3 || upright.length < LEAST_UPRIGHT) { log(`Curled sheet: too few lines (${level.length} level, ${upright.length} upright): left out`); return null; }
   const lensUsed = lens > 0 ? lens : USUAL_LENS;
   const length = Math.hypot(frame.w, frame.h) * lensUsed / FILM_DIAGONAL, middleX = frame.x + (frame.w - 1) / 2, middleY = frame.y + (frame.h - 1) / 2;
@@ -213,15 +217,21 @@ export function fitSheet({ level, upright, leans }, { frame, lens, pageW }, log 
   let scale = 1;
   const misses = (params, out) => {   // fills out (when given) and returns the sum of squares; NaN when a ray misses
     const sheet = sheetOf(params, start, reach); let n = 0, sum = 0;
-    for (const line of lines) {
+    for (const [index, line] of lines.entries()) {
       let total = 0, count = 0; const values = [];
       for (let k = 0; k < line.keep.length; k++) {
         if (!line.keep[k]) { values.push(NaN); continue; }
         if (!sheet.paperOf(line.points[2 * k], line.points[2 * k + 1], place)) return NaN;
         const value = line.level ? place[1] : place[0]; values.push(value); total += value; count++;
       }
-      const mean = count ? total / count : 0;
+      const mean = count ? total / count : 0; heightAt[index] = mean;
       for (const value of values) { if (Number.isNaN(value)) continue; const miss = (value - mean) * scale; if (out) out[n] = miss; n++; sum += miss * miss; }
+    }
+    // every usual staff as tall as the others, on paper (each staff's height counts as much as one of its lines)
+    if (useHeights) {
+      let total = 0; for (const [top, bottom] of staffHeights) total += heightAt[bottom] - heightAt[top];
+      const usual = total / staffHeights.length;
+      for (const [top, bottom] of staffHeights) { const miss = (heightAt[bottom] - heightAt[top] - usual) * scale * heightWeight; if (out) out[n] = miss; n++; sum += miss * miss; }
     }
     leanSeen.forEach((pair, k) => {
       if (!leanKeep[k]) return;
@@ -230,7 +240,10 @@ export function fitSheet({ level, upright, leans }, { frame, lens, pageW }, log 
     });
     return sum;
   };
-  const counted = () => { let n = 0; for (const line of lines) for (const k of line.keep) n += k; for (const k of leanKeep) n += k; return n; };
+  const heightAt = new Float64Array(lines.length), useHeights = staffHeights.length >= 3;
+  // (a staff's height is weighed as one of its lines: as many points as a line of it has, on the middle)
+  const heightWeight = useHeights ? Math.sqrt(levelSeen.reduce((sum, points) => sum + points.length / 2, 0) / levelSeen.length) : 0;
+  const counted = () => { let n = useHeights ? staffHeights.length : 0; for (const line of lines) for (const k of line.keep) n += k; for (const k of leanKeep) n += k; return n; };
   // the paper's width, as the flat start sees it, from all the points; and where across it the print is
   let reach = [-ARC_REACH, ARC_REACH];
   {

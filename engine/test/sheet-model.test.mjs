@@ -60,3 +60,34 @@ test('too few lines: left out', () => {
   const { level, upright } = linesOn(scene({ curl: 0.05 }));
   assert.equal(fitSheet({ level: level.slice(0, 2), upright: upright.slice(0, 2), leans: [] }, { frame, lens: LENS, pageW: 2700 }), null);
 });
+
+test('every usual staff the same height on paper: how the camera looked down the page is found even with barlines low on the page only', () => {
+  const seen = scene({ curl: 0.05, turnX: 0.2 });
+  const { level } = linesOn(seen);
+  // barlines through the two lowest staves only (a title page: words above, music below)
+  const upright = [];
+  for (const u of [-0.4, -0.2, 0, 0.2, 0.38]) {
+    const points = [];
+    for (let group = 4; group < 6; group++) for (let step = 0; step <= 8; step++) points.push(...seen(u, -0.45 + group * 0.17 + step * 0.006));
+    upright.push(points);
+  }
+  // read as a photo reads them: each place off by up to a pixel and a half, as print and blur allow
+  let state = 7; const jitter = () => { state = (state * 16807) % 2147483647; return (state / 2147483647 - 0.5) * 3; };
+  for (const points of upright) for (let k = 0; k < points.length; k += 2) points[k] += jitter();
+  for (const points of level) for (let k = 1; k < points.length; k += 2) points[k] += jitter();
+  const staffHeights = []; for (let group = 0; group < 6; group++) staffHeights.push([group * 5, group * 5 + 4]);
+  // how evenly the six staves are spaced down the paper, as the fit sees it (spread of the gaps against their mean)
+  const spacing = fit => {
+    const lens = [0, 0], paper = [0, 0], tops = [];
+    for (let group = 0; group < 6; group++) { const points = level[group * 5], k = points.length >> 2 << 1; fit.toLens(points[k], points[k + 1], lens); fit.sheet.paperOf(lens[0], lens[1], paper); tops.push(paper[1]); }
+    const gaps = tops.slice(1).map((top, k) => top - tops[k]), mean = gaps.reduce((a, b) => a + b) / gaps.length;
+    return Math.max(...gaps.map(gap => Math.abs(gap / mean - 1)));
+  };
+  const withHeights = fitSheet({ level, upright, leans: [], staffHeights }, { frame, lens: LENS, pageW: 2700 });
+  assert.ok(withHeights, 'the fit was left out');
+  const without = fitSheet({ level, upright, leans: [] }, { frame, lens: LENS, pageW: 2700 });
+  assert.ok(without, 'the fit without the staves\' heights was left out');
+  const spread = spacing(withHeights), spreadWithout = spacing(without);
+  assert.ok(spread < 0.005, `the staves are spaced unevenly by up to ${(100 * spread).toFixed(2)}%`);
+  assert.ok(spread < spreadWithout, `the staves' heights did not help: ${(100 * spread).toFixed(2)}% against ${(100 * spreadWithout).toFixed(2)}% without them`);
+});
