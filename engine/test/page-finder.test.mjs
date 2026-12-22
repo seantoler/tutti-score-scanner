@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findPage, cornersMoved, sharpnessOf, pictureChange } from '../src/page-finder.js';
+import { findPage, cornersMoved, sharpnessOf, pictureChange, steadyLook } from '../src/page-finder.js';
 import { fakePhoto } from './fake-music.mjs';
 
 // A picture shrunk by a whole number, each small pixel the mean of the block it stands for.
@@ -99,4 +99,36 @@ test('the edge follows the paper, and a page held still has hardly moved', async
   for (let y = 0; y < shifted.height; y++) wide.rgba.set(shifted.rgba.subarray(y * shifted.width * 4, (y + 1) * shifted.width * 4), y * wide.width * 4);
   const moved = pageMoved(page, findPage(wide.rgba, wide.width, wide.height));
   assert.ok(moved > 0.06 && moved < 0.2, `moved ${moved}`);
+});
+
+// A finder's answer, made up: a page found with these corners (the middle and size follow from them).
+function answer(left, right, top = 0.06, bottom = 0.94) {
+  const corners = [[left, top], [right, top], [right, bottom], [left, bottom]];
+  return { found: true, corners, edge: corners, center: [(left + right) / 2, (top + bottom) / 2], cover: (right - left) * (bottom - top), area: (right - left) * (bottom - top), problem: null, paper: 200 };
+}
+
+test('steady look: a guess that flickers between two places (the fold found, then not) neither moves the outline nor counts as the hand moving', () => {
+  const state = {}; let moved = 0, shownRight = new Set();
+  // held still over a book: most looks cut the page at the fold (0.88), some take in the facing page (0.99)
+  const looks = [0.88, 0.88, 0.88, 0.99, 0.88, 0.99, 0.88, 0.88, 0.99, 0.88, 0.88, 0.99, 0.88, 0.88];
+  looks.forEach((right, k) => { const seen = steadyLook(state, answer(0.08, right), 0.035); if (k >= 3) { if (seen.moved) moved++; shownRight.add(seen.page.corners[1][0]); } });
+  assert.equal(moved, 0, 'the flicker started the wait over');
+  assert.deepEqual([...shownRight], [0.88], 'the outline jumped to the facing page');
+});
+
+test('steady look: a page that really moves counts as moved within three looks, and the outline follows it', () => {
+  const state = {}; const said = [];
+  for (let k = 0; k < 4; k++) steadyLook(state, answer(0.08, 0.88), 0.035);
+  for (let k = 1; k <= 6; k++) said.push(steadyLook(state, answer(0.08 + 0.05 * k, 0.88 + 0.05 * k), 0.035));
+  assert.ok(said.slice(2).every(look => look.moved), `moved: ${said.map(look => look.moved)}`);
+  for (let k = 0; k < 3; k++) said.push(steadyLook(state, answer(0.4, 1.0), 0.035));
+  assert.ok(Math.abs(said[said.length - 1].page.corners[0][0] - 0.4) < 1e-9, 'the outline came to where the page stopped');
+});
+
+test('steady look: one look that finds no page keeps the outline; two lose it', () => {
+  const state = {};
+  for (let k = 0; k < 3; k++) steadyLook(state, answer(0.08, 0.88), 0.035);
+  const nothing = { found: false };
+  assert.equal(steadyLook(state, nothing, 0.035).page.found, true);
+  assert.equal(steadyLook(state, nothing, 0.035).page.found, false);
 });

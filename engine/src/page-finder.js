@@ -304,3 +304,36 @@ export function pictureChange(before, after) {
   }
   return count ? sum / count : 255;
 }
+
+/* A steady view of the page from look to look, for the camera screen (Dec 22, 2026: the outline jumped between two
+ * guesses, at the fold above all, and every jump counted as the hand moving, so the wait to take a photo started
+ * over and over). Give it the same `state` object each look (an empty object at first) and that look's findPage
+ * answer; it says which page to show and whether the page moved:
+ *   - a new outline is taken only when three looks in a row agree on it (their corners within AGREE of each other);
+ *     until then the one already shown stays (a guess that comes and goes is never shown);
+ *   - the page counts as moved when the outline shown moves by more than `still`, or when every one of three looks
+ *     in a row moved that much, each away from where it was both one and two looks before (a hand moving the phone;
+ *     one guess flickering between two places keeps coming back, and does not count);
+ *   - one look that finds no page keeps the page shown; two in a row lose it.
+ * Returns { page, moved }: page is a findPage answer (found false when there is none).
+ */
+const AGREE = 0.03, AGREEING_LOOKS = 3;
+export function steadyLook(state, page, still) {
+  const before = state.last, twoBack = state.recent && state.recent.length >= 2 ? state.recent[state.recent.length - 2] : null;
+  state.last = page;
+  state.recent = [...(state.recent || []), page].slice(-AGREEING_LOOKS);
+  if (!page.found) {
+    state.missing = (state.missing || 0) + 1;
+    if (state.missing >= 2 || !state.shown) { state.shown = null; state.movingLooks = 0; return { page, moved: true }; }
+    return { page: state.shown, moved: false };
+  }
+  state.missing = 0;
+  // moving: away from where it was a look ago and two looks ago (a guess flickering back and forth comes back)
+  const moving = pageMoved(before, page) > still && (!twoBack || pageMoved(twoBack, page) > still);
+  state.movingLooks = moving ? (state.movingLooks || 0) + 1 : 0;
+  const agree = state.recent.length === AGREEING_LOOKS && state.recent.every(look => look.found && cornersMoved(look.corners, page.corners) < AGREE);
+  const shownBefore = state.shown;
+  if (!state.shown || agree) state.shown = page;
+  const moved = state.movingLooks >= AGREEING_LOOKS || !shownBefore || pageMoved(shownBefore, state.shown) > still;
+  return { page: state.shown, moved };
+}

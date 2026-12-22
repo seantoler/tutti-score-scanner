@@ -1203,3 +1203,21 @@ in the publisher's PDF (it was gray); every other colored place kept as before (
 Not fixed: p. 48's picture is now judged on its own, but its color is too faint to pass the rule for color (its
 middle cell 0.029, the rule 0.030 for a picture its size). The book's green is muted, and this light dims it. That
 rule was not loosened.
+## Dec 22, 2026: a steady outline on the camera screen
+
+Sean: the outline took nearly 8 seconds to settle on the page, holding very still, where vFlat's locks on at once.
+Measured on camera-sized copies of 49 test photos (each seen 12 times in a row with a little noise, a little more or
+less light and a pixel's shift, as a phone held still sees it): the quick look is accurate at the paper's cut edges
+(typically 0.3% of the picture off), but at the fold it often wavers between cutting the facing page off and taking
+it in, or between two places for the cut. Each waver moved the outline and counted as the hand moving, so the wait
+to take a photo started over (11.8% of the looks of a page held still).
+
+Now (`steadyLook`, `engine/src/page-finder.js`): the outline shown changes only when three looks in a row agree, and
+the page counts as moved only when the outline shown moves, or when three looks in a row each move away from where
+the page was one and two looks before (a hand moving; a waver comes back). One look that loses the page keeps it.
+With the outline itself steady, it now goes 80% of the way to a new place each look (was 50%), so it catches up in
+two looks instead of four.
+
+Of the looks of a page held still: counted as moved 11.8% → 2.2%; outline jumped 11.8% → 2.0%. A page that really
+moves still counts as moved within three looks (tested). `npm test` 147 pass (3 new). On the phone it is for Sean to
+judge.

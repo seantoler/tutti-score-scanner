@@ -45,7 +45,7 @@ import { element, button, countOf } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 import { recall, remember } from '../remembered.js';
-import { findPage, pageMoved, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
+import { findPage, steadyLook, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
 
 // Auto capture's choice. It is kept from one visit to the next (Sean, Dec 20, 2026: it came back on every
 // time the camera opened): remembered.js keeps it, and each opening of the camera reads it.
@@ -58,7 +58,7 @@ const HOLD_FOR = 700;          // milliseconds the page must stay still before a
 const SHARP_ENOUGH = 0.4;      // of the sharpest this scene has looked lately: under it, the camera is still focusing
 const SHARP_FADES = 0.95;      // "the sharpest lately" fades this much each look, so one sharp moment can't block for long
 const PAGE_TURNED = 10;        // how much the picture must change between two looks (0–255) to count as a page being turned
-const OUTLINE_FOLLOWS = 0.5;   // how far the drawn outline moves toward the newly found one each look: calm, not jumpy
+const OUTLINE_FOLLOWS = 0.8;   // how far the drawn outline moves toward the newly found one each look (steadyLook already keeps it calm)
 
 const PROBLEM_WORDS = {
   none: 'Looking for the page…',
@@ -285,7 +285,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
 
   // --- Looking for the page: the outline, the message, Auto ---------------------------
   let takenLock = false;         // true from a photo until its page is turned: no second photo of the same page
-  let lastLook = null;           // the last look's answer
+  const steady = {};             // the looks so far, for a steady outline (steadyLook)
   let lastSmall = null;          // the last look's small picture
   let shownEdge = null;          // the outline as drawn, eased from look to look
   let stillSince = 0;
@@ -323,10 +323,10 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     if (closed || taking || !camera || !camera.frame || document.hidden) return;
     const small = camera.frame({ longSide: 200 });
     if (!small) return;
-    const page = findPage(small.rgba, small.width, small.height);
-    const moved = pageMoved(lastLook, page);
+    // The outline shown changes only when three looks agree, and the page counts as moved only when it really moves
+    // (Dec 22, 2026: a guess flickering at the fold kept starting the wait over).
+    const { page, moved } = steadyLook(steady, findPage(small.rgba, small.width, small.height), STILL);
     const changed = pictureChange(lastSmall, small.rgba);
-    lastLook = page;
     lastSmall = small.rgba.slice();
     // A page being turned: the page goes out of view, or the picture changes a lot between two looks.
     if (takenLock && (!page.found || changed > PAGE_TURNED)) takenLock = false;
@@ -351,7 +351,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       say(count ? `Page ${count} taken. Turn the page.` : 'Taken. Turn the page.', 'taken');
       return;
     }
-    if (moved > STILL) {
+    if (moved) {
       stillSince = 0;
       drawOutline(page.edge, 0);
       say('Hold still', 'problem');
