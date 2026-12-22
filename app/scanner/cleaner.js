@@ -85,6 +85,7 @@ export function createCleaner(host) {
   const laneBusy = [false, false];
   const pieceStarted = new Map(); // pieceId → { at, pages }: when its first waiting photo was begun and how many pages came of it since (for the ?timing total)
   let stopped = false;
+  let toldNoModel = false;       // the "model couldn't be loaded" message is shown once
   let gentleness = 0;            // how many screens (the camera) ask for gentle cleaning (one photo, one core)
   const workerThreads = [0, 0];  // the threads each lane's worker was started for (THREADS, or 1 when gentle)
   const threadsNow = () => (gentleness ? 1 : THREADS);
@@ -432,6 +433,11 @@ export function createCleaner(host) {
       parts.push(answer.timing.usedModel ? `engine ${seconds(answer.timing.engine)} s` : `engine alone ${seconds(answer.timing.engine)} s, no model file`, `preview ${seconds(answer.timing.preview)} s`);
       const how = parts.join(', ');
       host.toast({ kind: 'success', text: `Photo ${photoNumber}: ${seconds(answer.timing.total)} s (${how}).` }); // fades by itself
+    }
+    // A page cleaned without the flattening model (it couldn't be loaded) comes out less straight: said once.
+    if (answer && answer.timing && !answer.timing.usedModel && !toldNoModel) {
+      toldNoModel = true;
+      host.toast({ kind: 'error', text: 'The flattening model couldn’t be loaded, so this page is less straight than usual. It will be tried again with the next photo; closing and reopening the app may help.' });
     }
     const failedHere = replacements.filter((made) => made.failed);
     if (failedHere.length > 0) {
