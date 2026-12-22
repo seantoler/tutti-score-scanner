@@ -1241,4 +1241,4 @@ p. 36 is taken for the page's side, and one screenshot with only part of a book 
 1.6%, outline jumps 4.3% (brightest area: 4.7% and 5.2%). In Chrome on the test computer a look takes about 50 ms.
 Straight sides only: on a curled page its outline is a four-sided shape.
 
-`npm test` 152 pass (5 new).
+`npm test` 151 pass (4 new).
