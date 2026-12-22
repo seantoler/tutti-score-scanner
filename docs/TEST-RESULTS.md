@@ -1242,3 +1242,13 @@ p. 36 is taken for the page's side, and one screenshot with only part of a book 
 Straight sides only: on a curled page its outline is a four-sided shape.
 
 `npm test` 151 pass (4 new).
+
+## Dec 22, 2026 (night): the page model without the waiting (`?pagemodel&fast`)
+
+Sean, trying `?pagemodel`: nowhere near vFlat; Ready comes fairly quickly, but the outline takes several seconds to
+settle on the page. Three things added to calm the outline (the model's last three answers evened out, a new
+outline taken only when looks agree, and the drawn outline easing toward each new one) add up to that wait. With
+`?pagemodel&fast` none of them is used: the model looks again the moment it has answered, and each answer is drawn
+at once, as it is. With `?timing` too, the line under the picture says how many looks a second the model manages
+and how long each takes. In Chrome on the test computer, with a pretend camera showing a test photo: 32 looks a
+second, 25 ms each, the outline on the page. On a phone it is for Sean to see.

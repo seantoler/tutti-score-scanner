@@ -45,7 +45,7 @@ import { element, button, countOf } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 import { recall, remember } from '../remembered.js';
-import { findPage, steadyLook, pageFromCorners, evenedCorners, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
+import { findPage, steadyLook, pageMoved, pageFromCorners, evenedCorners, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
 
 // Auto capture's choice. It is kept from one visit to the next (Sean, Dec 20, 2026: it came back on every
 // time the camera opened): remembered.js keeps it, and each opening of the camera reads it.
@@ -295,14 +295,29 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   // A trial (Dec 22, 2026): with ?pagemodel in the app's address, the page's corners come from the page-corner model
   // (app/models/README.md), run in its own worker, instead of from the brightest area. Each look sends the small
   // picture to the worker when it is free, and uses the corners it answered last.
-  const usesPageModel = new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('pagemodel');
-  let cornerWorker = null, cornerBusy = false, lastCorners = null;
+  const addressOptions = new URLSearchParams(globalThis.location ? globalThis.location.search : '');
+  const usesPageModel = addressOptions.has('pagemodel');
+  // ?pagemodel&fast (a quick test, Dec 22, 2026: the evening out, the waiting for looks to agree and the easing
+  // made the outline take seconds to settle): the model looks again the moment it has answered, and each answer is
+  // drawn at once, as it is. Jumpier, but it shows how fast and how right the model itself is.
+  const fastOutline = usesPageModel && addressOptions.has('fast');
+  let cornerWorker = null, cornerBusy = false, lastCorners = null, fastPage = null;
+  let answers = 0, answersSince = 0;  // for the answers-a-second count shown with ?timing
   const evened = {};             // the model's last answers, for evenedCorners
   if (usesPageModel && typeof Worker === 'function') {
     try {
       cornerWorker = new Worker(new URL('../page-corner-worker.js', import.meta.url), { type: 'module' });
       cornerWorker.onmessage = (event) => {
         cornerBusy = false;
+        if (fastOutline) {
+          lastCorners = event.data.type === 'corners' ? event.data : null;
+          fastPage = pageFromCorners(lastCorners && lastCorners.corners, lastCorners ? lastCorners.score : 0, null);
+          shownEdge = null;      // (drawn as it is: no easing)
+          paintOutline(fastPage.found ? fastPage.edge : null, 0);
+          answers++;
+          sendToModel();         // and straight on to the next look
+          return;
+        }
         if (event.data.type === 'corners') lastCorners = { ...event.data, corners: evenedCorners(evened, event.data.corners) };
         else lastCorners = null;
       };
@@ -318,7 +333,22 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     frame.dataset.state = kind;
   }
 
+  // The model's next look: the camera's small picture, handed to the worker (fast outline: as soon as it is free).
+  function sendToModel() {
+    if (!cornerWorker || cornerBusy || closed || taking || !camera || !camera.frame || document.hidden) return;
+    const small = camera.frame({ longSide: 200 });
+    if (!small) return;
+    const copy = small.rgba.slice().buffer;
+    cornerBusy = true;
+    cornerWorker.postMessage({ type: 'look', rgba: copy, width: small.width, height: small.height }, [copy]);
+  }
+
+  // With the fast outline only the model's answers draw it; the looks below leave it alone.
   function drawOutline(edge, filled) {
+    if (!fastOutline) paintOutline(edge, filled);
+  }
+
+  function paintOutline(edge, filled) {
     if (!edge) {
       shownEdge = null;
       overlay.hidden = true;
@@ -351,8 +381,14 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       cornerBusy = true;
       cornerWorker.postMessage({ type: 'look', rgba: copy, width: small.width, height: small.height }, [copy]);
     }
+    if (fastOutline && !cornerBusy) sendToModel();
     const looked = cornerWorker ? pageFromCorners(lastCorners && lastCorners.corners, lastCorners ? lastCorners.score : 0, seen) : seen;
-    const { page, moved } = steadyLook(steady, looked, STILL);
+    const { page, moved } = fastOutline ? { page: looked, moved: pageMoved(steady.last, looked) > STILL } : steadyLook(steady, looked, STILL);
+    if (fastOutline) steady.last = looked;
+    if (fastOutline && addressOptions.has('timing') && Date.now() - answersSince >= 1000) {
+      tip.textContent = `Page model: ${answers} looks a second${lastCorners ? `, ${Math.round(lastCorners.ms)} ms each` : ''}`;
+      answers = 0; answersSince = Date.now();
+    }
     const changed = pictureChange(lastSmall, small.rgba);
     lastSmall = small.rgba.slice();
     // A page being turned: the page goes out of view, or the picture changes a lot between two looks.
