@@ -103,6 +103,16 @@ jobs:
         with:
           name: phone-test
           path: phone-test
+      # One picture of all the screens beside the test app on the Releases page, for a quick look.
+      - name: Put them beside the test app
+        if: always() && github.actor != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          sudo apt-get install -y -qq imagemagick > /dev/null
+          montage $(ls phone-test/*.png | sort -V) -resize 540x -tile x1 -geometry +12+12 emulated-phone-screens.jpg
+          gh release upload "$([ -n "$NUMBER" ] && echo "test-pr-$NUMBER" || echo test-main)" emulated-phone-screens.jpg --clobber
 
   remove:
     if: github.event.action == 'closed' && github.actor != 'dependabot[bot]'
