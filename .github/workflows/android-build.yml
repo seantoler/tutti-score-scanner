@@ -30,7 +30,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24   # (Capacitor's tools need Node 24 or newer)
       - name: Install Java
         uses: actions/setup-java@v6
         with:
