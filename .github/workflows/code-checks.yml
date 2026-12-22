@@ -1,8 +1,6 @@
 # Runs the code checkers on GitHub after every push and on every pull request (Dec 22, 2026).
-# For now they only report: each step shows how many findings there are, and the run stays green
-# even when there are some, so nothing is blocked while the findings are worked through
-# (docs/CODE-CHECKS.md says what each checker looks for and the counts it started from).
-# Once a checker's count reaches zero, its "continue-on-error" line comes out, so it stays at zero.
+# All four reached zero findings on Dec 22 (pull request "Checkers at zero"), so each now fails the run
+# when it finds anything, and the count stays at zero (docs/CODE-CHECKS.md says what each looks for).
 name: Code checks
 
 on:
@@ -23,14 +21,10 @@ jobs:
       - name: Install the checkers
         run: npm ci --ignore-scripts
       - name: Likely mistakes (ESLint)
-        continue-on-error: true
         run: npm run lint
       - name: Values of the wrong kind (TypeScript, engine only)
-        continue-on-error: true
         run: npm run typecheck
       - name: Code nothing uses (Knip)
-        continue-on-error: true
         run: npm run unused
       - name: Code copied in more than one place (jscpd)
-        continue-on-error: true
         run: npm run duplicates

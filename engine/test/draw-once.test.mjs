@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gridMap, gridMapAt, columnMap, columnMapAt } from '../src/page-map.js';
-import { drawOnce, grayOf } from '../src/render.js';
+import { drawOnce } from '../src/render.js';
 import { processImage, compose, DPI } from '../src/score-engine.js';
 import { modelFlatten, MODEL_INPUT } from '../src/model-flatten.js';
 import { fakePhoto } from './fake-music.mjs';

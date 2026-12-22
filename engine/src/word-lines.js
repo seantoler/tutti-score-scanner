@@ -167,7 +167,7 @@ function fitLine(group, space) {
 
 /* The polynomial of the given degree that best fits values at positions (least squares), positions measured
  * across [from, to] so that the sums stay small. Returns value(position), or null. */
-export function polynomial(positions, values, degree, from, to) {
+function polynomial(positions, values, degree, from, to) {
   const n = degree + 1, half = Math.max(1, (to - from) / 2), middle = (from + to) / 2;
   if (positions.length < n) return null;
   const sums = Array.from({ length: n }, () => new Float64Array(n + 1));

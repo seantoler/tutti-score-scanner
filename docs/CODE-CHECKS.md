@@ -2,7 +2,7 @@
 
 What the code checkers look for, the counts they started from, and the GitHub switches that go with them (Dec 22, 2026).
 
-The checkers read the code and report; they never change it. For now they only report: GitHub runs them on every push and pull request (`.github/workflows/code-checks.yml`), the run stays green whatever they find, and each finding is worked through in its own pull request. Once a checker's count reaches zero, the workflow's `continue-on-error` line for it comes out, so the count can't creep back up.
+The checkers read the code and report; they never change it. GitHub runs them on every push and pull request (`.github/workflows/code-checks.yml`). They started out only reporting. On Dec 22 all four reached zero (the pull request "Checkers at zero"), so now any new finding turns the run red, and the count stays at zero.
 
 The starting point before any of this cleanup is kept as the branch `pre-cleanup-2026-12` (main as of pull request #62, commit b7097b4). It is a branch, not a tag, because tags can't be pushed from Claude's workspace; it works the same way as long as nothing is added to it.
 
@@ -10,7 +10,7 @@ The starting point before any of this cleanup is kept as the branch `pre-cleanup
 
 Run all four with `npm run checks` in the repo's top folder (after `npm install` there once), or one at a time:
 
-| Command | Checker | What it looks for | Count on Dec 22 |
+| Command | Checker | What it looks for | Count at the start, Dec 22 (now 0) |
 |---|---|---|---|
 | `npm run lint` | ESLint | Likely mistakes: values made and never used, a key written twice in one object, code that can never run. Style (spacing, line length) is left out on purpose. | 2 errors, 9 warnings |
 | `npm run typecheck` | TypeScript (`tsc --checkJs`) | Values of the wrong kind passed around. The code stays plain JavaScript: TypeScript only reads it. Engine only for now (`engine/src`). | 21 (20 of one kind: a "log" helper whose default makes the checker think it takes no words; 1 comparison that can never be true, in `sheet-edges.js`) |

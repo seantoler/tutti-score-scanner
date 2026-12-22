@@ -12,7 +12,7 @@
     "android:open": "npx cap open android",
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.checks.json",
-    "unused": "knip --no-exit-code",
+    "unused": "knip",
     "duplicates": "jscpd --config .jscpd.json",
     "checks": "npm run lint; npm run typecheck; npm run unused; npm run duplicates"
   },

@@ -18,7 +18,7 @@ function standInWorkers() {
       if (message.type === 'turn') {
         // (the stand-in turns the three pixels round and hands the colored places back as they came)
         const pixels = new Uint8Array([...new Uint8Array(message.page.pixels)].reverse()).buffer;
-        const { pixels: old, ...rest } = message.page;
+        const { pixels: _old, ...rest } = message.page;
         setTimeout(() => this.answer({ job: message.job, type: 'turned', data: { ...rest, pixels }, preview: new Blob(['turned preview']) }), 2);
         return;
       }
