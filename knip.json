@@ -1,0 +1,31 @@
+{
+  "$schema": "https://unpkg.com/knip@5/schema.json",
+  "ignoreBinaries": [
+    "pdftoppm"
+  ],
+  "workspaces": {
+    ".": {
+      "entry": [
+        "app/js/start.js",
+        "app/js/theme.js",
+        "app/scanner/cleaning-worker.js",
+        "app/scanner/page-corner-worker.js",
+        "app/service-worker.js",
+        "tools/*.mjs"
+      ],
+      "project": [
+        "app/**/*.js",
+        "tools/**/*.mjs"
+      ]
+    },
+    "engine": {
+      "entry": [
+        "tools/*.mjs",
+        "test/*.test.mjs"
+      ],
+      "project": [
+        "**/*.{js,mjs}"
+      ]
+    }
+  }
+}

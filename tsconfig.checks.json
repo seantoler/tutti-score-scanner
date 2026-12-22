@@ -1,0 +1,15 @@
+{
+  "//": "Type checks for the plain JavaScript (Dec 22, 2026): TypeScript reads the code without changing or building it and reports where values of the wrong kind are passed (npm run typecheck). Report only, for now. The engine first; the app's screens later.",
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "target": "es2023",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["es2023", "dom", "webworker"],
+    "strict": false,
+    "skipLibCheck": true
+  },
+  "include": ["engine/src/**/*.js"]
+}
