@@ -3,7 +3,7 @@
 #   - main:            the release "Test build (main)",        tag test-main
 #   - pull request N:  the release "Test build (pull request N)", tag test-pr-N, removed when the pull request closes
 # Each release holds tutti-score-scanner-test.apk: open the release on the phone, tap the file, install.
-# The test app ("Score Scanner test") installs beside the real app with its own library (docs/ANDROID.md).
+# The test app is called Tutti Score Scanner; its app id ends .test, so the Google Play app can later sit beside it.
 name: Android test build
 
 on:
@@ -62,7 +62,7 @@ jobs:
           RUN: ${{ github.run_number }}
         run: |
           if [ -n "$NUMBER" ]; then tag="test-pr-$NUMBER"; title="Test build (pull request $NUMBER)"; else tag="test-main"; title="Test build (main)"; fi
-          notes="Version 1.0.$RUN, built from ${SHA:0:7}. On the phone: tap tutti-score-scanner-test.apk below, then Install. It installs as \"Score Scanner test\", beside the real app, with its own library."
+          notes="Version 1.0.$RUN, built from ${SHA:0:7}. On the phone: tap tutti-score-scanner-test.apk below, then Install. It installs as Tutti Score Scanner; a newer test build installs over it and keeps its library."
           gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
           gh release create "$tag" tutti-score-scanner-test.apk --prerelease --target "$SHA" --title "$title" --notes "$notes"
 
