@@ -1201,5 +1201,5 @@ With the outline itself steady, it now goes 80% of the way to a new place each l
 two looks instead of four.
 
 Of the looks of a page held still: counted as moved 11.8% → 2.2%; outline jumped 11.8% → 2.0%. A page that really
-moves still counts as moved within three looks (tested). `npm test` 148 pass (3 new). On the phone it is for Sean to
+moves still counts as moved within three looks (tested). `npm test` 147 pass (3 new). On the phone it is for Sean to
 judge.
