@@ -7,14 +7,21 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+// The build's number: GitHub sets BUILD_NUMBER (its run number) for the test builds it makes
+// (.github/workflows/android-build.yml), so each one is newer than the last and installs over it.
+// Built anywhere else, the number is 1.
+def buildNumber = (System.getenv("BUILD_NUMBER") ?: "1").toInteger()
+
 android {
     namespace = "io.github.seantoler.tuttiscorescanner"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
         applicationId "io.github.seantoler.tuttiscorescanner"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode buildNumber
+        versionName "1.0.${buildNumber}"
+        // The app's name under its icon; the test build shows another (buildTypes below).
+        manifestPlaceholders = [appLabel: "@string/app_name"]
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -22,7 +29,29 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        // The key that signs test builds. It is public on purpose (its password is Android's usual test
+        // password): a test build is only ever for trying things, never handed out, and a public key lets
+        // GitHub sign every build the same way, so each one installs over the one before.
+        // The real app's key is a different one, kept secret, and never in this repo.
+        testBuilds {
+            storeFile file("test-signing.keystore")
+            storePassword "android"
+            keyAlias "test"
+            keyPassword "android"
+        }
+    }
     buildTypes {
+        // The test build GitHub makes for every pull request and for main (docs/ANDROID.md, "Test builds"):
+        // its own app beside the real one ("Score Scanner test", app id ending .test), with its own
+        // library, so trying a change never touches the real app's pieces.
+        cloudTest {
+            initWith debug
+            applicationIdSuffix ".test"
+            signingConfig signingConfigs.testBuilds
+            manifestPlaceholders = [appLabel: "Score Scanner test"]
+            matchingFallbacks = ['debug']
+        }
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
