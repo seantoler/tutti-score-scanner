@@ -57,7 +57,7 @@ function standInHost(piece) {
   const pieces = new Map([[piece.id, structuredClone(piece)]]), files = new Map(), toasts = [];
   for (const page of piece.pages) files.set(page.photoKey, new Blob(['photo']));
   return {
-    toasts, pieces, files,
+    toasts, pieces, stored: files,   // (stored: the files themselves, for a test to look at; files: the host's way in)
     library: {
       async get(id) { await wait(2); return pieces.has(id) ? structuredClone(pieces.get(id)) : null; },
       async save(changed) { await wait(3); pieces.set(changed.id, structuredClone(changed)); return structuredClone(changed); },
@@ -117,7 +117,7 @@ test('two at once (?two): two photos are cleaned at a time, and no page is lost 
   assert.deepEqual(piece.pages.map((page) => page.id), ['page-1', 'page-2', 'page-3', 'page-4', 'page-5', 'page-6', 'page-7'], 'the pages keep their order');
   assert.ok(piece.pages.every((page) => page.cleanKey && page.clean && !page.failed), 'every page has its clean copy');
   assert.equal(new Set(piece.pages.map((page) => page.cleanKey)).size, 7, 'each page has its own clean copy');
-  assert.ok(piece.pages.every((page) => host.files.get(page.cleanKey) !== null));
+  for (const page of piece.pages) assert.ok(await host.files.get(page.cleanKey), `the clean copy of ${page.id} is kept`);
   assert.ok(state.cleanedBy.includes(0) && state.cleanedBy.includes(1), 'both workers cleaned photos');
 });
 
