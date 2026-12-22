@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { gridMap, columnMap } from '../src/page-map.js';
 import { printedColor, layColorOver, smoothPaper, quarterPage, packRegions, unpackRegions, downscaleColor, tintsAsPaper } from '../src/color-layer.js';
-import { processImage, compose, composeColor, DPI } from '../src/score-engine.js';
+import { processImage, compose, composeColor } from '../src/score-engine.js';
 import { modelFlatten, MODEL_INPUT } from '../src/model-flatten.js';
 import { fakePhoto, addColoredMark } from './fake-music.mjs';
 

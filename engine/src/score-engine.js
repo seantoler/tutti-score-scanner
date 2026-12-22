@@ -6,7 +6,7 @@
  *   scanner - raw images from an overhead book scanner (CZUR): two-page spreads, darker lines
  * Both were tested blind against CZUR's and vFlat's own processing in Nov 2026 (see docs/TEST-RESULTS.md).
  */
-import { columnMap, columnMapAt } from './page-map.js';
+import { columnMap } from './page-map.js';
 import { drawOnce, grayOf } from './render.js';
 import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
@@ -483,7 +483,7 @@ function flattenPage(src, opt, log) {
     const hist = new Uint32Array(256); for (let i = 0; i < w * h; i += 7) hist[g[i]]++;
     let c = 0, m = 0; const half = w * h / 14; while (m < 255 && (c += hist[m]) < half) m++;
     const xa = Math.round(median(sXL)), xb = Math.round(median(sXR)), isPaper = y => { // nearly all of the row is as bright as the row's own paper (shade near an edge is allowed for)
-      const o = y * w, hh = new Uint16Array(256); let n = 0, c = 0; for (let x = xa; x < xb; x += 3) { hh[g[o + x]]++; n++; }
+      const o = y * w, hh = new Uint16Array(256); let n = 0, c; for (let x = xa; x < xb; x += 3) { hh[g[o + x]]++; n++; }
       let p = 255; for (c = 0; p > 0 && (c += hh[p]) < 0.1 * n; p--);
       if (p < 0.55 * m) return false; let b = 0; for (let v = Math.ceil(0.8 * p); v < 256; v++) b += hh[v]; return b >= 0.97 * n; };
     const run = 20, y0 = Math.max(0, Math.round(ym[0])), y1 = Math.min(h - 1, Math.round(ym[ym.length - 1]));
@@ -492,7 +492,6 @@ function flattenPage(src, opt, log) {
     const zone = Math.round(h / 20);
     let good = 0; for (let y = 0; y < Math.min(y0, zone); y++) { good = isPaper(y) ? good + 1 : 0; if (good >= run) { cutTop = y - run + 1 + 6; break; } }
     good = 0; for (let y = h - 1; y > Math.max(y1, h - 1 - zone); y--) { good = isPaper(y) ? good + 1 : 0; if (good >= run) { cutBot = y + run - 1 - 6; break; } }
-    const sp0 = noStaves ? 0.005 * h : median(staves.map((_, i) => (ym[i * 5 + 4] - ym[i * 5]) / 4));
     // The model can smear the last sliver of table or binding into upright streaks along the top and bottom.
     // Streaks look the same from one row to the next for many rows.
     const streak = y => { if (y < 0 || y + 4 >= h) return false; let d = 0, ch = 0; const o = y * w, o2 = o + 4 * w, t = 0.6 * m;
@@ -1041,7 +1040,7 @@ function detectLayout(rgba, w, h) {
   return { rot, parts, spread: parts.length === 2, dl, dr, d, up: +up.score.toFixed(2), upStaves: up.staves };
 }
 
-function processImage(rgba, W, H, opt, log = () => {}) {
+function processImage(rgba, W, H, opt, log = (_message) => {}) {
   PROFILE = opt.profile === 'scanner' ? 'scanner' : 'phone';
   INK_T = PROFILE === 'scanner' ? 140 : 215;
   LINE_FIND_T = PROFILE === 'scanner' ? INK_T : 228;

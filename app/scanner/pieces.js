@@ -45,7 +45,7 @@ function clean(text) {
 }
 
 // A piece's values for one filter (a piece can have several instruments).
-export function valuesOf(piece, field) {
+function valuesOf(piece, field) {
   if (field === 'instrument') return (piece.instruments || []).map(clean).filter(Boolean);
   const value = clean(piece[field]);
   return value ? [value] : [];
@@ -149,7 +149,7 @@ export function keyForFileName(key) {
 // A file name cut to a length Windows can still unpack and move about (Sean, Dec 20, 2026: File Explorer
 // refused a .zip whose names ran to 190 letters; a whole path there may be 260). Cut at the end of a word
 // where there is one in the last third, the ending (".pdf") kept, and nothing left dangling at the cut.
-export const SHORT_NAME = 60;
+const SHORT_NAME = 60;
 export function shortFileName(name, most = SHORT_NAME) {
   const dot = name.lastIndexOf('.');
   const ending = dot > 0 && name.length - dot <= 6 ? name.slice(dot) : '';
@@ -159,7 +159,7 @@ export function shortFileName(name, most = SHORT_NAME) {
   let cut = stem.slice(0, room);
   const space = cut.lastIndexOf(' ');
   if (stem[room] !== ' ' && space >= room * 2 / 3) cut = cut.slice(0, space);   // (not when the cut fell at a word's end)
-  cut = cut.replace(/[\s.,;&(\-]+$/, '');
+  cut = cut.replace(/[\s.,;&(-]+$/, '');
   return `${cut || stem.slice(0, room)}${ending}`;
 }
 

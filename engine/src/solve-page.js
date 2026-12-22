@@ -244,7 +244,7 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds, leans = [], nea
   const read = new Uint8Array(grid.count), inWords = new Uint8Array(grid.count);
   const termsAt = (x, y, marks = read) => { grid.at(x, y, knots, weights); const terms = new Array(32); for (let n = 0; n < 16; n++) { terms[2 * n] = knots[n]; terms[2 * n + 1] = weights[n]; marks[knots[n]] = 1; } return terms; };
   let keep = lines.map(line => new Uint8Array(line.rows.length).fill(1)), solution = null, setAside = crooked;
-  let onLeft = null, onRight = null;   // what stands on each shared margin (for the page model, page-model.js)
+  let onLeft, onRight;   // what stands on each shared margin (for the page model, page-model.js)
   // the staves that follow the margins are brought onto them in one more round, the margins' columns then held
   // where the rounds before put them (held: { left, right })
   let held = null;
@@ -469,7 +469,7 @@ function levelWords(staves, wordLines, space, log) {
  * print at (x, y) of the page as first drawn is to move right, and down. uprights (null when nothing was moved
  * sideways): the upright lines that were used, and which of them, or which staves' ends, stand on the shared left
  * and right margins ({ lines, onLeft: { lines: [numbers], ends }, onRight }), for the page model (page-model.js). */
-export function solveCorrection(pageW, pageH, space, uprights, staffReadings, staffEnds = [], log = () => {}, wordLines = [], leans = [], { nearlyStraight = false } = {}) {
+export function solveCorrection(pageW, pageH, space, uprights, staffReadings, staffEnds = [], log = (_message) => {}, wordLines = [], leans = [], { nearlyStraight = false } = {}) {
   const standing = leans.filter(word => !word.italic && !word.aside);
   let sideways = solveSideways(pageW, pageH, space, uprights, staffEnds, standing, nearlyStraight), upDown = solveUpDown(staffReadings);
   // a correction that wants to move something a long way has gone wrong (a false line): that direction is left alone

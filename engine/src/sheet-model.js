@@ -195,7 +195,7 @@ export function sheetEvidence({ found, wordLines = [], leans = [], toFlat, toPho
  * left it smeared; they say where the page ends instead, sheetPage.) frame: where the whole photo lies ({ x, y, w, h });
  * lens: as on 35 mm film (USUAL_LENS when not known); pageW: the page's width in pixels (to say misses in pixels).
  * Returns null (left out), else { sheet, toLens(x, y, out), fromLens(x, y, out), stats }. */
-export function fitSheet({ level, upright, leans, staffHeights = [] }, { frame, lens, pageW }, log = () => {}) {
+export function fitSheet({ level, upright, leans, staffHeights = [] }, { frame, lens, pageW }, log = (_message) => {}) {
   if (level.length + upright.length < LEAST_LINES || level.length < 3 || upright.length < LEAST_UPRIGHT) { log(`Curled sheet: too few lines (${level.length} level, ${upright.length} upright): left out`); return null; }
   const lensUsed = lens > 0 ? lens : USUAL_LENS;
   const length = Math.hypot(frame.w, frame.h) * lensUsed / FILM_DIAGONAL, middleX = frame.x + (frame.w - 1) / 2, middleY = frame.y + (frame.h - 1) / 2;

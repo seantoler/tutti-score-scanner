@@ -42,12 +42,6 @@ function sortLabel(value) {
   return SORTS.find((sort) => sort.value === value).label;
 }
 
-function chosenCount(chosen) {
-  let count = chosen.sort !== DEFAULT_SORT ? 1 : 0;
-  for (const { field } of FILTERS) count += chosen[field].length;
-  return count;
-}
-
 export function libraryScreen({ host, address, signal, cleaner }) {
   const root = element('div', 'scanner-library');
   const thumbnailAddresses = [];

@@ -211,15 +211,15 @@ export function findSheetEdges(gray, w, h, print) {
     // clear of the print?
     const clear = CLEAR_OF_PRINT * sw, printSide = side.rows ? (name === 'left' ? box.x0 : box.x1) : (name === 'top' ? box.y0 : box.y1), outward = name === 'left' || name === 'top' ? -1 : 1;
     if (kept.some(place => (place.at - printSide) * outward < clear)) { out[name] = null; continue; }
-    // each place, to the pixel in the full photo: along the scan, where the brightness falls fastest (an edge) or is
-    // lowest (a fold), within two small pixels of the curve
+    // each place, to the pixel in the full photo: along the scan, where the brightness falls fastest (the paper's
+    // edge), within two small pixels of the curve (folds are found by creaseFold, not here)
     const points = [];
     for (const place of kept) {
       const centre = curve(place.along) * SMALL + SMALL / 2, line = place.along * SMALL + SMALL / 2;
       const value = d => { const x = side.rows ? Math.round(centre + d) : Math.round(line), y = side.rows ? Math.round(line) : Math.round(centre + d); if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return NaN; let s = 0; for (let k = -2; k <= 2; k++) s += side.rows ? gray[(y + k) * w + x] : gray[y * w + x + k]; return s / 5; };
       let best = 0, bestScore = -Infinity;
       for (let d = -2 * SMALL; d <= 2 * SMALL; d++) {
-        const score = kind === 'fold' ? -value(d) : outward * (value(d - 1) - value(d + 1));
+        const score = outward * (value(d - 1) - value(d + 1));
         if (score > bestScore) { bestScore = score; best = d; }
       }
       if (!Number.isFinite(bestScore)) continue;
@@ -265,7 +265,7 @@ export function beyondFold(toPhoto, flat, fold, outward) {
 // for the top or bottom its row at each column. Straight lines between its places; past its ends, on at the lean of
 // one straight line through all its places (the lean of the last two places alone, a few pixels apart, could run
 // anywhere over the rest of the page). null for fewer than two places.
-export function edgeAt(points, upright) {
+function edgeAt(points, upright) {
   const places = []; for (let k = 0; k < points.length; k += 2) places.push(upright ? [points[k + 1], points[k]] : [points[k], points[k + 1]]);
   places.sort((a, b) => a[0] - b[0]);
   if (places.length < 2) return null;

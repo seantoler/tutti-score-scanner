@@ -20,6 +20,17 @@ A read-only look at the code before the native Android app is started: what is s
 - **Medium:** wrong in some cases, or hides problems.
 - **Low:** tidiness and things that make later work harder.
 
+## Status
+
+| Done | Findings | Pull request |
+|---|---|---|
+| Dec 22 | A2 (the test check that could never fail) | #70 |
+| Dec 22 | A1 (pages lost when two parts saved at once), A14 (delete page written twice) | #71 |
+| Dec 22 | A3 (model retried after a failed load), A16 (outdated comment) | #72 |
+| Dec 22 | A10, A11, A12, A13 (the checkers at zero; they now block) | "Checkers at zero" |
+
+Still open: A4, A5 (backups: kept on, see the native plan), A6, A7, A8, A9, A15, A17, A18.
+
 ## Overall
 
 The code is in better shape than most one-person projects:

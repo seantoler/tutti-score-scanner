@@ -172,7 +172,7 @@ function placeOf(curve, value, length) {
  * Returns null when it cannot be trusted (and says why through `log`), else
  *   { pageW, pageH: the re-spaced page's size (as wide as it was; its height follows); along(x), down(y): where on it the print now at column x, at row y,
  *     of the page belongs; back.along(x), back.down(y): the same backwards; stats }. */
-export function pageModel({ pageW, pageH, level, upright, lens, frame }, log = () => {}) {
+export function pageModel({ pageW, pageH, level, upright, lens, frame }, log = (_message) => {}) {
   const lensUsed = lens > 0 ? lens : USUAL_LENS;
   if (level.length < LEAST_LEVEL || upright.length < LEAST_UPRIGHT) { log(`Page model: too few lines (${level.length} level, ${upright.length} upright): left out`); return null; }
   const middleOf = (line, part) => { let sum = 0; for (let k = part; k < line.on.length; k += 2) sum += line.on[k]; return sum / (line.on.length / 2); };
@@ -300,7 +300,7 @@ export function respacedMap(map, model) {
  * correction; toFlat the map of the page as first drawn. Returns null (left out), else { map, stats, along(x),
  * down(y) }: the new map, and where the print at a column, at a row, of the page has gone (the engine's clean-up
  * looks for the staff lines where they now are). */
-export function cameraRespacing({ found, correction, toFlat, map, toPhoto, lens, frame }, log = () => {}) {
+export function cameraRespacing({ found, correction, toFlat, map, toPhoto, lens, frame }, log = (_message) => {}) {
   const { level, upright } = linesForCamera(found, correction, toFlat, toPhoto);
   const whole = frame || { x: 0, y: 0, w: toPhoto.photoW, h: toPhoto.photoH };
   const model = pageModel({ pageW: map.pageW, pageH: map.pageH, level, upright, lens, frame: whole }, log);

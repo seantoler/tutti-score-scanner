@@ -18,7 +18,7 @@ import path from 'node:path';
 import { findWordLines } from '../src/word-lines.js';
 
 const WIDTH = 2700, SPACE = 22;   // a page is measured 2700 px wide (9 inches at 300 dpi); a usual staff space there
-const INK = 160, LONG_RUN = 40, THIN = 8, LONGEST_GAP = 3, LONG_LINE = 12 * SPACE;
+const INK = 160, LONG_RUN = 40, THIN = 8, LONG_LINE = 12 * SPACE;
 
 // The pages of a PDF, as gray pictures 2700 px wide: [{ page: Uint8Array, W, H }]
 function pagesOf(pdf) {
@@ -55,7 +55,7 @@ function longLines(page, W, H) {
   }
   // a line: its runs, followed from row to row (a run joins the line of a run it touches in the row above)
   const lines = [];
-  let previous = [], current = [], runIndex = 0;
+  let previous = [], current, runIndex = 0;
   for (let y = 0; y < H; y++) {
     current = [];
     while (runIndex < runs.length && runs[runIndex][0] === y) {

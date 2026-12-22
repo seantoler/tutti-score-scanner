@@ -25,6 +25,9 @@
       ],
       "project": [
         "**/*.{js,mjs}"
+      ],
+      "ignoreDependencies": [
+        "onnxruntime-web"
       ]
     }
   }

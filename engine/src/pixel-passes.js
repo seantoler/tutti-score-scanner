@@ -131,7 +131,7 @@ export function grayDilate(a, w, h, r) {
  * the picture. The kept rows hold full-precision numbers, so the result is the same to the last digit.
  */
 export function bgRow(M, y, out, w) {
-  const { b, sw, sh, S } = M;
+  const { sw, sh, S } = M;
   if (!M.tx || M.tw !== w) {
     M.tw = w; M.tx0 = new Int32Array(w); M.tx1 = new Int32Array(w); M.tx = new Float32Array(w);
     for (let x = 0; x < w; x++) { let fx = (x + 0.5) / S - 0.5; if (fx < 0) fx = 0; if (fx > sw - 1) fx = sw - 1; const x0 = Math.floor(fx); M.tx0[x] = x0; M.tx1[x] = Math.min(sw - 1, x0 + 1); M.tx[x] = fx - x0; }
