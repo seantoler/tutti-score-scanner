@@ -11,3 +11,15 @@ another site, and photos never leave the device.
   still works, with the engine alone.
 
 `engine/models/` (git-ignored) holds a copy for the command-line tools: `cp app/models/flattener-dewarp.onnx engine/models/`.
+
+# The page-corner model (a trial, Dec 22, 2026)
+
+`page-corners.ort` finds the four corners of the page in the camera's small picture, for the camera screen's
+outline. It is only used when `?pagemodel` is added to the app's address, while it is being tried.
+
+- **What:** DocCornerNet LEAN, the corner model of the scanic project (npm package `scanic-ml` 0.2.0, the file
+  `dist/doccornernet_lean.ort`, unchanged, 1.9 MB): https://github.com/marquaye/scanic, architecture from
+  https://github.com/mapo80/DocCornerNet-CoordClass.
+- **License:** MIT, in `LICENSE-MIT-page-corners.txt` beside this note.
+- Runs with the same saved ONNX Runtime Web as the flattening model (`app/vendor/onnxruntime/`), on one core, in its
+  own worker (`app/scanner/page-corner-worker.js`). Nothing leaves the device.

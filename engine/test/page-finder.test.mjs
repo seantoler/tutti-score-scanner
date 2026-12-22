@@ -3,7 +3,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findPage, cornersMoved, sharpnessOf, pictureChange, steadyLook } from '../src/page-finder.js';
+import { findPage, cornersMoved, sharpnessOf, pictureChange, steadyLook, evenedCorners, pageFromCorners } from '../src/page-finder.js';
 import { fakePhoto } from './fake-music.mjs';
 
 // A picture shrunk by a whole number, each small pixel the mean of the block it stands for.
@@ -131,4 +131,32 @@ test('steady look: one look that finds no page keeps the outline; two lose it', 
   const nothing = { found: false };
   assert.equal(steadyLook(state, nothing, 0.035).page.found, true);
   assert.equal(steadyLook(state, nothing, 0.035).page.found, false);
+});
+
+test('steady look: when the phone moves away from the book, the outline does not stay behind', () => {
+  const state = {};
+  for (let k = 0; k < 4; k++) steadyLook(state, answer(0.08, 0.88), 0.035);
+  // the phone turns away: the looks find nothing, or a different bright thing each time, never the same twice
+  const looks = [{ found: false }, answer(0.3, 0.7, 0.2, 0.9), { found: false }, answer(0.1, 0.5, 0.4, 0.95), answer(0.5, 0.95, 0.1, 0.6)];
+  const shown = looks.map(look => steadyLook(state, look, 0.035).page);
+  assert.ok(shown.slice(1).every(page => !page.found || page.corners[1][0] !== 0.88), 'the old outline stayed after the page had gone');
+});
+
+test('page-corner model: its answers are evened out while the page is held still, and followed at once when it moves', () => {
+  const state = {}, quad = (dx, dy = 0) => [[0.1 + dx, 0.1 + dy], [0.9 + dx, 0.1 + dy], [0.9 + dx, 0.9 + dy], [0.1 + dx, 0.9 + dy]];
+  evenedCorners(state, quad(0)); evenedCorners(state, quad(0.02));
+  const held = evenedCorners(state, quad(-0.02));
+  assert.ok(Math.abs(held[0][0] - 0.1) < 1e-9, `held still: the mean of three answers (${held[0][0]})`);
+  const moved = evenedCorners(state, quad(0.2));
+  assert.ok(Math.abs(moved[0][0] - 0.3) < 1e-9, `moved: the newest answer at once (${moved[0][0]})`);
+});
+
+test('page-corner model: its corners make a page like findPage\'s, sure or not, near or far', () => {
+  const corners = [[0.1, 0.08], [0.9, 0.06], [0.92, 0.94], [0.08, 0.92]];
+  const page = pageFromCorners(corners, 0.95, { found: true, paper: 200 });
+  assert.equal(page.found, true); assert.equal(page.problem, null); assert.equal(page.edge.length, 36);
+  assert.ok(page.area > 0.6 && page.area < 0.8);
+  assert.equal(pageFromCorners(corners, 0.2, null).found, false, 'not sure there is a page');
+  assert.equal(pageFromCorners([[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6]], 0.95, null).problem, 'far');
+  assert.equal(pageFromCorners([[0, 0], [1, 0], [1, 0.9], [0, 0.9]], 0.95, null).problem, 'cut');
 });

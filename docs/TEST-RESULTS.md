@@ -1221,3 +1221,24 @@ two looks instead of four.
 Of the looks of a page held still: counted as moved 11.8% → 2.2%; outline jumped 11.8% → 2.0%. A page that really
 moves still counts as moved within three looks (tested). `npm test` 147 pass (3 new). On the phone it is for Sean to
 judge.
+
+## Dec 22, 2026 (night): the outline no longer stays behind; a page-corner model to try
+
+Sean, trying #60 on the Pixel: the outline stayed on the wrong shape well after the phone moved away from the book
+(screenshots "Outline Test 1" and "2": an old outline still drawn while it said "Looking for the page"). The cause:
+the outline changed only when three looks agreed, and a phone moving over a desk never gives three looks that
+agree. Now when two looks in a row disagree with the outline shown, or find no page, it follows the newest look or
+goes away. On the 49 test photos held still this costs some of #60's calm (looks counted as moved 2.2% → 5.5%), but
+the outline can no longer get stuck.
+
+A page-corner model, to try with `?pagemodel` in the app's address: DocCornerNet LEAN (scanic, MIT, 1.9 MB:
+`app/models/README.md`), a small trained model that gives the page's four corners, run in its own worker on one
+core. On the 67 test pictures (the photos of the eleven sets and the three camera screenshots) it cuts the page at
+the fold, without the facing page, on nearly every one, where the brightest-area outline often takes in part of the
+facing page. Where it goes wrong: a picture at the page's top right drags that corner in (p. 48), the flag box on
+p. 36 is taken for the page's side, and one screenshot with only part of a book in view. Its corners wander by about
+1.3% from look to look, so its last three answers are evened out while they agree. Held still: counted as moved
+1.6%, outline jumps 4.3% (brightest area: 4.7% and 5.2%). In Chrome on the test computer a look takes about 50 ms.
+Straight sides only: on a curled page its outline is a four-sided shape.
+
+`npm test` 151 pass (4 new).

@@ -45,7 +45,7 @@ import { element, button, countOf } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 import { recall, remember } from '../remembered.js';
-import { findPage, steadyLook, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
+import { findPage, steadyLook, pageFromCorners, evenedCorners, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
 
 // Auto capture's choice. It is kept from one visit to the next (Sean, Dec 20, 2026: it came back on every
 // time the camera opened): remembered.js keeps it, and each opening of the camera reads it.
@@ -292,6 +292,26 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   let sharpest = 0;              // the sharpest this scene has looked
   let looking = null;
 
+  // A trial (Dec 22, 2026): with ?pagemodel in the app's address, the page's corners come from the page-corner model
+  // (app/models/README.md), run in its own worker, instead of from the brightest area. Each look sends the small
+  // picture to the worker when it is free, and uses the corners it answered last.
+  const usesPageModel = new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('pagemodel');
+  let cornerWorker = null, cornerBusy = false, lastCorners = null;
+  const evened = {};             // the model's last answers, for evenedCorners
+  if (usesPageModel && typeof Worker === 'function') {
+    try {
+      cornerWorker = new Worker(new URL('../page-corner-worker.js', import.meta.url), { type: 'module' });
+      cornerWorker.onmessage = (event) => {
+        cornerBusy = false;
+        if (event.data.type === 'corners') lastCorners = { ...event.data, corners: evenedCorners(evened, event.data.corners) };
+        else lastCorners = null;
+      };
+      cornerWorker.onerror = () => { cornerBusy = false; lastCorners = null; };
+    } catch {
+      cornerWorker = null;
+    }
+  }
+
   function say(words, kind) {
     message.textContent = words;
     message.hidden = !words;
@@ -325,7 +345,14 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     if (!small) return;
     // The outline shown changes only when three looks agree, and the page counts as moved only when it really moves
     // (Dec 22, 2026: a guess flickering at the fold kept starting the wait over).
-    const { page, moved } = steadyLook(steady, findPage(small.rgba, small.width, small.height), STILL);
+    const seen = findPage(small.rgba, small.width, small.height);
+    if (cornerWorker && !cornerBusy) {
+      const copy = small.rgba.slice().buffer;
+      cornerBusy = true;
+      cornerWorker.postMessage({ type: 'look', rgba: copy, width: small.width, height: small.height }, [copy]);
+    }
+    const looked = cornerWorker ? pageFromCorners(lastCorners && lastCorners.corners, lastCorners ? lastCorners.score : 0, seen) : seen;
+    const { page, moved } = steadyLook(steady, looked, STILL);
     const changed = pictureChange(lastSmall, small.rgba);
     lastSmall = small.rgba.slice();
     // A page being turned: the page goes out of view, or the picture changes a lot between two looks.
@@ -460,6 +487,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       closed = true;
       letGo();
       if (looking) clearInterval(looking);
+      if (cornerWorker) cornerWorker.terminate();
       stopListening();
       if (camera) camera.close();
       if (lastPicture) URL.revokeObjectURL(lastPicture.address);
