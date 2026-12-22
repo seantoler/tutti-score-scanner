@@ -1184,3 +1184,22 @@ instead of 5.0 ms on the test computer (on a phone, several times both). `npm te
 
 The camera still looks every 140 ms and eases the drawn outline halfway to each new one, which is likely most of
 the slowness Sean sees; changing either changes how the screen feels, so it waits for him to try.
+
+## Dec 22, 2026: the shading down the fold is paper, not tint (pp. 46 and 48)
+
+The problem: on p. 48 the color step never looked at the picture on its own. The paper darkens toward the fold
+faster than the color step's smooth picture of the paper can bend, so over two inches beside the fold read as
+"tint"; the picture was joined to that strip, the strip touches the page's side, and the whole of it was dropped.
+
+The fix, in two parts: (1) the paper's brightness also follows the shading column by column (each column's paper,
+three quarters of the way up its cells' brightness, smoothed across nine columns), so the shading down the fold is
+paper again; (2) a colored area that reaches the page's side or anything erased is left out before areas are joined
+into groups, so a picture is never dropped with whatever it lies beside.
+
+On the color pages of the nine sets and tonight's photos: p. 46's violin picture now keeps its pink background, as
+in the publisher's PDF (it was gray); every other colored place kept as before (p. 36's flag included). `npm test`
+145 pass (1 new: a picture beside a shaded fold is kept; it fails without the fix); `npm run check` 10/10.
+
+Not fixed: p. 48's picture is now judged on its own, but its color is too faint to pass the rule for color (its
+middle cell 0.029, the rule 0.030 for a picture its size). The book's green is muted, and this light dims it. That
+rule was not loosened.

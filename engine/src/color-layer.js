@@ -34,6 +34,9 @@ const STRONG_COLOR = 0.07;      // a group this colored (its middle cell) is pri
 const WEAK_COLOR = 0.03;        // a group this colored is print only when it is large:
 const WEAK_COLOR_CELLS = 4000;  // about one square inch
 const DARKEST = 0.10, LIGHTEST = 0.97; // what is drawn: this share of the paper's brightness becomes black, this white
+const COLUMN_PAPER = [0.75, 1.1]; // a column's paper: its cells this near the smooth surface (ink and pictures are darker)
+const COLUMN_CELLS = 40;        // ... at least this many of them, or the column keeps the surface as it is
+const COLUMN_RANK = 0.75;       // the column's paper: this far up its cells' brightness (the paper is the brightest common thing)
 const STROKE_REACH = 4;         // on a light tint, dark strokes up to 8 pixels thick are closed over (the page's own ink replaces them)
 
 /* Finds printed tints and pictures on the finished page and draws them in color.
@@ -63,15 +66,21 @@ export function printedColor({ photo, toPhoto, toFlat, bad, gray, paperSides = [
   for (let i = 0; i < count; i++) area[i] = worn[i] & candidate[i];
   const areas = components(area, w, h), big = new Uint8Array(count);
   for (let i = 0; i < count; i++) if (areas.label[i] && areas.sizes[areas.label[i]] >= AREA_CELLS) big[i] = 1;
-  // groups: big areas joined across small gaps
-  const groups = components(shrink(grow(big, w, h, GROUP_REACH), w, h, GROUP_REACH), w, h);
-  if (!groups.count) return null;
   const edge = grow(off, w, h, 3);
   // the sheet's sides: where the page ends at the paper's own edge or the fold (paperSides), a hand reaching in
   // across it has already been erased (it reaches past the paper: sheet-edges.js), so only the end cells are kept
   // clear there, as at the top and bottom; elsewhere the side may be anywhere, and the wide margin stays
   const left = paperSides.includes('left') ? END_CELLS : SIDE_CELLS, right = paperSides.includes('right') ? END_CELLS : SIDE_CELLS;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x < left || x >= w - right || y < END_CELLS || y >= h - END_CELLS) edge[y * w + x] = 1;
+  // an area that reaches the sheet's side or anything erased is not print (the shading down the fold, a hand, the
+  // table): it is left out before areas are joined into groups, so that a picture printed near the fold is not
+  // joined to the shading beside it and dropped with it (p. 48)
+  const reaches = new Uint8Array(areas.count + 1);
+  for (let i = 0; i < count; i++) if (big[i] && edge[i]) reaches[areas.label[i]] = 1;
+  for (let i = 0; i < count; i++) if (big[i] && reaches[areas.label[i]]) big[i] = 0;
+  // groups: big areas joined across small gaps
+  const groups = components(shrink(grow(big, w, h, GROUP_REACH), w, h, GROUP_REACH), w, h);
+  if (!groups.count) return null;
   const found = [], paint = new Uint8Array(count);
   for (let g = 1; g <= groups.count; g++) {
     const judged = judgeGroup(groups, g, { w, h, big, off, edge, light, color });
@@ -123,11 +132,27 @@ export function smoothPaper({ rgb, off, w, h }) {
       for (let a = 0; a < 6; a++) { for (let b = 0; b < 6; b++) sums[a][b] += row[a] * row[b]; sums[a][6] += row[a] * mean[i]; }
       used++;
     }
-    if (used < 200) return terms ? paperWith(terms, surface) : null;
+    if (used < 200) return terms ? paperWith(terms, alongTheCurl(surface)) : null;
     const solved = solve(sums); if (!solved) return null;
     terms = solved;
   }
-  return paperWith(terms, surface);
+  return paperWith(terms, alongTheCurl(surface));
+  // The shading of a curled page: toward the fold the paper darkens column by column, faster than the smooth
+  // surface can bend (p. 48: over two inches beside the fold read as tint). Each column's paper, as the brightness
+  // three quarters of the way up its cells against the surface (cells near the paper's own brightness only: ink and
+  // pictures are left out; a tinted box, even one a third of the page tall, lies below that mark), smoothed across
+  // nine columns, is followed as well.
+  function alongTheCurl(at) {
+    const factor = new Float32Array(w).fill(1), ratios = [];
+    for (let x = 0; x < w; x++) {
+      ratios.length = 0;
+      for (let y = 0; y < h; y++) { const i = y * w + x; if (off[i]) continue; const ratio = mean[i] / at(x, y); if (ratio > COLUMN_PAPER[0] && ratio < COLUMN_PAPER[1]) ratios.push(ratio); }
+      if (ratios.length >= COLUMN_CELLS) { ratios.sort((a, b) => a - b); factor[x] = ratios[Math.floor(COLUMN_RANK * (ratios.length - 1))]; }
+    }
+    const smooth = new Float32Array(w), window = [];
+    for (let x = 0; x < w; x++) { window.length = 0; for (let k = Math.max(0, x - 4); k <= Math.min(w - 1, x + 4); k++) window.push(factor[k]); window.sort((a, b) => a - b); smooth[x] = window[window.length >> 1]; }
+    return (x, y) => at(x, y) * smooth[Math.max(0, Math.min(w - 1, Math.round(x)))];
+  }
   function paperWith(_, at) {
     // the paper's color: per channel, the middle value of channel / mean over the paper's cells (in thousandths)
     const shares = [new Uint32Array(3001), new Uint32Array(3001), new Uint32Array(3001)]; let papers = 0;

@@ -233,3 +233,13 @@ test('a skin-colored picture in the middle of the page is print, kept in color: 
   assert.equal(page.error, undefined);
   assert.ok(page.color && page.color.regions.length === 1, `the picture is kept: ${JSON.stringify(page.color && page.color.found)}`);
 });
+
+test('a picture printed near the fold is kept, not joined to the shading down the fold and dropped with it', () => {
+  // the paper darkens toward the fold at the right, by a quarter over its last 300 px, top to bottom (p. 48)
+  const page = madeUpPage(({ set, darken }) => {
+    for (let y = 0; y < 220; y++) for (let x = -y / 2; x < y / 2; x++) set(1040 + x, 120 + y, MAGENTA);
+    for (let y = 0; y < HEIGHT; y++) for (let x = 900; x < WIDTH; x++) darken(x, y, 1 - 0.25 * ((x - 900) / 300) ** 1.5);
+  });
+  const color = printedColor({ ...page, paperSides: ['right'] });
+  assert.ok(color && color.found.some(group => group.print && 4 * group.box[0] > 900 && 4 * group.box[1] < 200), `the picture by the fold: ${JSON.stringify(color && color.found)}`);
+});
