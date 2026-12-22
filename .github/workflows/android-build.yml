@@ -1,0 +1,77 @@
+# Builds the Android test app on GitHub (Dec 22, 2026; native plan, phase 1), so a test version can be installed
+# on the phone without Android Studio on a computer. Every pull request and every change to main gets one:
+#   - main:            the release "Test build (main)",        tag test-main
+#   - pull request N:  the release "Test build (pull request N)", tag test-pr-N, removed when the pull request closes
+# Each release holds tutti-score-scanner-test.apk: open the release on the phone, tap the file, install.
+# The test app is called Tutti Score Scanner; its app id ends .test, so the Google Play app can later sit beside it.
+name: Android test build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.event.action != 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24   # (Capacitor's tools need Node 24 or newer)
+      - name: Install Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Install the app's packages
+        run: npm ci
+      - name: Put the web app into the Android project
+        run: npm run android
+      - name: Build the test app
+        working-directory: android
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: ./gradlew assembleCloudTest --no-daemon
+      - name: Name the file
+        run: cp android/app/build/outputs/apk/cloudTest/app-cloudTest.apk tutti-score-scanner-test.apk
+      - name: Keep the file with this run
+        uses: actions/upload-artifact@v7
+        with:
+          name: tutti-score-scanner-test
+          path: tutti-score-scanner-test.apk
+      # Dependabot's pull requests may build but not publish (GitHub gives them no right to write).
+      - name: Publish it as a release
+        if: github.actor != 'dependabot[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN: ${{ github.run_number }}
+        run: |
+          if [ -n "$NUMBER" ]; then tag="test-pr-$NUMBER"; title="Test build (pull request $NUMBER)"; else tag="test-main"; title="Test build (main)"; fi
+          notes="Version 1.0.$RUN, built from ${SHA:0:7}. On the phone: tap tutti-score-scanner-test.apk below, then Install. It installs as Tutti Score Scanner; a newer test build installs over it and keeps its library."
+          gh release delete "$tag" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$tag" tutti-score-scanner-test.apk --prerelease --target "$SHA" --title "$title" --notes "$notes"
+
+  remove:
+    if: github.event.action == 'closed' && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Remove the pull request's test build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: gh release delete "test-pr-$NUMBER" --cleanup-tag --yes --repo "${{ github.repository }}" || true

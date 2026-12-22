@@ -46,6 +46,18 @@ disk, and Capacitor's own guides say to skip WSL when only Android Studio and a 
 3. Connect the Pixel to the PC with a USB cable. On the phone, allow USB debugging for this
    computer (tick "Always allow").
 
+## Test builds from GitHub (no computer needed)
+
+Since Dec 22, 2026, GitHub builds the Android app itself (`.github/workflows/android-build.yml`), so a test version can be put on the phone without Android Studio:
+
+- Every pull request gets a release named "Test build (pull request N)", removed again when the pull request is merged or closed.
+- Every change to main updates the release "Test build (main)".
+- On the Pixel, open the repo's Releases page (github.com/seantoler/tutti-score-scanner/releases), open the build, tap `tutti-score-scanner-test.apk`, then Install. The first time, Android asks to allow installs from the browser: allow it for this.
+
+The test build is called Tutti Score Scanner, like the real app (Sean, Dec 22, 2026), but its app id is its own (`io.github.seantoler.tuttiscorescanner.test`): the app from Google Play, later, can sit beside it, each with its own library. Each build has a higher version number (1.0.N, from GitHub's run number), so a newer test build installs over the older one and keeps its library.
+
+It is signed with a key that is public on purpose (`android/app/test-signing.keystore`, password `android`): a test build is never handed out. The real app's key, for Google Play, is made later, kept secret, and never put in this repo (`*.keystore` and `*.jks` are git-ignored except this one).
+
 ## Building and putting it on the phone
 
 In PowerShell, in `$HOME\Code\tutti-score-scanner`:
