@@ -236,10 +236,10 @@ export function createCleaner(host) {
     return added;
   }
 
-  // Saves a changed piece and keeps the cleaner's copy current.
-  async function savePiece(piece) {
-    const saved = await host.library.save(piece);
-    pieces.set(saved.id, saved);
+  // Changes a piece in one step (library.update) and keeps the cleaner's copy current.
+  async function updatePiece(pieceId, change) {
+    const saved = await host.library.update(pieceId, change);
+    if (saved) pieces.set(saved.id, saved);
     return saved;
   }
 
@@ -329,72 +329,82 @@ export function createCleaner(host) {
     return oneAtATime(() => putIntoPiece(task, page, retaking, madePages, answer));
   }
 
-  // What came back for a photo is put into its piece as the piece is now, and the piece saved.
+  // What came back for a photo is put into its piece as the piece is now, and the piece saved. Reading and
+  // saving are one step (library.update), so a page the camera adds meanwhile is never lost (audit A1).
+  // The step only decides and changes the piece; files are let go after it, since it must not wait.
   async function putIntoPiece(task, page, retaking, madePages, answer) {
     const { pieceId, pageId } = task;
-    let piece = await host.library.get(pieceId);
-    const pages = piece ? [...(piece.pages || [])] : [];
-    const index = pages.findIndex((candidate) => candidate.id === pageId);
-    if (!piece || index === -1) {
-      // The piece or the page went while it was being cleaned: let go of its files.
+    const letGoOfMade = async () => {
       for (const made of madePages) {
         if (made.cleanKey) await host.files.remove(made.cleanKey);
         if (made.previewKey) await host.files.remove(made.previewKey);
         if (made.colorKey) await host.files.remove(made.colorKey);
       }
-      tell({ pieceId, pageChanged: true });
-      return null;
-    }
-    const before = pages[index];
-
-    // Another retake came while this photo was cleaned: this result is out of date. It is let
-    // go, and the page waits for its newest photo.
-    if (retaking && before.retakeKey !== page.retakeKey) {
-      for (const made of madePages) {
-        if (made.cleanKey) await host.files.remove(made.cleanKey);
-        if (made.previewKey) await host.files.remove(made.previewKey);
-        if (made.colorKey) await host.files.remove(made.colorKey);
+    };
+    let outcome = { kind: 'gone' };
+    const saved = await updatePiece(pieceId, (piece) => {
+      const pages = [...(piece.pages || [])];
+      const index = pages.findIndex((candidate) => candidate.id === pageId);
+      if (index === -1) return null;
+      const before = pages[index];
+      // Another retake came while this photo was cleaned: this result is out of date. It is let
+      // go, and the page waits for its newest photo.
+      if (retaking && before.retakeKey !== page.retakeKey) {
+        outcome = { kind: 'outdated', before };
+        return null;
       }
-      await host.files.remove(page.retakeKey).catch(() => {});
-      waitAgainIfNeeded(pieceId, before);
+      // A retake whose new photo couldn't be cleaned: the old page stays as it was.
+      if (retaking && madePages.every((made) => made.failed)) {
+        const { retakeKey, ...kept } = before;
+        pages.splice(index, 1, kept);
+        outcome = { kind: 'retake-failed', retakeKey, index };
+        return { ...piece, pages };
+      }
+      // A retake that worked: the new photo stands in for the old one, which is let go below.
+      const base = { ...before };
+      if (retaking) {
+        delete base.retakeKey;
+        delete base.failed;
+        delete base.cleanKey;
+        delete base.clean;
+        delete base.previewKey;
+        delete base.previewWidth;
+        delete base.colorKey;
+        delete base.turned;
+        base.photoKey = page.retakeKey;
+      }
+      const replacements = madePages.map((made, part) => ({
+        ...base,
+        ...made,
+        // The first keeps the photo's page id; a second page from the same photo gets its own.
+        id: part === 0 ? before.id : newId(),
+        part,
+      }));
+      pages.splice(index, 1, ...replacements);
+      outcome = { kind: 'done', before, index, pages, replacements };
+      return { ...piece, pages };
+    });
+
+    if (outcome.kind === 'gone' || outcome.kind === 'outdated') {
+      // The piece or the page went while it was being cleaned, or a newer retake came: let go of its files.
+      await letGoOfMade();
+      if (outcome.kind === 'outdated') {
+        await host.files.remove(page.retakeKey).catch(() => {});
+        waitAgainIfNeeded(pieceId, outcome.before);
+      }
       tell({ pieceId, pageChanged: true });
       return null;
     }
-
-    // A retake whose new photo couldn't be cleaned: the old page stays as it was.
-    if (retaking && madePages.every((made) => made.failed)) {
-      const { retakeKey, ...kept } = before;
-      pages.splice(index, 1, kept);
-      piece = await savePiece({ ...piece, pages });
-      await host.files.remove(retakeKey).catch(() => {});
+    if (outcome.kind === 'retake-failed') {
+      await host.files.remove(outcome.retakeKey).catch(() => {});
       task.fraction = 1;
-      host.toast({ kind: 'error', text: `The new photo of page ${index + 1} couldn’t be cleaned, so the old page is kept. ${madePages[0].failed}` });
+      host.toast({ kind: 'error', text: `The new photo of page ${outcome.index + 1} couldn’t be cleaned, so the old page is kept. ${madePages[0].failed}` });
       tell({ pieceId, pageChanged: true });
       return null;
     }
 
-    // A retake that worked: the new photo stands in for the old one, which is let go below.
-    const base = { ...before };
-    if (retaking) {
-      delete base.retakeKey;
-      delete base.failed;
-      delete base.cleanKey;
-      delete base.clean;
-      delete base.previewKey;
-      delete base.previewWidth;
-      delete base.colorKey;
-      delete base.turned;
-      base.photoKey = page.retakeKey;
-    }
-    const replacements = madePages.map((made, part) => ({
-      ...base,
-      ...made,
-      // The first keeps the photo's page id; a second page from the same photo gets its own.
-      id: part === 0 ? before.id : newId(),
-      part,
-    }));
-    pages.splice(index, 1, ...replacements);
-    piece = await savePiece({ ...piece, pages });
+    const { before, index, pages, replacements } = outcome;
+    const piece = saved;
     // A page retaken while its first photo was cleaned still waits for the new one.
     waitAgainIfNeeded(pieceId, replacements[0]);
     if (retaking) {
@@ -455,17 +465,12 @@ export function createCleaner(host) {
         const answer = await ask({ type: 'preview', page: kept.data, staffWidths: widths }, () => {}, kept.handOver);
         const previewKey = `preview-${newId()}`;
         await host.files.put(previewKey, answer.preview);
-        const gone = await oneAtATime(async () => {
-          piece = await host.library.get(pieceId);
-          if (!piece) return true;
-          const pages = (piece.pages || []).map((candidate) => {
-            if (candidate.id !== page.id) return candidate;
-            return { ...candidate, previewKey, previewWidth: shared };
-          });
-          piece = await savePiece({ ...piece, pages });
-          return false;
-        });
-        if (gone) return;
+        const saved = await oneAtATime(() => updatePiece(pieceId, (current) => ({
+          ...current,
+          pages: (current.pages || []).map((candidate) => (candidate.id === page.id ? { ...candidate, previewKey, previewWidth: shared } : candidate)),
+        })));
+        if (!saved) return;
+        piece = saved;
         const old = page.previewKey;
         if (old) await host.files.remove(old);
         changed = true;
@@ -602,19 +607,19 @@ export function createCleaner(host) {
       await host.files.put(made.colorKey, new Blob([colorPixels]));
     }
     // (the page may have been deleted or retaken while the worker was busy: then what was made is let go)
-    const old = await oneAtATime(async () => {
-      const fresh = await host.library.get(pieceId);
-      const now = fresh && (fresh.pages || []).find((candidate) => candidate.id === pageId);
+    let old = null;
+    await oneAtATime(() => updatePiece(pieceId, (fresh) => {
+      const now = (fresh.pages || []).find((candidate) => candidate.id === pageId);
       if (!now || now.cleanKey !== page.cleanKey || now.retakeKey) return null;
+      old = { cleanKey: now.cleanKey, previewKey: now.previewKey, colorKey: now.colorKey };
       const pages = fresh.pages.map((candidate) => {
         if (candidate.id !== pageId) return candidate;
         const changed = { ...candidate, cleanKey: made.cleanKey, clean: measurements, previewKey: made.previewKey, rotation: ((candidate.rotation || 0) + 180) % 360, turned: !candidate.turned };
         if (made.colorKey) changed.colorKey = made.colorKey; else delete changed.colorKey;
         return changed;
       });
-      await savePiece({ ...fresh, pages });
-      return { cleanKey: now.cleanKey, previewKey: now.previewKey, colorKey: now.colorKey };
-    });
+      return { ...fresh, pages };
+    }));
     for (const key of Object.values(old || made)) if (key) await host.files.remove(key).catch(() => {});
     if (!old) return false;
     tell({ pieceId, pageChanged: true });

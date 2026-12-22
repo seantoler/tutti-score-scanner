@@ -229,10 +229,8 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     }
     const page = { id: newId(), photoKey: `photo-${newId()}` };
     await host.files.put(page.photoKey, photo);
-    // The piece as it is now: cleaning may have changed it since the last photo.
-    const current = await host.library.get(pieceId);
-    if (!current) return;
-    await host.library.save({ ...current, pages: [...(current.pages || []), page] });
+    // Added to the piece as it is now, in one step: the cleaner may be saving another page at this moment.
+    if (!(await host.library.update(pieceId, (current) => ({ ...current, pages: [...(current.pages || []), page] })))) return;
     cleaner.add(pieceId);
     await reload();
   }
@@ -241,23 +239,27 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   async function keepRetake(photo) {
     const retakeKey = `photo-${newId()}`;
     await host.files.put(retakeKey, photo);
-    const current = await host.library.get(pieceId);
-    const pages = current ? [...(current.pages || [])] : [];
-    const index = pages.findIndex((page) => page.id === retakeId);
-    if (index === -1) {
-      // The page went meanwhile: the photo has nowhere to go.
+    // The new photo goes on its page in one step, the page as it is now (the cleaner may be saving it).
+    let older = null;
+    const saved = await host.library.update(pieceId, (current) => {
+      const pages = [...(current.pages || [])];
+      const index = pages.findIndex((page) => page.id === retakeId);
+      if (index === -1) return null;
+      older = pages[index].retakeKey || null;
+      pages[index] = { ...pages[index], retakeKey };
+      return { ...current, pages };
+    });
+    if (!saved) {
+      // The page (or the piece) went meanwhile: the photo has nowhere to go.
       await host.files.remove(retakeKey).catch(() => {});
       goTo(`/piece/${encodeURIComponent(pieceId)}`, null, { replace: true });
       return;
     }
-    const older = pages[index].retakeKey;
-    pages[index] = { ...pages[index], retakeKey };
-    await host.library.save({ ...current, pages });
     // A retake still waiting from before is replaced by this one (if it was being cleaned,
     // cleaner.js sees its result is out of date and lets it go).
     if (older) await host.files.remove(older).catch(() => {});
     cleaner.add(pieceId);
-    piece = { ...current, pages };
+    piece = saved;
     goTo(retakeAddress(), null, { replace: true });
   }
 

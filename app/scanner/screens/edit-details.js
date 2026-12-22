@@ -34,14 +34,13 @@ export function editDetailsScreen({ host, address, signal }) {
     saving = true;
     try {
       // The piece as it is now: its pages may have been cleaned while the boxes were filled in.
-      const current = await host.library.get(pieceId);
-      if (!current) {
+      // The boxes hold everything but the title, which stays as it is.
+      const { title: _title, ...details } = form.values();
+      const saved = await host.library.update(pieceId, (current) => ({ ...current, ...details, title: current.title }));
+      if (!saved) {
         goTo('/library', null, { replace: true });
         return;
       }
-      // The boxes hold everything but the title, which stays as it is.
-      const { title, ...details } = form.values();
-      await host.library.save({ ...current, ...details, title: current.title });
       goTo(`/piece/${encodeURIComponent(pieceId)}`);
     } catch {
       host.toast({ kind: 'error', text: 'The details couldn’t be saved. There may not be enough room on this device.' });

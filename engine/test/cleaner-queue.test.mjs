@@ -61,6 +61,15 @@ function standInHost(piece) {
     library: {
       async get(id) { await wait(2); return pieces.has(id) ? structuredClone(pieces.get(id)) : null; },
       async save(changed) { await wait(3); pieces.set(changed.id, structuredClone(changed)); return structuredClone(changed); },
+      // read and saved as one step, as the real host does in one database transaction
+      async update(id, change) {
+        await wait(2);
+        if (!pieces.has(id)) return null;
+        const changed = change(structuredClone(pieces.get(id)));
+        if (!changed) return null;
+        pieces.set(id, structuredClone({ ...changed, id }));
+        return structuredClone({ ...changed, id });
+      },
       async list() { await wait(1); return [...pieces.values()].map((one) => structuredClone(one)); },
     },
     files: {
@@ -80,7 +89,7 @@ function pieceOf(pageCount) {
 
 // Runs a piece's photos through a fresh cleaner. `address` is what follows the app's address ('' or '?two').
 let copy = 0;
-async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null } = {}) {
+async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null, photosWhileCleaning = 0 } = {}) {
   const { state, StandInWorker } = standInWorkers();
   state.breakNext = breakLane; state.withColor = withColor;
   globalThis.Worker = StandInWorker;
@@ -92,6 +101,15 @@ async function cleanPiece(pageCount, address, { breakLane = null, withColor = fa
   const statusLines = [];
   cleaner.subscribe((status) => { const running = status.find((entry) => entry.kind === 'running'); if (running && running.position) statusLines.push(running.position); });
   await cleaner.start();
+  // photosWhileCleaning: more photos added to the piece while it is being cleaned, a few milliseconds apart,
+  // the way the camera adds them (as Auto would, one after another)
+  for (let number = 1; number <= photosWhileCleaning; number++) {
+    await wait(5 + (number % 4) * 3);
+    const page = { id: `later-${number}`, photoKey: `later-photo-${number}` };
+    await host.files.put(page.photoKey, new Blob(['photo']));
+    await host.library.update('piece-1', (current) => ({ ...current, pages: [...current.pages, page] }));
+    cleaner.add('piece-1');
+  }
   for (let tries = 0; tries < 400; tries++) { await wait(10); if (cleaner.status().every((entry) => entry.kind === 'ended') && cleaner.status().length > 0) break; }
   const piece = host.pieces.get('piece-1');
   if (afterwards) await afterwards(cleaner, host, piece, state);
@@ -244,4 +262,14 @@ test('while the camera is open, photos are cleaned gently: one at a time, the mo
   assert.equal(state.mostBusy, 2, 'two at once again with ?two');
   cleaner.stop();
   delete globalThis.Worker; delete globalThis.location;
+});
+
+test('photos added while pages finish cleaning are never lost (audit A1)', async () => {
+  for (const address of ['', '?two']) {
+    const { piece } = await cleanPiece(4, address, { photosWhileCleaning: 8 });
+    const ids = piece.pages.map((page) => page.id);
+    for (let number = 1; number <= 8; number++) assert.ok(ids.includes(`later-${number}`), `photo ${number} added while cleaning is still in the piece (${address || 'one at a time'})`);
+    assert.equal(piece.pages.length, 12, 'the 4 first pages and the 8 added');
+    assert.ok(piece.pages.every((page) => page.cleanKey && !page.failed), 'every page, the added ones too, is cleaned');
+  }
 });

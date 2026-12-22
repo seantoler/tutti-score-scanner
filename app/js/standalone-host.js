@@ -54,6 +54,16 @@ function newId() {
   return crypto.randomUUID ? crypto.randomUUID() : `piece-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+// A piece as it is kept: a new one gets its id and the date it was added.
+function readyToSave(piece) {
+  const saved = { ...piece };
+  const now = new Date().toISOString();
+  if (!saved.id) saved.id = newId();
+  if (!saved.addedAt) saved.addedAt = now;
+  saved.updatedAt = piece.updatedAt || now;
+  return saved;
+}
+
 const library = {
   async list() {
     const pieces = await inStore('pieces', 'readonly', (store) => store.getAll());
@@ -64,13 +74,38 @@ const library = {
     return piece || null;
   },
   async save(piece) {
-    const saved = { ...piece };
-    const now = new Date().toISOString();
-    if (!saved.id) saved.id = newId();
-    if (!saved.addedAt) saved.addedAt = now;
-    saved.updatedAt = piece.updatedAt || now;
+    const saved = readyToSave(piece);
     await inStore('pieces', 'readwrite', (store) => store.put(saved));
     return saved;
+  },
+  // Reads the piece and saves the change in one database transaction, so no other save can come between
+  // (host-contract.js). change runs inside the transaction, which is why it must not wait for anything.
+  async update(id, change) {
+    const database = await openDatabase();
+    return new Promise((resolve, reject) => {
+      const transaction = database.transaction('pieces', 'readwrite');
+      const store = transaction.objectStore('pieces');
+      let saved = null;
+      let failure = null;
+      const reading = store.get(id);
+      reading.onsuccess = () => {
+        if (!reading.result) return;
+        let changed;
+        try {
+          changed = change(reading.result);
+        } catch (error) {
+          failure = error;
+          transaction.abort();
+          return;
+        }
+        if (!changed) return;
+        saved = readyToSave({ ...changed, id });
+        store.put(saved);
+      };
+      transaction.oncomplete = () => resolve(saved);
+      transaction.onerror = () => reject(failure || transaction.error);
+      transaction.onabort = () => reject(failure || transaction.error);
+    });
   },
   async remove(id) {
     await inStore('pieces', 'readwrite', (store) => store.delete(id));
