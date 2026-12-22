@@ -94,9 +94,14 @@ async function startModel(bytes, threads, copy) {
 }
 
 // The function that runs the model, or null when there is no model file or
-// it can't start here. Worked out once, the first time a photo is cleaned.
+// it can't start here. Worked out the first time a photo is cleaned. A load that fails (a dropped
+// connection the first time, or too little memory for a moment) is tried again with the next photo,
+// up to MOST_LOAD_TRIES times in all, so one bad moment doesn't leave every later page without the
+// model (audit A3, Dec 22, 2026).
 //   askedThreads   for timing trials (?threads=2): how many threads to use, where the page allows more than one
+const MOST_LOAD_TRIES = 3;
 let modelReady = null;
+let failedLoads = 0;
 function loadModel(askedThreads) {
   if (!modelReady) {
     modelReady = (async () => {
@@ -112,7 +117,13 @@ function loadModel(askedThreads) {
         return startModel(bytes, 1, '?single');
       }
       return startModel(bytes, 1, '');
-    })().catch(() => null);
+    })().catch(() => null).then((infer) => {
+      if (!infer) {
+        failedLoads += 1;
+        if (failedLoads < MOST_LOAD_TRIES) modelReady = null; // (tried again next time)
+      }
+      return infer;
+    });
   }
   return modelReady;
 }
@@ -225,7 +236,7 @@ async function clean(message) {
   progress(0.2);
 
   // keepColor: printed tints and pictures are kept in color (Sean, Dec 19, 2026: automatically). A finger
-  // or a clip is then told from print by reaching the sheet's side or by the color of skin.
+  // or a clip is then told from print by where it reaches: the sheet's side, or past the paper's edge or fold.
   const options = { profile: 'phone', eraseColor: true, keepColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
   const started = performance.now();
   let modelTime = 0;

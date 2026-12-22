@@ -41,7 +41,7 @@ function standInWorkers() {
         this.answer({
           job: message.job, type: 'cleaned', rotation: 0,
           pages: [{ side: 'single', data: { pixels, W: 10, H: 10, Wr: 8, pre: true, ct: 1, cb: 9, ...color }, preview: new Blob(['p']), staffWidth: 8 }],
-          timing: { total: 10, read: 1, model: 4, engine: 5, preview: 0, usedModel: true, threads: 1 },
+          timing: { total: 10, read: 1, model: 4, engine: 5, preview: 0, usedModel: !state.noModel, threads: state.noModel ? 0 : 1 },
         });
       }, 12 + 7 * (message.job % 3)); // photos take different times, so they do not finish in the order they began
     }
@@ -89,9 +89,9 @@ function pieceOf(pageCount) {
 
 // Runs a piece's photos through a fresh cleaner. `address` is what follows the app's address ('' or '?two').
 let copy = 0;
-async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null, photosWhileCleaning = 0 } = {}) {
+async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null, photosWhileCleaning = 0, noModel = false } = {}) {
   const { state, StandInWorker } = standInWorkers();
-  state.breakNext = breakLane; state.withColor = withColor;
+  state.breakNext = breakLane; state.withColor = withColor; state.noModel = noModel;
   globalThis.Worker = StandInWorker;
   globalThis.location = { search: address };
   copy += 1;
@@ -272,4 +272,13 @@ test('photos added while pages finish cleaning are never lost (audit A1)', async
     assert.equal(piece.pages.length, 12, 'the 4 first pages and the 8 added');
     assert.ok(piece.pages.every((page) => page.cleanKey && !page.failed), 'every page, the added ones too, is cleaned');
   }
+});
+
+test('pages cleaned without the flattening model: said once, not once a page (audit A3)', async () => {
+  const { host, piece } = await cleanPiece(3, '', { noModel: true });
+  assert.ok(piece.pages.every((page) => page.cleanKey && !page.failed), 'the pages are still cleaned');
+  const said = host.toasts.filter((message) => /flattening model/.test(message.text));
+  assert.equal(said.length, 1);
+  const { host: usual } = await cleanPiece(2, '');
+  assert.equal(usual.toasts.filter((message) => /flattening model/.test(message.text)).length, 0, 'nothing said when the model was used');
 });
