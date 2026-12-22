@@ -46,12 +46,17 @@
 //                        puts its back link at its own top.
 //   openCamera()         → Promise of a camera that stays open, for photos one after another:
 //                        { view (an element showing what the camera sees, for the module to place),
-//                          takePhoto() → Promise of the photo (a Blob, as large as the device gives),
+//                          takePhoto(whenTaken) → Promise of the photo (a Blob, as large as the device
+//                            gives); a camera that can calls whenTaken() as soon as the picture is taken
+//                            and the next may be, before the photo itself is ready,
 //                          frame({ longSide } | { centerSize }) → { rgba, width, height } or null: a small
 //                            copy of what the camera sees now, or its middle at full size (optional),
 //                          focusAt(x, y) → Promise of true if the camera focused there; x, y are
 //                            fractions of the picture (optional), canFocusAt (true where it can),
-//                          close() }, or { problem: 'refused' | 'unavailable' } when there is none.
+//                          testBuild (true in a test build of a native app: the screen then says how long
+//                            each photo took) and photoSize ({ width, height } of the last one) (optional),
+//                          close() }, or { problem: 'refused' | 'unavailable' } when there is none
+//                          (refused: with allowIn, the words for where to allow it).
 //                        The host asks the camera to keep itself in focus where it can.
 //                        Without it, Take photos uses pickPhotos({ camera: true }), one photo at a time.
 //   saveFile(blob, fileName, way)  saves any file where the device keeps downloads; with way

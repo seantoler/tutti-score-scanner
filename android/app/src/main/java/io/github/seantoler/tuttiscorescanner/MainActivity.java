@@ -8,6 +8,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(ScannerCameraPlugin.class); // the app's own camera
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

@@ -53,6 +53,9 @@
   --scanner-outline: #3fc5a6;                 /* the outline round the page the camera found: a clear green on any photo */
   --scanner-outline-problem: #e2b04a;         /* the outline while something needs fixing: brass, lightened to show on a photo */
   --scanner-outline-fill: rgb(63 197 166 / 0.35);  /* the wash that rises up the page before a photo takes itself */
+  --scanner-level-mark: #ffffff;              /* the level guide's two crosses over the camera's picture (Android app), while the phone is tilted */
+  --scanner-level-met: #3fc5a6;               /* and the one cross once it is level: the outline's green */
+  --scanner-level-shade: rgb(0 0 0 / 0.45);   /* the dark edge that keeps both readable on white paper */
   --scanner-outline-line: 3px;                /* the outline's thickness */
   --scanner-message-ground: rgb(0 0 0 / 0.72); /* behind a message on the camera's picture */
   --scanner-message-text: #ffffff;            /* its words: on a photo in both themes */
@@ -1490,6 +1493,24 @@
 
 :root[data-native-camera] .score-scanner .scanner-camera-frame {
   box-shadow: 0 0 0 100vmax var(--scanner-camera-ground);
+}
+
+/* The level guide is drawn by Android, which reads its three colors here
+   (standalone-host.js, openNativeCamera): the crosses, the level cross, the dark edge. */
+.score-scanner .scanner-camera-native {
+  color: var(--scanner-level-mark);
+  outline-color: var(--scanner-level-met);
+  text-decoration-color: var(--scanner-level-shade);
+}
+
+/* As a photo is taken only the picture dims: the page round it is painted by the view's
+   own shadow here, so fading the view would fade the whole screen. */
+:root[data-native-camera] .score-scanner .scanner-camera-flash {
+  opacity: 1;
+}
+
+:root[data-native-camera] .score-scanner .scanner-camera-flash .scanner-camera-native {
+  background: rgb(0 0 0 / calc(1 - var(--scanner-camera-flash)));
 }
 
 /* An empty box has no size of its own (a video has the camera's): the picture box is

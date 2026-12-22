@@ -1,0 +1,180 @@
+// tools/phone-test.mjs — uses the Android test app on an emulated phone, and checks what only goes wrong there.
+//
+//   node tools/phone-test.mjs <the app's apk> <folder for pictures of the screen>
+//
+// GitHub runs it on every test build (.github/workflows/android-build.yml, "try-it"). It needs one Android
+// device in reach of adb. The app is touched through Android itself (adb) where the touch matters, and looked
+// at from inside through its web view's debugging door (test builds have one).
+//
+// Checked:
+//   - New piece: the keyboard comes up and stays, takes what is typed, and the buttons come back once it goes
+//     (Dec 22, 2026: it closed at once inside the Android app and nowhere else);
+//   - the camera (ScannerCameraPlugin.kt): it opens; photos taken as fast as the button allows are all kept, in
+//     order, upright; one taken just before Done is kept too; the camera opens again afterwards.
+
+import { execSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+
+const [apk, pictures = 'phone-test'] = process.argv.slice(2);
+const APP = 'io.github.seantoler.tuttiscorescanner.test';
+const DOOR = 9333;
+
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+const adb = (command) => execSync(`adb ${command}`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const keyboardShown = () => /mInputShown=true/.test(adb('shell dumpsys input_method'));
+let picture = 0;
+const takePicture = (name) => adb(`exec-out screencap -p > ${pictures}/${++picture}-${name}.png`);
+
+let failed = 0;
+function check(what, isRight, details = '') {
+  console.log(`${isRight ? '✓' : '✗'} ${what}${details ? ` (${details})` : ''}`);
+  if (!isRight) failed += 1;
+}
+
+// Waits until the page says something is so; false when it never is.
+async function until(expression, longest = 15000) {
+  const end = Date.now() + longest;
+  while (Date.now() < end) {
+    if (await inPage(expression)) return true;
+    await wait(50);
+  }
+  return false;
+}
+
+// --- The page inside the app ---------------------------------------------------------
+let socket = null;
+let asked = 0;
+function inPage(expression) {
+  return new Promise((resolve, reject) => {
+    const id = ++asked;
+    function answered(message) {
+      const answer = JSON.parse(message.data);
+      if (answer.id !== id) return;
+      socket.removeEventListener('message', answered);
+      const { result, exceptionDetails } = answer.result || {};
+      if (exceptionDetails) reject(new Error(`${exceptionDetails.exception?.description || exceptionDetails.text} in: ${expression}`));
+      else resolve(result?.value);
+    }
+    socket.addEventListener('message', answered);
+    socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
+  });
+}
+
+async function openTheApp() {
+  adb(`shell am start -W -n ${APP}/io.github.seantoler.tuttiscorescanner.MainActivity`);
+  for (let tries = 0; tries < 40; tries += 1) {
+    await wait(1000);
+    try {
+      adb(`forward tcp:${DOOR} localabstract:webview_devtools_remote_${adb(`shell pidof ${APP}`).trim()}`);
+      const pages = await (await fetch(`http://127.0.0.1:${DOOR}/json`)).json();
+      const page = pages.find((entry) => entry.type === 'page' && entry.url.includes('/app/'));
+      if (!page) continue;
+      socket = new WebSocket(page.webSocketDebuggerUrl);
+      await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+      const browser = (await (await fetch(`http://127.0.0.1:${DOOR}/json/version`)).json()).Browser;
+      console.log(`Android ${adb('shell getprop ro.build.version.release').trim()}, web view ${browser}`);
+      return;
+    } catch {
+      // (not ready yet)
+    }
+  }
+  throw new Error('The app never opened its page.');
+}
+
+// Taps the middle of something on the page with a real touch.
+async function tap(selector) {
+  const [x, y, ratio] = await inPage(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2, devicePixelRatio]; })()`);
+  adb(`shell input tap ${Math.round(x * ratio)} ${Math.round(y * ratio)}`);
+}
+
+// --- The checks ------------------------------------------------------------------------
+async function tryTheKeyboard() {
+  await inPage(`location.hash = '#/new'`);
+  await until(`document.querySelector('.scanner-piece-form input')`);
+  await wait(1000);
+  await tap('.scanner-piece-form input');
+  await wait(4000);
+  check('New piece: the keyboard comes up and stays', keyboardShown() && await inPage(`document.activeElement.tagName === 'INPUT'`));
+  adb('shell input text Test');
+  await wait(1000);
+  const typed = await inPage(`document.querySelector('.scanner-piece-form input').value`);
+  check('what is typed is in the box', typed === 'Test', JSON.stringify(typed));
+  takePicture('keyboard');
+  adb('shell input keyevent KEYCODE_BACK');
+  await wait(1500);
+  check('the keyboard put away brings the buttons back', !keyboardShown() && await inPage(`getComputedStyle(document.querySelector('.scanner-bottom-bar')).display !== 'none'`));
+}
+
+const SHUTTER_READY = `(() => { const shutter = document.querySelector('.scanner-shutter'); return Boolean(shutter && !shutter.hasAttribute('aria-disabled')); })()`;
+
+// The newest piece's photos, read from the app's own storage: how many, their sizes, and each one's kept time.
+const PHOTOS = `(async () => {
+  const database = await new Promise((resolve) => { const opening = indexedDB.open('tutti-score-scanner'); opening.onsuccess = () => resolve(opening.result); });
+  const all = (store, what) => new Promise((resolve) => { const asking = database.transaction(store).objectStore(store)[what[0]](...what.slice(1)); asking.onsuccess = () => resolve(asking.result); });
+  const piece = (await all('pieces', ['getAll'])).sort((first, second) => first.addedAt < second.addedAt ? 1 : -1)[0];
+  const photos = [];
+  for (const page of piece.pages) {
+    const kept = await all('files', ['get', page.photoKey]);
+    const blob = kept instanceof Blob ? kept : kept.blob || kept.data;
+    const seen = await createImageBitmap(blob);
+    photos.push({ width: seen.width, height: seen.height, bytes: blob.size, takenAt: Number(/photo-(\\d+)/.exec(blob.name || '')?.[1] || 0) });
+  }
+  database.close();
+  return photos;
+})()`;
+
+async function openTheCamera() {
+  const opened = await until(`document.querySelector('.scanner-camera-native')`) && await until(SHUTTER_READY);
+  await wait(4000);
+  return opened;
+}
+
+async function tryTheCamera() {
+  adb(`shell pm grant ${APP} android.permission.CAMERA`);
+  await inPage(`document.querySelector('.scanner-bottom-bar .scanner-pill').click()`);
+  check('the camera opens', await openTheCamera());
+  adb('emu sensor set acceleration 0.9:0.7:9.7');
+  await wait(1500);
+  takePicture('camera-tilted');
+  adb('emu sensor set acceleration 0:0:9.81');
+  await wait(1500);
+  takePicture('camera-level');
+
+  for (let number = 1; number <= 3; number += 1) {
+    await tap('.scanner-shutter');
+    await wait(120);
+    if (!await until(SHUTTER_READY)) break;
+  }
+  await wait(6000);
+  takePicture('three-photos');
+  console.log(`  ${await inPage(`document.querySelector('.scanner-camera-tip').textContent`)}`);
+  // One more, and Done at once.
+  await tap('.scanner-shutter');
+  await wait(150);
+  await inPage(`document.querySelector('.scanner-camera-done').click()`);
+  await wait(6000);
+  takePicture('after-done');
+  const photos = await inPage(PHOTOS);
+  check('every photo is kept, the one taken just before Done too', photos.length === 4, `${photos.length} of 4: ${photos.map((photo) => `${photo.width} × ${photo.height}, ${Math.round(photo.bytes / 1024)} KB`).join('; ')}`);
+  check('in the order they were taken', photos.every((photo, index) => index === 0 || photo.takenAt >= photos[index - 1].takenAt));
+  check('upright', photos.every((photo) => photo.height > photo.width));
+  check('the page is back to its own background', await inPage(`!document.documentElement.hasAttribute('data-native-camera')`));
+
+  await inPage(`location.hash = location.hash.replace(/\\/camera.*$/, '') + '/camera'`);
+  check('the camera opens again', await openTheCamera());
+  takePicture('camera-again');
+  await inPage(`document.querySelector('.scanner-camera-done').click()`);
+}
+
+mkdirSync(pictures, { recursive: true });
+try { adb(`uninstall ${APP}`); } catch { /* (it wasn't there) */ }
+adb(`install -r ${apk}`);
+adb('shell settings put secure show_ime_with_hard_keyboard 1');
+await openTheApp();
+await wait(3000);
+await tryTheKeyboard();
+await tryTheCamera();
+socket.close();
+try { console.log(adb('logcat -d -s ScannerCamera:* AndroidRuntime:E Capacitor/Console:E')); } catch { /* (no log) */ }
+console.log(failed ? `${failed} not right.` : 'All right.');
+process.exit(failed ? 1 : 0);
