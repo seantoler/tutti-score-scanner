@@ -224,3 +224,16 @@ export function rowLines(piece) {
     ]),
   };
 }
+
+// Deletes one page from a piece (the piece's page and the viewer's "Delete page"): the piece is changed in
+// one step (library.update), then the page's files go, except a photo still used by another page (a photo
+// of an open book is shared by its two pages). Answers the piece as saved, or null when it is gone.
+export async function removePage(host, pieceId, page) {
+  const saved = await host.library.update(pieceId, (fresh) => ({ ...fresh, pages: (fresh.pages || []).filter((other) => other.id !== page.id) }));
+  if (!saved) return null;
+  const stillUsed = new Set(saved.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey, other.colorKey]));
+  for (const key of [page.photoKey, page.cleanKey, page.previewKey, page.retakeKey, page.colorKey]) {
+    if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
+  }
+  return saved;
+}

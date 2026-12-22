@@ -23,7 +23,7 @@
 import { element, button, icon } from '../dom.js';
 import { isWaiting } from '../cleaner.js';
 import { goTo } from '../router.js';
-import { exportFileName, shortFileName, composersOf, namesAsLine } from '../pieces.js';
+import { exportFileName, shortFileName, composersOf, namesAsLine, removePage } from '../pieces.js';
 import { zipOf } from '../zip.js';
 
 // The kind of pages last chosen in Export's menu, kept while the app is open
@@ -258,8 +258,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
       const name = box.value.trim();
       if (keepIt && name && name !== piece.title) {
         try {
-          const current = await host.library.get(pieceId);
-          if (current) await host.library.save({ ...current, title: name });
+          await host.library.update(pieceId, (current) => ({ ...current, title: name }));
         } catch {
           host.toast({ kind: 'error', text: 'The new title couldn’t be saved.' });
         }
@@ -368,15 +367,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   async function deletePage(page, number) {
     const sure = await host.ask({ title: `Delete page ${number}?`, text: 'Its photo and its cleaned page are removed from this device.', action: 'Delete page', danger: true });
     if (!sure) return;
-    const fresh = await host.library.get(pieceId);
-    if (!fresh) return;
-    fresh.pages = (fresh.pages || []).filter((other) => other.id !== page.id);
-    await host.library.save(fresh);
-    // A photo of an open book is shared by its two pages: it goes only when neither is left.
-    const stillUsed = new Set(fresh.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey, other.colorKey]));
-    for (const key of [page.photoKey, page.cleanKey, page.previewKey, page.retakeKey, page.colorKey]) {
-      if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
-    }
+    if (!(await removePage(host, pieceId, page))) return;
     host.toast({ kind: 'success', text: `Page ${number} deleted.` });
     await reload();
   }
@@ -426,17 +417,19 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   // Saves the order the tiles are in now.
   async function saveOrder() {
     const order = [...grid.children].map((tile) => tile.dataset.pageId);
-    const current = await host.library.get(pieceId);
-    if (!current) return;
-    const byId = new Map((current.pages || []).map((page) => [page.id, page]));
-    const moved = order.map((id) => byId.get(id)).filter(Boolean);
-    // Any page the screen didn't know about (none, unless added elsewhere) keeps its place at the end.
-    for (const page of current.pages || []) if (!order.includes(page.id)) moved.push(page);
     try {
-      piece = await host.library.save({ ...current, pages: moved });
+      const saved = await host.library.update(pieceId, (current) => {
+        const byId = new Map((current.pages || []).map((page) => [page.id, page]));
+        const moved = order.map((id) => byId.get(id)).filter(Boolean);
+        // Any page the screen didn't know about (one added by the cleaner meanwhile) keeps its place at the end.
+        for (const page of current.pages || []) if (!order.includes(page.id)) moved.push(page);
+        return { ...current, pages: moved };
+      });
+      if (!saved) return;
+      piece = saved;
     } catch {
       host.toast({ kind: 'error', text: 'The new order couldn’t be saved.' });
-      piece = current;
+      piece = (await host.library.get(pieceId).catch(() => null)) || piece;
     }
     drawPages();
   }
@@ -685,10 +678,8 @@ export function pieceScreen({ host, address, signal, cleaner }) {
         await host.files.put(page.photoKey, photo);
         newPages.push(page);
       }
-      // The piece as it is now: cleaning may have changed it while the photos were picked.
-      const current = await host.library.get(pieceId);
-      if (!current) return;
-      await host.library.save({ ...current, pages: [...(current.pages || []), ...newPages] });
+      // Added to the piece as it is now, in one step: cleaning may change it at any moment.
+      if (!(await host.library.update(pieceId, (current) => ({ ...current, pages: [...(current.pages || []), ...newPages] })))) return;
       await reload();
       cleaner.add(pieceId);
     } catch {

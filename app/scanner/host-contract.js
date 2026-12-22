@@ -19,6 +19,13 @@
 //   library.list()       → Promise of every piece: [{ id, title, composer, book, pages, addedAt, ... }]
 //   library.get(id)      → Promise of one piece, or null
 //   library.save(piece)  → Promise of the saved piece (a new one gets its id here)
+//   library.update(id, change) → Promise of the saved piece, or null when there is no such piece or
+//                        change answered null (nothing saved). change(piece) gets the piece as it is
+//                        stored now and answers the changed piece; reading and saving are one step,
+//                        so nothing else can save the piece in between (two parts of the app changing
+//                        the same piece at once, such as the camera adding a page while the cleaner
+//                        finishes another, would otherwise lose one change). change must not wait
+//                        for anything (no await inside it). Audit A1, Dec 22, 2026.
 //   library.remove(id)   → Promise, done when it's gone
 //   files.put(key, blob) → Promise: keeps a photo, a cleaned page or a PDF
 //   files.get(key)       → Promise of the Blob, or null
@@ -62,7 +69,7 @@
 // hosts. A Tutti Studio host sends them only to the teacher's own Tutti server.
 
 const REQUIRED_FUNCTIONS = [
-  'library.list', 'library.get', 'library.save', 'library.remove',
+  'library.list', 'library.get', 'library.save', 'library.update', 'library.remove',
   'files.put', 'files.get', 'files.remove',
   'pickPhotos', 'exportPdf', 'toast', 'ask',
 ];

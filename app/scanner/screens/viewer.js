@@ -17,6 +17,7 @@
 import { element, button, icon } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
+import { removePage } from '../pieces.js';
 
 // Which tab was chosen, kept while the app is open, so swiping through the photos stays on Photo.
 let shownKind = 'clean';
@@ -440,15 +441,8 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     if (!page) return;
     const sure = await host.ask({ title: `Delete page ${number}?`, text: 'Its photo and its cleaned page are removed from this device.', action: 'Delete page', danger: true });
     if (!sure || signal.aborted) return;
-    const fresh = await host.library.get(pieceId);
+    const fresh = await removePage(host, pieceId, page);
     if (!fresh) return;
-    fresh.pages = (fresh.pages || []).filter((other) => other.id !== page.id);
-    await host.library.save(fresh);
-    // A photo of an open book is shared by its two pages: it goes only when neither is left.
-    const stillUsed = new Set(fresh.pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey, other.colorKey]));
-    for (const key of [page.photoKey, page.cleanKey, page.previewKey, page.retakeKey, page.colorKey]) {
-      if (key && !stillUsed.has(key)) await host.files.remove(key).catch(() => {});
-    }
     host.toast({ kind: 'success', text: `Page ${number} deleted.` });
     piece = fresh;
     if (fresh.pages.length > 0) {
