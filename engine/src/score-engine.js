@@ -600,9 +600,10 @@ function flattenPage(src, opt, log) {
     for (let x = 0; x < OW; x++) { const bgv = row[x] > 1 ? row[x] : 1, n = tmp[o + x] * 1020 / bgv; nn[o + x] = n > 1020 ? 1020 : n | 0; }
   }
   // phone photos: staff lines are thin and light, so measure how dark they really are on this page
-  const firstLine = edges.top ? 1 : 0, lastLine = K - (edges.bot ? 2 : 1), lineVals = [], paperVals = [];
+  const firstLine = edges.top ? 1 : 0, lastLine = K - (edges.bot ? 2 : 1), lineVals = [], paperVals = [], lineRows = [];
   for (let k = firstLine; k <= lastLine; k++) {
     const r = Math.round(movedTo.down(Yk[k] + PADT)); if (r < 3 || r >= HT - 3) continue;
+    lineRows.push(r);
     for (let x = X0 + 10; x < X0 + Wr - 10; x += 4) {
       let mn = 1020; for (let dr = -2; dr <= 2; dr++) { const q = nn[(r + dr) * OW + x]; if (q < mn) mn = q; }
       lineVals.push(mn);
@@ -613,7 +614,7 @@ function flattenPage(src, opt, log) {
   const T = Lv + (Pv - Lv) * 0.6, sgm = Math.max(8, (Pv - Lv) / 10);
   for (let i = 0; i <= 1024; i++) lut[i] = Math.round(255 / (1 + Math.exp(-(i - T) / sgm)));
   v = toned(nn, bad, lut);
-  trimmed = () => trimStrokes(nn, v, OW, HT, { line: Lv, paper: Pv, hasLines: lineVals.length > 0 });
+  trimmed = () => trimStrokes(nn, v, OW, HT, { line: Lv, paper: Pv, hasLines: lineVals.length > 0, rows: lineRows, spacing: spacing * sy });
   log(`Tone: staff lines ${(Lv / 4) | 0}, paper ${(Pv / 4) | 0}`);
   }
   const besideStaves = Math.round(0.08 * DPI);

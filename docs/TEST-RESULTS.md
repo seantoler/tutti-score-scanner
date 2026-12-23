@@ -1642,3 +1642,24 @@ right. A hand over a page's edge can still bend that side for a moment (clips 2 
 outline still jumps: 14 of the 18 are there. *Not measured:* the Pixel 6 itself, where each look takes a little longer.
 
 **Tests:** 7 new, 2 that no longer apply taken out (`OutlineTest.java`).
+
+## Dec 23, 2026 (night): staff lines run on into the beams
+
+**What was wrong.** Since strokes are trimmed (above), a staff line could stop 1 to 2 mm short of a slanted beam it runs into (Into the Woods p. 2, dec22 songs p. 2).
+Close to the beam its blurred rim lies over the line: there is no lighter place between them, so the line was trimmed off with the rim.
+
+**What is done.** A staff line doesn't stop, and the engine knows where each one runs. Its course is read off where it stands clear, and where it is gone
+in between, what was ink on it before the trimming stays ink (`keepLine`, `engine/src/stroke-edges.js`). Nothing is drawn that wasn't on the page before.
+
+**Measured** on the 30 pages against the publishers' PDFs: places where the middle of a stroke is gone though the PDF has print there, 823 before and 793 now. At the two
+places above the longest piece missing was 27 and 17 pixels; now it is 10 and 9, the white wedge between beam and line. The same kind is mended on several other pages. The ink stays at 114% of the PDFs'. A flat beam that hangs from a staff
+line, trimmed too thin before, now has the thickness it has in the PDF (`cdc-pixel` p. 3). About 0.05 s more a page on the test computer.
+
+*What the remaining 793 are:* most of the longest are slivers of white between a slur or hairpin and a line, which are right. *Not mended:* a small step can be seen, zoomed in, where a line
+joins a beam; a line that was already broken before the trimming stays broken.
+
+**Tried on the way:** keeping every line's full thickness everywhere (ink back up to 119%: left out), and deciding column by column (some flat beams got an edge like a comb: seen
+in the PDFs of `npm run check`, not in the numbers).
+
+**Checks:** `npm run check` 10 of 10, `check:model` 12 of 12; on their 22 PDFs nothing got lighter, and all that got darker lies along staff lines. `check:ruler` 22 of 25, the same three
+misses as this morning. **Tests:** 2 new (196).

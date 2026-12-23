@@ -626,8 +626,8 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
 - **Strokes trimmed to where the print ends (Dec 23, 2026,** `engine/src/stroke-edges.js`**).** The light tone level that keeps pale staff lines
   also drew the blurred rim of bold print: letters fat, small gaps filled, most of all toward the photo's sides, where the lens is softer. On 30 pages
   against the publishers' PDFs: ink 139% before, 114% after. Slivers of the paper's edge are wiped too (`edge-marks.js`). Numbers and what it
-  costs: docs/TEST-RESULTS.md. *Not yet:* the local threshold for the 600 dpi
-  page; a staff line that stops 1 to 2 mm short of a beam it runs into at a small angle.
+  costs: docs/TEST-RESULTS.md. A staff line that runs into a slanted beam is kept whole (`keepLine`, the same night).
+  *Not yet:* the local threshold for the 600 dpi page.
 
 ### Milestone 7 — A line finder trained on music (later, optional)
 
