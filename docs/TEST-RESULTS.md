@@ -1252,3 +1252,12 @@ outline taken only when looks agree, and the drawn outline easing toward each ne
 at once, as it is. With `?timing` too, the line under the picture says how many looks a second the model manages
 and how long each takes. In Chrome on the test computer, with a pretend camera showing a test photo: 32 looks a
 second, 25 ms each, the outline on the page. On a phone it is for Sean to see.
+
+## Dec 22, 2026: "All to Us" p. 1, from Sean's Pixel (for the engine's next round)
+
+One loose page on the stand's black mat, taken in the test app (version 1.0.4 or 1.0.5) and cleaned on the phone. Sean:
+mostly okay; the title and the composers lean slightly, the copyright lines at the foot wobble slightly, and there are
+marks at the page's top that are not in the photo. The marks (a small dark block and a short stroke, in the empty top
+margin) are not print: they sit at the page's top edge, about where the sheet's edge dips a little and the black mat shows. Put aside until the native camera is
+done (Sean, the same day). The set is `test-photos/dec22-all-to-us/` (his photo and the PDF the app made; no
+publisher's PDF).

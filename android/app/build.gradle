@@ -65,6 +65,11 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
+    // Android's own camera library, for the app's camera (ScannerCameraPlugin.kt)
+    implementation "androidx.camera:camera-core:$rootProject.ext.cameraxVersion"
+    implementation "androidx.camera:camera-camera2:$rootProject.ext.cameraxVersion"
+    implementation "androidx.camera:camera-lifecycle:$rootProject.ext.cameraxVersion"
+    implementation "androidx.camera:camera-view:$rootProject.ext.cameraxVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

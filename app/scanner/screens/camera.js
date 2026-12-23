@@ -221,7 +221,8 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   }
 
   // --- Taking a photo -----------------------------------------------------------------
-  let taking = false;
+  let taking = false;                  // the camera is taking a picture: no other can start
+  let keeping = Promise.resolve();     // photos are kept one after another, in the order they were taken
   async function keepPhoto(photo) {
     if (retakeId) {
       await keepRetake(photo);
@@ -260,7 +261,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     if (older) await host.files.remove(older).catch(() => {});
     cleaner.add(pieceId);
     piece = saved;
-    goTo(retakeAddress(), null, { replace: true });
+    if (!closed) goTo(retakeAddress(), null, { replace: true });
   }
 
   async function takePhoto() {
@@ -268,20 +269,40 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     taking = true;
     shutter.setAttribute('aria-disabled', 'true');
     view.classList.add('scanner-camera-flash');
+    const pressed = performance.now();
+    let readyAgain = null;
+    // The round button is ready for the next page: as soon as the picture is taken where the camera says so
+    // (host-contract.js, whenTaken), while the photo is still being written and kept; at the end elsewhere.
+    function ready() {
+      if (readyAgain !== null) return;
+      readyAgain = performance.now() - pressed;
+      taking = false;
+      stillSince = 0;
+      view.classList.remove('scanner-camera-flash');
+      if (!closed) shutter.removeAttribute('aria-disabled');
+    }
     try {
-      const photo = camera ? await camera.takePhoto() : (await host.pickPhotos({ camera: true }))[0];
-      if (photo && !closed) {
+      // (a retake is one photo: the button waits until it is kept)
+      const coming = camera ? camera.takePhoto(retakeId ? null : ready) : host.pickPhotos({ camera: true }).then((photos) => photos[0]);
+      // Kept in the order they were taken, even if a later one is written sooner. Leaving the screen doesn't
+      // lose a photo already taken, but Cancel on a retake does mean the old page stays.
+      const kept = Promise.all([coming, keeping]).then(async ([photo]) => {
+        if (!photo || (closed && retakeId)) return;
         takenLock = true;
         await keepPhoto(photo);
+      });
+      keeping = kept.catch(() => {});
+      await kept;
+      if (camera && camera.testBuild && !closed) {
+        const size = camera.photoSize, whole = performance.now() - pressed;
+        const seconds = (milliseconds) => (milliseconds / 1000).toFixed(2);
+        tip.textContent = `Test build: ready again after ${seconds(readyAgain ?? whole)} s, kept after ${seconds(whole)} s${size ? `, ${size.width} × ${size.height}` : ''}`;
       }
     } catch (error) {
       console.error('The photo couldn’t be taken:', error);
       host.toast({ kind: 'error', text: 'The photo couldn’t be kept. There may not be enough room on this device.' });
     } finally {
-      taking = false;
-      stillSince = 0;
-      view.classList.remove('scanner-camera-flash');
-      if (!closed) shutter.removeAttribute('aria-disabled');
+      ready();
     }
   }
 
@@ -500,7 +521,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     } else {
       // No camera to show here: the round button opens the phone's own camera instead.
       const why = opened && opened.problem === 'refused'
-        ? 'The camera isn’t allowed for this app. Allow it in the browser’s site settings to take photos one after another here.'
+        ? `The camera isn’t allowed for this app. Allow it in ${opened.allowIn || 'the browser’s site settings'} to take photos one after another here.`
         : 'This browser can’t show the camera inside the app here.';
       notice.textContent = `${why} The round button opens the phone’s own camera, one photo at a time.`;
     }

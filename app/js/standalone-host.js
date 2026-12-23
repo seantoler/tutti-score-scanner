@@ -143,7 +143,7 @@ export async function askToKeepStorage() {
 // --- Inside the Android app ---------------------------------------------------------
 //
 // When the scanner runs inside the Android app (Capacitor, android/), Take photos opens the
-// app's own camera screen with the phone's native camera behind it (@capgo/camera-preview,
+// app's own camera screen with the phone's native camera behind it (ScannerCameraPlugin.kt,
 // Android's CameraX): its real autofocus and full-resolution photos, entirely on the phone.
 // (Google's ML Kit scanner was tried first and dropped, Sean, Dec 14, 2026: its photos were
 // about a third of the camera's resolution, and its Auto filter bleached fingers to white.)
@@ -243,46 +243,33 @@ function pickPhotos({ camera } = {}) {
 
 // --- The Android app's native camera ----------------------------------------------
 //
-// The camera's picture is drawn by Android behind the page (the plugin's toBack), and the
-// page leaves a window open where the camera screen's picture box is: `view` is an empty
-// box, and while the camera is open the root carries data-native-camera, so scanner.css
-// makes the page clear there and nowhere else. The box's place on the screen is handed to
-// the plugin, and handed again whenever the box moves or changes size.
+// The camera's picture is drawn by Android behind the page (ScannerCameraPlugin.kt), and the
+// page leaves a window open where the camera screen's picture box is: `view` is an empty box,
+// and while the camera is open the root carries data-native-camera, so scanner.css makes the
+// page clear there and nowhere else. The box's place on the screen is handed to the camera,
+// and handed again whenever the box moves or changes size.
 //
-// The plugin's quick look at the picture is a full photo each time, too slow for the live
-// outline and Auto (several looks a second), so this camera has no frame(): the screen then
-// leaves the outline and Auto out. Tapping still focuses, and the round button takes a
-// photo at the camera's full resolution.
+// Android also draws the level guide over the picture: two crosses that meet when the phone is
+// flat above the page. Its colors come from scanner.css (.scanner-camera-native).
+//
+// It has no frame() yet, so the screen leaves the live outline and Auto out: they are drawn by
+// Android too, in the native plan's phases 3 and 4.
 
-const cameraPlugin = inAndroidApp ? {
-  call: (method, options) => callPlugin('CameraPreview', method, options),
-} : null;
+const callCamera = (method, options) => callPlugin('ScannerCamera', method, options);
 
-// The camera's largest picture size in the 4:3 shape of its sensor, or null to leave it to the plugin.
-async function largestPictureSize() {
-  try {
-    const answer = await cameraPlugin.call('getSupportedPictureSizes');
-    const rear = (answer.supportedPictureSizes || []).find((camera) => camera.facing === 'rear');
-    const sizes = (rear ? rear.supportedPictureSizes : []).filter((size) => {
-      const long = Math.max(size.width, size.height), short = Math.min(size.width, size.height);
-      return Math.abs(long / short - 4 / 3) < 0.02;
-    });
-    sizes.sort((first, second) => second.width * second.height - first.width * first.height);
-    return sizes[0] ? { width: Math.max(sizes[0].width, sizes[0].height), height: Math.min(sizes[0].width, sizes[0].height) } : null;
-  } catch {
-    return null;
-  }
+// A color of the page's style sheet as the camera takes it: [red, green, blue, opacity].
+function colorParts(color) {
+  const parts = (color.match(/[\d.]+/g) || []).map(Number);
+  return parts.length >= 3 ? parts.slice(0, 4) : null;
 }
 
 async function openNativeCamera() {
   try {
-    const permission = await cameraPlugin.call('requestPermissions', { disableAudio: true });
-    if (permission.camera !== 'granted') return { problem: 'refused' };
+    const permission = await callCamera('requestPermissions');
+    if (permission.camera !== 'granted') return { problem: 'refused', allowIn: 'Android’s settings for Tutti Score Scanner' };
   } catch {
     return { problem: 'unavailable' };
   }
-  const pictureSize = await largestPictureSize();
-
   // The camera screen sizes its box from these, as it does from a <video>: the picture is 3:4 upright.
   const view = document.createElement('div');
   view.className = 'scanner-camera-native';
@@ -294,37 +281,30 @@ async function openNativeCamera() {
   let closed = false;
   let lastPlace = '';
 
-  function placeOf() {
-    const box = view.getBoundingClientRect();
-    return { x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) };
-  }
-
-  // Starts the preview once the box is on the page with a size, then keeps it in place.
+  // Starts the camera once the box is on the page with a size, then keeps it in place.
   function follow() {
     if (closed || !view.isConnected) return;
-    const place = placeOf();
-    if (place.width < 10 || place.height < 10) return;
+    const box = view.getBoundingClientRect();
+    if (box.width < 10 || box.height < 10) return;
+    const place = { x: box.left, y: box.top, width: box.width, height: box.height };
     const key = `${place.x},${place.y},${place.width},${place.height}`;
     if (key === lastPlace) return;
     lastPlace = key;
     if (!started) {
+      const style = getComputedStyle(view);
+      const colors = { mark: colorParts(style.color), level: colorParts(style.outlineColor), shade: colorParts(style.textDecorationColor) };
       document.documentElement.setAttribute('data-native-camera', '');
-      started = cameraPlugin.call('start', {
-        position: 'rear',
-        toBack: true,
-        storeToFile: true,
-        disableAudio: true,
-        lockAndroidOrientation: true,
-        ...place,
-        ...(pictureSize ? { captureResolution: pictureSize } : {}),
-      }).catch((error) => {
+      started = callCamera('start', { ...place, colors }).then((facts) => {
+        camera.testBuild = facts.testBuild;
+        return facts;
+      });
+      started.catch((error) => {
         console.error('The camera couldn’t start:', error);
         document.documentElement.removeAttribute('data-native-camera');
-        toast({ kind: 'error', text: 'The camera couldn’t start. Close the screen and try again.' });
-        throw error;
+        if (!closed) toast({ kind: 'error', text: 'The camera couldn’t start. Close the screen and try again.' });
       });
     } else {
-      started.then(() => cameraPlugin.call('setPreviewSize', place)).catch(() => {});
+      callCamera('place', place).catch(() => {});
     }
   }
   const watcher = new ResizeObserver(follow);
@@ -333,25 +313,31 @@ async function openNativeCamera() {
   window.addEventListener('resize', follow);
   const settle = setInterval(follow, 500); // a box moved by the page around it (the bar's words) is caught too
 
-  async function takePhoto() {
+  // whenTaken is called once the picture is taken and the phone may move on to the next page; the
+  // photo itself follows a moment later, once it is written.
+  async function takePhoto(whenTaken) {
     await started;
-    const answer = await cameraPlugin.call('capture', { quality: 92, photoQualityPrioritization: 'quality' });
-    const path = answer.value;
+    const { id } = await callCamera('shoot');
+    if (whenTaken) whenTaken();
+    const { path, width, height } = await callCamera('photo', { id });
     const blob = await (await fetch(capacitor.convertFileSrc(path))).blob();
-    cameraPlugin.call('deleteFile', { path }).catch(() => {});
+    callCamera('forget', { path }).catch(() => {});
+    camera.photoSize = { width, height };
     return new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
   }
 
   function focusAt(x, y) {
     if (!started) return Promise.resolve(false);
-    return started.then(() => cameraPlugin.call('setFocus', { x, y })).then(() => true, () => false);
+    return started.then(() => callCamera('focusAt', { x, y })).then((answer) => answer.worked, () => false);
   }
 
-  return {
+  const camera = {
     view,
     takePhoto,
     focusAt,
     canFocusAt: true,
+    testBuild: false,
+    photoSize: null,
     close() {
       closed = true;
       watcher.disconnect();
@@ -359,9 +345,10 @@ async function openNativeCamera() {
       window.removeEventListener('scroll', follow);
       window.removeEventListener('resize', follow);
       document.documentElement.removeAttribute('data-native-camera');
-      if (started) started.then(() => cameraPlugin.call('stop')).catch(() => {});
+      if (started) started.then(() => callCamera('stop')).catch(() => {});
     },
   };
+  return camera;
 }
 
 async function openCamera() {
