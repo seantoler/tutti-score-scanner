@@ -1464,3 +1464,65 @@ the page's black-and-white tone fills small gaps in (the 4/4 and the sharps at t
 
 **The outline on the Pixel 6 (same log):** 5 to 14 looks a second, 69 to 181 ms each, slowest while a page was being cleaned. An outline that crosses
 itself is no longer shown (Sean's screenshot; on the eight clips that is 2 of 4,846 frames).
+
+## Dec 23, 2026 (later): print as thin as it is printed, clean edges, sideways photos
+
+**The faster cleaning on the Pixel 6** (Sean's Test 4, app 1.0.30, the same four pages taken again): 15.5 to 26.0 s a page, 19.7 s on average; it
+was 37.5 s. The plan's mark, under 8 s, is not met. The two pages read slowest (7.0 and 4.4 s) were the two photos taken sideways.
+
+### Strokes trimmed
+
+**What was wrong.** Sean: some words toward the page's sides look "a little oversharpened". Nothing is sharpened. The page has one level between ink and
+paper, light enough that pale staff lines survive; the blurred rim of bold print is darker than that level, so it was drawn black: fat letters with
+hard edges, gaps in the 4/4 and the sharps closed. Sharpening the photo first was tried: the edges of letters crumble. Left out.
+
+**What is done.** The finished page's ink is looked at once more, each pixel along four lines through it, and stays where it is nearer to the
+stroke's own dark than to the paper right beside it (`engine/src/stroke-edges.js`; its top says which line counts how much). Pixels as dark as
+the staff lines always stay, and so does the dark middle of a thin line. Ink is only ever taken away. It is done after the steps that remove
+thumbs, shadows and punched holes, which know those by their whole shape.
+
+**Measured** on 30 pages against the publishers' PDFs, patch by patch (share of the PDF's ink):
+
+| | before | after |
+| --- | --- | --- |
+| Ink on the page | 139% | 114% |
+| Ink where the PDF has none | 48.5% | 31.5% |
+| ...of it more than a pixel from any print | 24.1% | 16.4% |
+| The PDF's ink not on the page | 9.2% | 17.5% |
+| ...of it more than a pixel from any ink of ours | 2.3% | 3.9% |
+
+The last two rows are the price: a stroke that was a little too wide now sometimes ends a little short, and very blurred words come out thinner than
+they are printed. Places where the middle of a stroke is gone, in pieces of four pixels or more: 836 where the PDF has print, in 30 pages, and 421
+where it has none (gaps that had been filled). The longest on each page were looked at: most are where a slur or a hairpin runs into a line; on
+two pages (Into the Woods p. 2 and dec22 songs p. 2) a staff line stops 1 to 2 mm short of a slanted beam it runs into. That is still to be mended.
+
+**Tried on the way and left out:** a full say for every line (slanted beams came out scalloped), a say only for the strongest (loose dots round
+curves), and yes-or-no rules between the two (blurred words fell to crumbs). Found by looking, not by the numbers, which hardly told them apart.
+
+### Slivers of the paper's edge
+
+A mark that touches the line where the paper stops, and nowhere gets farther from it than 0.85 mm, is wiped (`engine/src/edge-marks.js`). On the 30
+pages this takes the slivers on both All to Us pages, the next sheet's edge on five others and strips of the facing page. *Also gone:* on two piano
+pages, the last slivers of a line of side text that the photo itself cuts through (no letter of it could be read).
+
+### Sideways photos
+
+- **Taken sideways by accident:** Android can't tell which way up a phone is once it lies nearly flat, and our camera then kept the last way it had seen.
+  One sideways lean on the way to the page, and every photo after it was sideways. Flat above the page, a photo now goes the way the screen does
+  (`PhotoTurn.kt`). The emulated phone leans sideways, lies flat and takes four photos: all upright.
+- **Read faster when it happens:** a full-size copy was made in the background for the wrong way up, thrown away, and made again. A wide photo now waits
+  until it is known which way up it is. In Chrome, one sideways photo: 1.7 s before, 1.0 s after, as an upright one; the same pixels. Two pages side by side in
+  one wide photo no longer have that head start.
+
+**The time:** about 0.13 s a page more on the test computer.
+
+**Checks:** `npm run check` 10 of 10, `check:model` 12 of 12; on the ten sets' 18 pages no ink is added, there is 10 to 16 percent less of it, and
+nothing printed is lost in lumps. `check:ruler` **22 of 25, two pages fewer than before.** The bar stays as it is.
+
+- I Know Things Now (Dec 16 photos) page 2, wobble 9.7%: as before.
+- Into the Woods (Dec 15) page 5, wobble 9.5%: the lowest line of one staff lies 1.4 px low over its first half inch. The bend is not new: it is in the page
+  made before this change too, but the line's blurred edge kept the ruler from reading it there. Still to be mended.
+- I Know Things Now (Dec 16 photos) page 5, wobble 15.6%: a misreading. Looked at up close, the staff line is straight and whole; a tie crosses it at a small
+  angle, and now that both are thinner the ruler follows the tie. The ruler is still to be mended.
+
+**Tests:** 10 new here (194 in all), 4 for the phone's part. *Not tried yet:* any of it on the Pixel 6.

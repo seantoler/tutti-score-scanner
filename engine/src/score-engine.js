@@ -16,6 +16,8 @@ import { cameraRespacing } from './page-model.js';
 import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './sheet-model.js';
 import { findSheetEdges, beyondPaper, reachesPastPaper } from './sheet-edges.js';
 import { dilateMask, erodeMask, components, maxPool, grayDilate, boxBlur, bgRow } from './pixel-passes.js';
+import { trimStrokes } from './stroke-edges.js';
+import { marksAlongEdge } from './edge-marks.js';
 import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below } from './compiled-passes.js';
 import { staffShape } from './staff-shape.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
@@ -567,11 +569,12 @@ function flattenPage(src, opt, log) {
   // (movedTo: where the print at a column, at a row, has gone when the page model re-spaced the page, page-model.js;
   // the staff lines are then looked for where they now are)
   let movedTo = { along: x => x, down: y => y };
-  const cleanUp = (out, bad, clipOut, working) => {
+  const cleanUp = (out, bad, clipOut, working, kept = true) => {   // (kept: this is the page that is handed back, not the working copy)
   log('Cleaning up');
   // (quickLevels: for a phone photo, everything up to and with the normalised image, by the compiled routines)
   const quickLevels = PROFILE === 'scanner' ? null : levelsOf(out, bad, OW, HT), lut = new Uint8Array(1025);
   let v, tmp, row, B;
+  let trimmed = null;   // the page with its strokes trimmed, for the finishing step below
   if (!quickLevels) {
     tmp = new Uint8Array(OW * HT); for (let i = 0; i < tmp.length; i++) tmp[i] = bad[i] ? 0 : out[i];
     const P = paperModel(tmp, OW, HT, 8, 8); row = new Float32Array(OW);
@@ -610,6 +613,7 @@ function flattenPage(src, opt, log) {
   const T = Lv + (Pv - Lv) * 0.6, sgm = Math.max(8, (Pv - Lv) / 10);
   for (let i = 0; i <= 1024; i++) lut[i] = Math.round(255 / (1 + Math.exp(-(i - T) / sgm)));
   v = toned(nn, bad, lut);
+  trimmed = () => trimStrokes(nn, v, OW, HT, { line: Lv, paper: Pv, hasLines: lineVals.length > 0 });
   log(`Tone: staff lines ${(Lv / 4) | 0}, paper ${(Pv / 4) | 0}`);
   }
   const besideStaves = Math.round(0.08 * DPI);
@@ -690,6 +694,10 @@ function flattenPage(src, opt, log) {
       if (inside && touches) for (let k = 0; k < qt; k++) v[q[k]] = 255;
     }
   }
+  // The finished page's strokes end where the print does (stroke-edges.js). Not before now: the steps above know a thumb, a
+  // shadow or a punched hole by its whole shape. The working copy, which the lines are found on, stays as it was.
+  // (opt.trim: false leaves it out, for comparing)
+  if (trimmed && kept && opt.trim !== false) v = trimmed();
   if (pre) // Scraps at the sheet's own edge: what is left of a fingertip or its shadow (gray, never as dark as print),
   // and bits of the table or the binding that show past the paper (dark, and touching the side of the picture).
   // Only marks that lie wholly within 0.4 in of the edge are looked at; printing keeps clear of a sheet's edge,
@@ -697,12 +705,14 @@ function flattenPage(src, opt, log) {
   {
     const mk = below(v, 200), firstMark = mk.indexOf(1), firstRow = firstMark < 0 ? HT : (firstMark / OW) | 0, lastRow = firstMark < 0 ? -1 : (mk.lastIndexOf(1) / OW) | 0;
     const E = components(mk, OW, HT), edge = Math.round(0.4 * DPI);
+    const wipe = k => { const [bx0, by0, bx1, by1] = E.boxes[k]; for (let y = by0; y <= by1; y++) for (let i = y * OW + bx0, last = y * OW + bx1; i <= last; i++) if (E.lab[i] === k) v[i] = 255; };
+    for (const k of marksAlongEdge(E, bad, OW, HT)) wipe(k);   // slivers of the paper's own edge (edge-marks.js)
     for (let k = 1; k <= E.n; k++) {
       const [bx0, by0, bx1, by1] = E.boxes[k];
       if (!(bx1 < edge || bx0 >= OW - edge || by1 < firstRow + edge || by0 > lastRow - edge)) continue;
       let sum = 0; for (let y = by0; y <= by1; y++) for (let i = y * OW + bx0, last = y * OW + bx1; i <= last; i++) if (E.lab[i] === k) sum += v[i];
       const gray = sum / E.areas[k] >= 140, atSide = bx0 <= 2 || bx1 >= OW - 3;
-      if (gray || atSide) for (let y = by0; y <= by1; y++) for (let i = y * OW + bx0, last = y * OW + bx1; i <= last; i++) if (E.lab[i] === k) v[i] = 255;
+      if (gray || atSide) wipe(k);
     }
   }
   const darkM = below(v, 170);
@@ -721,7 +731,7 @@ function flattenPage(src, opt, log) {
   return v;
   };
   // (opt.fullWorkingCopy: the working copy cleaned in full as well, as it was until Dec 17, 2026, for comparing)
-  let v = cleanUp(out, bad, clipOut, !!toFlat && !opt.fullWorkingCopy);
+  let v = cleanUp(out, bad, clipOut, !!toFlat && !opt.fullWorkingCopy, !toFlat);
   // Drawn once (docs/ENGINE-PLAN.md, Milestone 1): what was worked out on the flat copy (the straightening
   // above) is followed back to the photo, the page is drawn from the photo in one go, and cleaned again. The
   // page drawn from the flat copy, above, was only for finding things.

@@ -136,6 +136,10 @@ async function tryTheCamera() {
   adb(`shell pm grant ${APP} android.permission.CAMERA`);
   await inPage(`document.querySelector('.scanner-bottom-bar .scanner-pill').click()`);
   check('the camera opens', await openTheCamera());
+  // Leaned over sideways first, as on the way to a page: once it is flat, the photos must be upright all the same
+  // (checked below). The screen itself doesn't turn while the camera is open.
+  adb('emu sensor set acceleration 8:0:5.5');
+  await wait(3000);
   // Flat above the page, then tilted: the pictures show the level guide's one cross, then two (its right side and
   // its top lifted: the moving cross goes left and down).
   adb('emu sensor set acceleration 0:0:9.81');
@@ -171,7 +175,7 @@ async function tryTheCamera() {
   check('every photo is kept, the one taken just before Done too', photos.length === 4, `${photos.length} of 4: ${photos.map((photo) => `${photo.width} × ${photo.height}, ${Math.round(photo.bytes / 1024)} KB`).join('; ')}`);
   check('in the order they were taken', photos.every((photo, index) => index === 0 || photo.takenAt >= photos[index - 1].takenAt));
   check('each page keeps its shot\'s times, for the test log', photos.every(({ taken, height }) => taken && taken.height === height && taken.ready > 0 && taken.kept >= taken.ready && taken.focusWait >= 0), JSON.stringify(photos[0]?.taken));
-  check('upright', photos.every((photo) => photo.height > photo.width));
+  check('upright, though the phone leaned sideways before the page', photos.every((photo) => photo.height > photo.width));
   check('the page is back to its own background', await inPage(`!document.documentElement.hasAttribute('data-native-camera')`));
 
   await inPage(`location.hash = location.hash.replace(/\\/camera.*$/, '') + '/camera'`);

@@ -85,7 +85,8 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
 
 - **The app's native parts** are in `android/app/src/main/kotlin/`: `ScannerCameraPlugin.kt` (the
   camera; its top says what the page can ask of it), `LevelView.kt` (the level guide) and `Level.kt`
-  (its arithmetic, tested by `LevelTest.kt`). The outline round the page: `PageLooker.kt` (frame by frame),
+  (its arithmetic, tested by `LevelTest.kt`), `PhotoTurn.kt` (which way up a photo is kept, tested by
+  `PhotoTurnTest.kt`). The outline round the page: `PageLooker.kt` (frame by frame),
   `PageCorners.kt` (the page-corner model, run by ONNX Runtime) and `OutlineView.kt` (the drawing); its
   arithmetic is plain Java in `android/app/src/main/java/` (`FrameReader`, `PageOutline`, `OutlineFollower`,
   tested by `OutlineTest.java`), so that it can be measured on a computer on frames from real clips.

@@ -623,6 +623,12 @@ to about 0.4° (half a pixel), so the worst tilt on such a page says little unde
   its PDFs, are gray); gray boxes without color; thin colored print; a color PDF's size (a page with color is
   stored whole in color, about 1 MB).
 
+- **Strokes trimmed to where the print ends (Dec 23, 2026,** `engine/src/stroke-edges.js`**).** The light tone level that keeps pale staff lines
+  also drew the blurred rim of bold print: letters fat, small gaps filled, most of all toward the photo's sides, where the lens is softer. On 30 pages
+  against the publishers' PDFs: ink 139% before, 114% after. Slivers of the paper's edge are wiped too (`edge-marks.js`). Numbers and what it
+  costs: docs/TEST-RESULTS.md. *Not yet:* the local threshold for the 600 dpi
+  page; a staff line that stops 1 to 2 mm short of a beam it runs into at a small angle.
+
 ### Milestone 7 — A line finder trained on music (later, optional)
 
 - Only for *finding* lines (staff lines, barlines, stems, braces), never for flattening. Trained on
@@ -797,7 +803,7 @@ little to the side" for pages that need it.
 | 3 Line finding | Partly in place (came early with Milestone 2). Dec 18: a staff's five lines vote before its shape is fitted (Sean's piano pages). Dec 20: smaller staves (a teacher's duet) and shorter ones (beside a picture) are found; lines of words are found and brought level, and their letters stood upright (italics kept) | Dec 20, 2026 | Left: staves that are missed and tilted or faint; a staff too short for a half of the page (p. 42's two-bar staff); columns of words as upright lines; staves not read on a dim photo; which way up on a dim photo; the ruler on long slurs; the found/false count against the PDF |
 | 4 Page model | **Step 2 built** Dec 21 (the paper's edges and the fold, `engine/src/sheet-edges.js`: the page ends at them and the facing page beyond the fold is left out; placement unchanged, the ruler 23/25). **Step 3 built** Dec 21 (the curled sheet, `engine/src/sheet-model.js`: typical miss against the PDFs better on all nine sets, the joint correction's moves more than halved; the ruler 22/25, short of 9 in 10). **Step 1 built** Dec 20 (`engine/src/page-model.js`: the camera and a flat sheet): music pages 6–9 px → 3.5–5.1 px typical against the PDF (the bar is 2), every page better, no new miss on the ruler, no time to speak of. Method-book pages 17–18 px → 13–15: the model does not run on half of them (too few long lines). Sean (Dec 20): before and after nearly the same at full size, after just barely better; the wavy lines of words and the duet line were what he saw, so those went first (Milestone 3 row) | Dec 21, 2026 | Next: Sean's look at full size on new photos. Left: a bow down the page (Into the Woods p. 1); p. 40's tidy-up moving systems sideways; a picture beside the fold kept in color (needs a finger told by its skin, not by where it lies). Left from step 1: the app reads the lens's length from the photo; Pixel photos taken through the app come out about 1 in 100 too wide for their height Dec 22: large titles read as guides too, italics judged from the music outward, and an error in the sideways solver mended (docs/TEST-RESULTS.md, Dec 22). Dec 23: lines of words leveled along a closer curve, and the table past a cut edge drawn as paper. |
 | 5 Camera help | Not started | | |
-| 6 Print quality | Not started, but for one piece: printed color kept (Dec 18), in the app since Dec 19, always on | | Left from the color step: gray boxes without color; the "Discovery" triangle in the black-and-white export |
+| 6 Print quality | Begun: printed color kept (Dec 18), in the app since Dec 19, always on; strokes trimmed to the print, slivers of the paper's edge wiped (Dec 23) | | Left from the color step: gray boxes without color; the "Discovery" triangle in the black-and-white export |
 | 7 Trained line finder | Later, optional | | |
 
 **Speed (Dec 17, 2026; not a milestone).** Sean: about 16 s a page on the Pixel 6, which is long. Two steps

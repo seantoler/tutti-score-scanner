@@ -224,17 +224,10 @@ class ScannerCameraPlugin : Plugin() {
         // (0 means a lens that can't move: there is no focus to wait for)
         hasFocus = (lens.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f) > 0f
 
-        // Held sideways, the photo is kept sideways up. (Flat above the page there is no telling, and it stays as it was.)
+        // Held sideways, the photo is kept sideways up; flat above the page, it goes the way the screen does (PhotoTurn).
         turning = object : OrientationEventListener(context) {
             override fun onOrientationChanged(degrees: Int) {
-                if (degrees == ORIENTATION_UNKNOWN) return
-                capture?.targetRotation = when (degrees) {
-                    in 60..119 -> Surface.ROTATION_270
-                    in 150..209 -> Surface.ROTATION_180
-                    in 240..299 -> Surface.ROTATION_90
-                    in 330..359, in 0..29 -> Surface.ROTATION_0
-                    else -> return
-                }
+                capture?.let { it.targetRotation = PhotoTurn.of(degrees.takeIf { known -> known != ORIENTATION_UNKNOWN }, turn, it.targetRotation) }
             }
         }.also { if (it.canDetectOrientation()) it.enable() }
     }
