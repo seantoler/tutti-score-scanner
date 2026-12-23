@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findLines, straightFit } from '../src/find-lines.js';
-import { leastSquares, solveCorrection, correctedMap } from '../src/solve-page.js';
+import { solveCorrection, correctedMap } from '../src/solve-page.js';
+import { leastSquares } from '../src/least-squares.js';
 import { columnMap, columnMapAt } from '../src/page-map.js';
 import { processImage } from '../src/score-engine.js';
 import { modelFlatten, MODEL_INPUT } from '../src/model-flatten.js';

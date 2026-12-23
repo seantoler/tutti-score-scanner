@@ -19,6 +19,7 @@
  * the page model (page-model.js), which takes them as lines that are level on the paper.
  * Plain JavaScript, no dependencies; safe in a worker.
  */
+import { footCurve } from './foot-curve.js';
 
 const INK = 140;               // a pixel darker than this is print (darker than for staff lines: light tints are left out)
 const SHORTEST = 0.3;          // staff spaces: a letter is at least this tall (a dot, a hyphen, a dash is not a letter)...
@@ -35,10 +36,11 @@ const LOOSEST = 1.0;           // px: the letters' feet sit this close to their 
 const STEEPEST = 0.05;         // a line of words leans at most this much anywhere (3 degrees; by now the page is nearly flat), or it is not one
 
 /* page: Uint8Array, pageW x pageH, 255 = paper. staves: the staves findLines settled on ({ rows, left, right, space,
- * shiftAt }). space: a staff space on the page, px. Returns [{ readings: [{ x, y }], row, left, right, height,
+ * shiftAt }). space: a staff space on the page, px. Returns [{ readings: [{ x, y }], feet: [{ x, y }], row, left, right, height,
  * footAt(x), letters }], in order down the page: for each line of words, where the feet of its letters are (x
- * across, y down, to a fraction of a pixel), the row it would be on if it were level (where the middle of its feet
- * is), how far it runs, how tall its letters are (the middle value), the curve its feet were found to sit on, and
+ * across, y down, to a fraction of a pixel: readings, those that sit on one gentle curve; feet, those on the line
+ * followed closely), the row it would be on if it were level (where the middle of its feet
+ * is), how far it runs, how tall its letters are (the middle value), the curve its feet sit on (foot-curve.js), and
  * the boxes of all its letters ({ left, right, top, bottom }; those that hang below the line too), for
  * letter-lean.js. */
 export function findWordLines(page, pageW, pageH, staves, space) {
@@ -166,8 +168,24 @@ function fitLine(group, space) {
   if (misses[misses.length >> 1] > LOOSEST) return null;
   for (let x = left; x + 8 <= right; x += 8) if (Math.abs(curve(x + 8) - curve(x)) > 8 * STEEPEST) return null;
   if (on[on.length - 1].x - on[0].x < SHORTEST_LINE * space) return null;
-  const feet = on.map(l => l.foot).sort((a, b) => a - b);
-  return { readings: on.map(l => ({ x: l.x, y: l.foot })), row: feet[feet.length >> 1], left, right, height, footAt: curve, letters: group.map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) };
+  // It is a line of print. Now its feet are followed closely (foot-curve.js): the flattening can leave a faint ripple
+  // along the line, and the letters where it is deepest are off the gentle curve, yet on the line.
+  // (readings stays with the letters on the gentle curve: the page's curl, sheet-model.js, explains no ripple.)
+  const readings = on.map(l => ({ x: l.x, y: l.foot }));
+  let feet = readings, footAt = curve;
+  for (let round = 0; round < 3; round++) {
+    footAt = footCurve(feet, left, right, space);
+    const next = group.filter(l => Math.abs(l.foot - footAt(l.x)) <= OFF_LINE);
+    if (next.length < FEWEST || next.length === feet.length) break;
+    feet = next.map(l => ({ x: l.x, y: l.foot }));
+  }
+  return { readings, feet, row: middleRow(feet), left, right, height, footAt, letters: group.map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) };
+}
+
+/* The row a line of words is to land on: the middle of where its letters' feet are. */
+export function middleRow(feet) {
+  const rows = feet.map(foot => foot.y).sort((a, b) => a - b);
+  return rows[rows.length >> 1];
 }
 
 /* The polynomial of the given degree that best fits values at positions (least squares), positions measured

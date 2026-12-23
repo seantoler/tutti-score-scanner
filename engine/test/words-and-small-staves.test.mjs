@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { findLines } from '../src/find-lines.js';
 import { findWordLines } from '../src/word-lines.js';
+import { footCurve } from '../src/foot-curve.js';
 import { solveCorrection } from '../src/solve-page.js';
 import { processImage } from '../src/score-engine.js';
 import { modelFlatten, MODEL_INPUT } from '../src/model-flatten.js';
@@ -227,4 +228,24 @@ test('a page of words and no staves is straightened by its lines of words alone'
   const level = risesOf(page), sagging = risesOf(without);
   assert.ok(sagging[3] > 4, `without the words the lines rise and fall by ${sagging.map(r => r.toFixed(1))}`);
   assert.ok(level[0] < 1.5, `with them they still rise and fall by ${level.map(r => r.toFixed(1))}`);
+});
+
+test('a faint ripple along a line of small print is taken out, letters at its deepest included', () => {
+  // the copyright lines of "All to Us" (Dec 23, 2026): bends twice up and twice down along one line, by up to 1.8 px
+  const made = blankPage(), footAt = x => 600.4 + 1.8 * Math.sin(2 * Math.PI * x / 560);
+  const standing = wordsAlong(made, footAt, 200, 1400);
+  const lines = findWordLines(made.page, WIDTH, HEIGHT, [], SPACE);
+  assert.equal(lines.length, 1);
+  assert.ok(lines[0].feet.length >= 0.95 * standing.length, `${lines[0].feet.length} of ${standing.length} letters read`);
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, [], [], [], () => {}, lines);
+  const after = standing.map(({ x, foot }) => foot + correction.upDown(x, foot)), middle = [...after].sort((a, b) => a - b)[after.length >> 1];
+  after.forEach((foot, k) => assert.ok(Math.abs(foot - middle) < 0.5, `the letter at ${standing[k].x} is still ${(foot - middle).toFixed(2)} px off`));
+});
+
+test('letters that reach a little lower than the others do not bend a level line', () => {
+  // syllables under the notes, far apart, one in three of them round letters whose feet reach 0.8 px lower
+  const readings = []; for (let k = 0; k < 24; k++) readings.push({ x: 200 + 50 * k, y: 600 + (k % 3 === 0 ? 0.8 : 0) });
+  const footAt = footCurve(readings, 195, 1355, SPACE);
+  // (the level is a third of 0.8 px lower than the flat letters' feet; at the line's very ends one letter counts for more)
+  for (let x = 195; x <= 1355; x += 5) { const most = x < 300 || x > 1250 ? 0.45 : 0.15; assert.ok(Math.abs(footAt(x) - 600.27) < most, `at ${x} the curve is ${(footAt(x) - 600.27).toFixed(2)} px off`); }
 });

@@ -1334,3 +1334,55 @@ same byte for byte. `check:model` 12/12. The ruler: 24 of 25 pages, the same pag
 - *The copyright lines' wobble.* The finished lines keep a wave of about 1 px (0.1 mm) up and down, about twice across, which
   is already in the first drawing. Each line of words is leveled by a curve that bends twice at most, too stiff to follow it.
 - *The marks at the top* seem to be the black mat showing where the sheet's edge dips; not worked on here.
+
+## Dec 23, 2026: the copyright lines' ripple, and the marks at the page's top ("All to Us")
+
+Sean's two other points about the "All to Us" shots.
+
+**The ripple.** The flattening leaves a faint ripple along the page, several bends across one line of words. A line of words
+was found and leveled by the same curve, which bends twice at most: the ripple stayed in the print, and the letters where
+it is deepest (more than 1.5 px off that curve) were not even counted as on the line. A line is still found by the
+gentle curve, but leveled by one that follows its letters closely (`engine/src/foot-curve.js`): many letters side by side can
+bend it, a few far apart cannot. The page's curl (`sheet-model.js`) still goes by the letters on the gentle curve, since no
+curl explains a ripple. (Given the closer letters too, one shot of "All to Us" tipped from "slightly curled" to "flat" and
+came out worse.)
+
+`engine/tools/level.mjs` could not see the ripple, as it went by the same gentle curve. It has a new column, "waves": the
+middle foot of the letters around each place along the line, the highest less the lowest.
+
+How far lines of words rise or fall, px at 300 dpi, typical / 9 in 10 within (pull request 78, then now; both by the tool as
+it is now):
+
+| Set | whole line, before | after | waves, before | after | waves in the publisher's PDF |
+| --- | --- | --- | --- | --- | --- |
+| All to Us, six shots | 0.8 / 3.9 | 0.3 / 0.8 | 0.1 / 2.8 | 0.1 / 0.5 | 0.1 / 0.3 |
+| All to Us, first shot | 1.2 / 3.7 | 0.5 / 1.0 | 0.3 / 2.8 | 0.2 / 0.9 | 0.1 / 0.3 |
+| piano3 | 1.1 / 3.6 | 0.4 / 2.7 | 0.4 / 0.9 | 0.1 / 0.5 | |
+| piano1 | 1.0 / 4.1 | 0.4 / 1.1 | 0.6 / 2.4 | 0.1 / 0.6 | 0.0 / 1.0 |
+| piano2-v2 | 1.7 / 5.0 | 0.6 / 5.1 | 0.8 / 1.6 | 0.2 / 1.0 | |
+| cdc-pixel | 1.0 / 2.9 | 0.5 / 1.5 | 0.2 / 1.1 | 0.1 / 0.7 | 0.0 / 0.5 |
+| cdc-ipad | 0.6 / 2.2 | 0.4 / 2.1 | 0.1 / 1.0 | 0.1 / 0.4 | 0.0 / 0.5 |
+| itw7 | 0.7 / 2.4 | 0.3 / 0.8 | 0.0 / 0.9 | 0.0 / 0.2 | |
+| iktn6 | 0.9 / 3.2 | 0.4 / 2.2 | 0.1 / 0.9 | 0.1 / 0.4 | 0.1 / 0.3 |
+| gtky1 | 0.5 / 3.1 | 0.3 / 0.7 | 0.0 / 1.1 | 0.0 / 0.3 | 0.0 / 0.1 |
+| whatif1 | 0.5 / 0.9 | 0.2 / 0.8 | 0.0 / 0.3 | 0.0 / 0.4 | |
+| dec22-piano | 1.2 / 3.3 | 0.4 / 1.4 | 0.5 / 1.3 | 0.1 / 0.5 | 0.0 / 1.0 |
+| dec22-songs | 1.0 / 3.2 | 0.4 / 1.7 | 0.1 / 0.6 | 0.0 / 0.3 | 0.0 / 0.2 |
+
+**The marks at the top.** The flattening model's page can reach a little past the paper, and at its own rim the last row it
+knows is repeated. On Sean's first shot that row lay on the black mat, which came out as a mark like a bar code. The paper's
+edges were found already, but only the fold was used to leave out what lies beyond. Now what lies past a cut edge is drawn
+as paper too, following the edge in where the sheet dips, and only where it is dark all over, as a table is. (The first try
+trusted every edge found: on dec22-piano p. 5, where the page runs right to the photo's rim, the last line of words had been
+taken for the paper's edge, and half of it was wiped. Looking at every page caught it; a test now guards it.) The marks are
+gone, and between pull request 78 and now no print is lost on any page of the 13 sets or of `check:model`; what went is specks
+at the pages' edges. A table about as bright as the paper is not told from it, and is left as before.
+
+**Against the publisher's PDFs** (typical / 95 in 100) the sets stay about level: no set's typical distance moves by more than
+0.1 px, and the last 5 in 100 move by -0.1 to +0.6 px. Pages that lost most (95 in 100): dec22-piano p. 5, 16.3 to 21.5; cdc-ipad p. 1, 9.4 to
+11.2; gtky1 p. 1, 7.5 to 9.1; piano3 p. 1, 17.6 to 19.2. Pages that gained most: piano3 p. 5, 32.9 to 30.9; dec22-songs p. 3, 9.1 to
+7.1; piano2-v2 p. 3, 15.5 to 13.6; gtky1 p. 3, 8.5 to 6.9. Not followed to their causes.
+
+**Checks:** `npm test` 171 pass (four new; one older test, which counted the dark table above the sheet as print, now looks
+for it to be gone). `npm run check` 10/10, every PDF the same byte for byte; `check:model` 12/12; the ruler 24 of 25, the same page
+missing as before (iktn6 p. 2).

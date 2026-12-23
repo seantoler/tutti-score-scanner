@@ -3,7 +3,7 @@
 // fold, and a finger across the fold. Made-up pictures only, never real scans.  npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findSheetEdges, beyondFold, reachesPastPaper } from '../src/sheet-edges.js';
+import { findSheetEdges, beyondPaper, reachesPastPaper } from '../src/sheet-edges.js';
 
 const W = 1600, H = 2000;
 
@@ -71,7 +71,7 @@ test('beyond the fold, the flat picture is marked to be drawn as paper; this sid
   const toPhoto = { step, cols, rows, px, py, flatW: w, flatH: h, photoW: w, photoH: h };
   const fold = []; for (let y = 20; y < 280; y += 10) fold.push(250 + 0.05 * (y - 150), y);
   const junk = new Uint8Array(w * h);
-  beyondFold(toPhoto, { w, h, junk }, fold, 1);
+  beyondPaper(toPhoto, { w, h, junk }, { right: { kind: 'fold', points: fold } }, { gray: new Uint8Array(w * h).fill(225), w, h });
   for (const y of [0, 150, 299]) {
     const at = 250 + 0.05 * (y - 150);
     assert.equal(junk[y * w + Math.floor(at - 3)], 0, `row ${y}: this side of the fold was marked`);
@@ -98,7 +98,7 @@ test('a fold seen only along part of the page is carried on at its own lean, not
   const fold = []; for (let y = 100; y < 400; y += 8) fold.push(60, y);
   fold.push(57, 400);
   const junk = new Uint8Array(w * h);
-  beyondFold(toPhoto, { w, h, junk }, fold, -1);
+  beyondPaper(toPhoto, { w, h, junk }, { left: { kind: 'fold', points: fold } }, { gray: new Uint8Array(w * h).fill(225), w, h });
   // at the foot of the page the print, well this side of the fold, is not wiped
   for (const y of [800, 1100]) assert.equal(junk[y * w + 120], 0, `row ${y}: the print was marked as beyond the fold`);
   assert.equal(junk[1100 * w + 30], 1, 'beyond the fold, at the foot of the page, was not marked');
@@ -120,4 +120,38 @@ test('a thing that reaches well past a found edge or the fold is taken for a han
   assert.equal(reachesPastPaper(edges, toPhoto, block(200, 296, 100, 160), 10), false, 'a picture right up to the fold');
   assert.equal(reachesPastPaper(edges, toPhoto, block(200, 305, 100, 160), 10), false, 'a picture within the fold\'s few pixels');
   assert.equal(reachesPastPaper({ top: null, bottom: null, left: null, right: null }, toPhoto, block(250, 360, 150, 180), 10), false, 'nothing found: nothing said');
+});
+
+test('the table beyond a cut edge is marked to be drawn as paper, also where a worn edge dips in; print near the edge is left alone', () => {
+  // the photo: a dark table down to y = 40, paper below; from x = 100 to 140 the edge dips in to y = 60. The page's
+  // print starts at y = 90. The flat picture is the photo from y = 30 on, its first 12 rows all the photo's row 30
+  // (as the flattening model's page repeats the last row it knows at its rim).
+  const w = 400, h = 300, step = 4, cols = Math.ceil((w - 1) / step) + 1, rows = Math.ceil((h - 1) / step) + 1;
+  const px = new Float32Array(cols * rows), py = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { px[r * cols + c] = c * step; py[r * cols + c] = 30 + Math.max(0, r * step - 12); }
+  const toPhoto = { step, cols, rows, px, py, flatW: w, flatH: h, photoW: w, photoH: 330 }, gray = new Uint8Array(w * 330).fill(225);
+  const edgeAt = x => (x >= 100 && x <= 140 ? 60 : 40);
+  for (let x = 0; x < w; x++) for (let y = 0; y < edgeAt(x); y++) gray[y * w + x] = 30;
+  for (let x = 50; x < 350; x += 10) for (let y = 90; y < 110; y++) gray[y * w + x] = 20;
+  const top = []; for (let x = 4; x < w; x += 8) if (x < 100 || x > 140) top.push(x, 40);
+  const junk = new Uint8Array(w * h);
+  beyondPaper(toPhoto, { w, h, junk }, { top: { kind: 'edge', points: top }, bottom: null, left: null, right: null }, { gray, w, h: 330 });
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const row = 30 + Math.max(0, y - 12), marked = junk[y * w + x];
+    if (row < edgeAt(x)) assert.equal(marked, 1, `the table shows at ${x}, ${y}`);
+    if (row > edgeAt(x) + 6) assert.equal(marked, 0, `paper or print at ${x}, ${y} was marked`);
+  }
+});
+
+test('a line of words near the photo\'s rim, taken for the paper\'s edge, is not wiped', () => {
+  // the page runs right off the photo's foot; its last line of words, letters 24 px tall, ends 10 px from the rim
+  const w = 400, h = 300, step = 8, cols = Math.ceil((w - 1) / step) + 1, rows = Math.ceil((h - 1) / step) + 1;
+  const px = new Float32Array(cols * rows), py = new Float32Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { px[r * cols + c] = c * step; py[r * cols + c] = r * step; }
+  const toPhoto = { step, cols, rows, px, py, flatW: w, flatH: h, photoW: w, photoH: h }, gray = new Uint8Array(w * h).fill(225);
+  for (let x = 20; x < 380; x += 14) for (let y = 266; y < 290; y++) for (let k = 0; k < 9; k++) gray[y * w + x + k] = 25;
+  const foot = []; for (let x = 20; x < 380; x += 8) foot.push(x, 268);
+  const junk = new Uint8Array(w * h);
+  beyondPaper(toPhoto, { w, h, junk }, { top: null, bottom: { kind: 'edge', points: foot }, left: null, right: null }, { gray, w, h });
+  assert.equal(junk.indexOf(1), -1, 'print was wiped');
 });

@@ -44,6 +44,16 @@ const CREASE_LIGHT = 0.7;   // a crease is shading: the paper stays above this s
 const FOLD_LEAN = 0.08;     // a fold runs nearly straight up and down the page (it leans at most this much: about 5 degrees)
 const STEP = 0.07;          // or the fold shows as a step: the facing page lies at another angle to the light, this share brighter or darker
 
+// Where the paper ends, for leaving out what lies past it (beyondPaper), in photo pixels:
+const PAST_FOLD = 2;        // past the fold's own line by this much, the facing page
+const SOFT = 3;             // an edge is soft: the paper ends this far inside the place where the brightness changes fastest
+const DIPS = 40;            // the paper may dip in from its edge by this much (a curled corner, a worn edge)
+const PAPER_INSIDE = 40;    // the paper's brightness along an edge is read this far inside it
+// What lies past an edge is the table when, over a patch reaching this far out and this far to each side, nearly all
+// of it is dark (print is mostly paper between the letters)...
+const TABLE_OUT = 45, TABLE_ALONG = 30, TABLE_DARK = 0.95;
+const TABLE_SEEN = 26;      // ...and at least this many places of the patch are in the photo (two rows of it)
+
 /* gray: Uint8Array, w x h (the upright photo). print: { x0, y0, x1, y1 }, where the print is in the photo.
  * Returns { top, bottom, left, right }: for each side null, or { kind: 'edge' | 'fold', points: [x, y, ...] }
  * (places in the photo, along the side, about every 8 photo pixels). */
@@ -248,17 +258,67 @@ function quadratic(places, values) {
   return place => { const t = (place - mid) / half; return c[0] + t * (c[1] + t * c[2]); };
 }
 
-/* Marks the flat picture as junk (to be drawn as paper) wherever it shows the photo beyond the fold: the facing page.
- * toPhoto: the flat picture -> photo; flat: { w, h, junk }; fold: the fold's places in the photo (from findSheetEdges);
- * outward: -1 when the fold is at the page's left, 1 at its right. */
-export function beyondFold(toPhoto, flat, fold, outward) {
-  const foldAt = edgeAt(fold, true); if (!foldAt) return;
-  const xs = new Float32Array(flat.w), ys = new Float32Array(flat.w), margin = 2;
+/* Marks the flat picture as junk (to be drawn as paper) wherever it shows the photo past the paper: the facing page
+ * beyond the fold, the table beyond a cut edge. (The flattening model's page can reach a little past the paper, and
+ * at its own rim it repeats the last row it knows: a row that lies on a dark table came out as a mark like a bar code
+ * at the top of the page. Dec 23, 2026.)
+ * toPhoto: the flat picture -> photo; flat: { w, h, junk }; edges: findSheetEdges's answer; photo: { gray, w, h }. */
+export function beyondPaper(toPhoto, flat, edges, photo) {
+  const sides = [];
+  for (const name of ['left', 'right', 'top', 'bottom']) {
+    const upright = name === 'left' || name === 'right', outward = name === 'left' || name === 'top' ? -1 : 1;
+    const edge = edges[name], at = edge && edgeAt(edge.points, upright); if (!at) continue;
+    sides.push({ upright, outward, ends: edge.kind === 'fold' ? foldEnds(at, photo.h, outward) : cutEnds(at, photo, upright, outward) });
+  }
+  if (!sides.length) return;
+  const xs = new Float32Array(flat.w), ys = new Float32Array(flat.w);
   for (let fy = 0; fy < flat.h; fy++) {
     gridMapRow(toPhoto, fy, flat.w, xs, ys);
     const o = fy * flat.w;
-    for (let fx = 0; fx < flat.w; fx++) if ((xs[fx] - foldAt(ys[fx])) * outward > margin) flat.junk[o + fx] = 1;
+    for (const { upright, outward, ends } of sides) {
+      const across = upright ? xs : ys, along = upright ? ys : xs, last = ends.length - 1;
+      for (let fx = 0; fx < flat.w; fx++) {
+        const a = Math.round(along[fx]), end = ends[a < 0 ? 0 : a > last ? last : a];
+        if ((across[fx] - end) * outward > 0) flat.junk[o + fx] = 1;
+      }
+    }
   }
+}
+
+// Where the paper ends at each row of the photo along a fold: a little beyond the fold's own line.
+function foldEnds(at, count, outward) {
+  const ends = new Float32Array(count);
+  for (let along = 0; along < count; along++) ends[along] = at(along) + outward * PAST_FOLD;
+  return ends;
+}
+
+// Where the paper ends at each row (or column) of the photo along a cut edge: a little inside the edge that was
+// found; and where the paper dips in from it (a curled corner, a worn edge), as far in as the table still shows.
+// Only where what lies past it is the table: dark all over. (On a page that runs right to the photo's rim, the last
+// line of words can be taken for the edge: past it is paper, and the line itself is print, not to be wiped.)
+function cutEnds(at, { gray, w, h }, upright, outward) {
+  const count = upright ? h : w, across = upright ? w : h, ends = new Float32Array(count).fill(outward * Infinity);
+  const value = (along, place) => { const p = Math.round(place); if (p < 0 || p >= across || along < 0 || along >= count) return NaN; return upright ? gray[along * w + p] : gray[p * w + along]; };
+  // the paper's brightness just inside this edge (the middle value along it)
+  const inside = []; for (let along = 0; along < count; along += 8) { const v = value(along, at(along) - outward * PAPER_INSIDE); if (Number.isFinite(v)) inside.push(v); }
+  inside.sort((a, b) => a - b); const dark = DARK * (inside.length ? inside[inside.length >> 1] : 0);
+  const isTable = along => {
+    let seen = 0, darkOnes = 0;
+    for (let out = SOFT + 1; out <= TABLE_OUT; out += 3) for (let side = -TABLE_ALONG; side <= TABLE_ALONG; side += 5) {
+      const v = value(along + side, at(along) + outward * out); if (!Number.isFinite(v)) continue;
+      seen++; if (v < dark) darkOnes++;
+    }
+    return seen >= TABLE_SEEN && darkOnes >= TABLE_DARK * seen;
+  };
+  for (let from = 0; from < count; from += 8) {
+    if (!isTable(from)) continue;
+    for (let along = from; along < Math.min(count, from + 8); along++) {
+      let place = at(along);
+      for (let step = 0; step < DIPS && value(along, place - outward * SOFT) < dark; step++) place -= outward;
+      ends[along] = place - outward * SOFT;
+    }
+  }
+  return ends;
 }
 
 // A found edge or fold as a function: for the left or right side (upright: true) its column at each row of the photo,
