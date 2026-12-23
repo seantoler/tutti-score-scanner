@@ -9,6 +9,8 @@ another site, and photos never leave the device.
 - **License:** Apache License 2.0, in `LICENSE-Apache-2.0.txt` beside this note.
 - **In git since Dec 7, 2026**, so the app hosted on GitHub Pages has it. Without the file the app
   still works, with the engine alone.
+- The Android app runs it on the phone itself with ONNX Runtime for Android (`FlattenerPlugin.kt`), the web app in the
+  cleaning worker.
 
 `engine/models/` (git-ignored) holds a copy for the command-line tools: `cp app/models/flattener-dewarp.onnx engine/models/`.
 

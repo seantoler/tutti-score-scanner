@@ -73,7 +73,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.math.ceil
 import kotlin.math.floor
-import kotlin.math.roundToInt
 
 @CapacitorPlugin(name = "ScannerCamera", permissions = [Permission(alias = "camera", strings = [Manifest.permission.CAMERA])])
 class ScannerCameraPlugin : Plugin() {
@@ -217,7 +216,6 @@ class ScannerCameraPlugin : Plugin() {
         provider = cameras
         camera = opened
         capture = photos
-        exposeForPaper(opened)
 
         val lens = Camera2CameraInfo.from(opened.cameraInfo)
         val focal = lens.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
@@ -239,16 +237,6 @@ class ScannerCameraPlugin : Plugin() {
                 }
             }
         }.also { if (it.canDetectOrientation()) it.enable() }
-    }
-
-    // A page is mostly white, and the camera's own exposure leaves white paper at the very top of its range: thin lines pale beside it,
-    // and the shutter stays open longer than it has to. A little less light keeps both (a trial, Dec 23, 2026: Sean's
-    // photos of a page under a desk lamp had 1 to 3 percent of the paper blown out, at 1/50 to 1/64 of a second).
-    private fun exposeForPaper(opened: Camera) {
-        val exposure = opened.cameraInfo.exposureState
-        if (!exposure.isExposureCompensationSupported) return
-        val index = (LESS_LIGHT / exposure.exposureCompensationStep.toFloat()).roundToInt()
-        opened.cameraControl.setExposureCompensationIndex(exposure.exposureCompensationRange.clamp(index))
     }
 
     // The camera's small frames, looked at for the page's outline.
@@ -475,8 +463,6 @@ class ScannerCameraPlugin : Plugin() {
     private companion object {
         const val TAG = "ScannerCamera"
         const val JPEG_QUALITY = 95
-        /** In stops: two thirds of a stop less light than the camera would choose. */
-        const val LESS_LIGHT = -2f / 3f
         /** The small frames the outline is found in. */
         val FRAME = Size(640, 480)
         /** The longest a photo waits for the lens, in milliseconds. */

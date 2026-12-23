@@ -1425,3 +1425,42 @@ in the test log.
 **Tests:** 8 new (`OutlineTest.java`, made-up pictures), run on GitHub with every build; the emulated phone checks that the frames are
 looked at (its camera shows no page). One of the new tests showed the tracer placing strong edges 2 px too far out; mended, the
 typical distance fell from 0.16% to 0.06%.
+
+## Dec 23, 2026: faster cleaning (native plan, phase 6)
+
+**Where the time went** (Sean's test log, Pixel 6, Android app 1.0.21, four pages): 31.6 to 42.0 s a page. The quickest: reading the
+photo 3.4 s, the flattening model with the drawing of its flat copy 11.8 s on one core, the engine 16.2 s. Two pages were cleaned while
+the camera was open, and those were the slowest. On Dec 17 the same phone took 11.4 s a page in Chrome, with the engine as it was then; reading the
+photo, by the same code, took 1.4 s. So part of the difference is the phone or the app and not the work; what slowed it is not known.
+The test log now says whether battery saver was on and how hot the phone was.
+
+**What changed**
+
+- The model is run by the phone itself (`FlattenerPlugin.kt`, ONNX Runtime, four cores). On GitHub's emulated phone its answers are within
+  0.000001 of the web view's own (1 is half the picture's width).
+- The engine's heaviest work is compiled to WebAssembly (`engine/compiled/passes.c`): drawing the flat copy, the working copy and the finished
+  page, the paper's brightness, the corrected map, the lean of letters.
+- Work that never changed anything is gone: a step that can't apply to pages from the model, a copy of the whole photo, masks grown from
+  nothing, separate marks found pixel by pixel.
+- Reading the photo: opened twice instead of three times, once of it in the background.
+- The test build is no longer built for a debugger. On the emulated phone one look for the outline went from about 0.8 s to 0.27 s (this and
+  sleeping threads between looks; one run each).
+
+**The pages are the same.** Old engine against new, PDFs compared byte for byte: all 40 photo sets through the model with color (93
+photos; the first and last photo of the larger sets), and the 10 sets of `npm run check`. In Chrome, the app's own cleaned page is
+the same before and after, with the model run by the worker, by a stand-in for the phone, and after the phone's model fails.
+
+**The time, on the test computer (one core):** the 40 sets 1,706 s before, 1,115 s after, everything included (opening the photos and writing the PDFs
+too): 35 percent less. In the app in Chrome, one page, two runs each: the engine 10.7 and 13.0 s before, 6.6 and 7.5 s after.
+**Not measured: the Pixel 6.** The plan's mark is under 8 s a page there.
+
+**Tests:** 13 more (184 in all): each compiled routine against the plain JavaScript beside it; two mistakes made on purpose in the C code were both caught.
+The emulated phone runs the flattening model both ways and compares.
+
+**Soft print in the same four photos.** Sean suspected the light. How wide the edges of the print are, in 234 patches of the four photos: next to
+nothing to do with the paper's brightness (correlation -0.21: brighter paper is, if anything, a little sharper), and much more with the distance
+from the middle of the picture (0.59 for upright strokes, 0.69 for staff lines). The lens is softer toward its edges, sideways above all, and there
+the page's black-and-white tone fills small gaps in (the 4/4 and the sharps at the top left of All to Us). Nothing is done about it yet.
+
+**The outline on the Pixel 6 (same log):** 5 to 14 looks a second, 69 to 181 ms each, slowest while a page was being cleaned. An outline that crosses
+itself is no longer shown (Sean's screenshot; on the eight clips that is 2 of 4,846 frames).

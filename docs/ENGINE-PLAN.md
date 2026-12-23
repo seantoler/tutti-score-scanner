@@ -816,6 +816,11 @@ engine 6.0 s, the small picture 0.1 s. With the model held to one core: 14.3 s (
 are the same, pixel for pixel, both ways. Before these steps Sean counted about 16 s. The engine is now the
 largest part (a little over half), the model a third.
 
+**Speed again (Dec 23, 2026).** By then the engine did much more for a page than on Dec 17 (the curled sheet, the words, the
+paper's edges, the color), and Sean's Pixel took 32 to 42 s a page in the Android app. The heaviest work is now compiled
+(`engine/compiled/passes.c`) and a good deal of needless work is gone, with every page the same, byte for byte: about 40 percent
+less time in the engine (docs/TEST-RESULTS.md, Dec 23, "faster cleaning").
+
 **Tried and not kept (Dec 17, docs/TEST-RESULTS.md):** a half-size working copy (barlines outside the bar on
 4 pages of 30), and the flat copy drawn the plain way (as good on the 30 pages with a PDF, but single staves
 go wrong on the older photos). The engine's speed is left where it is: what remains would cost straightness.
