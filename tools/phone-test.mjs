@@ -117,7 +117,7 @@ const PHOTOS = `(async () => {
     const kept = await all('files', ['get', page.photoKey]);
     const blob = kept instanceof Blob ? kept : kept.blob || kept.data;
     const seen = await createImageBitmap(blob);
-    photos.push({ width: seen.width, height: seen.height, bytes: blob.size, takenAt: Number(/photo-(\\d+)/.exec(blob.name || '')?.[1] || 0) });
+    photos.push({ width: seen.width, height: seen.height, bytes: blob.size, taken: page.taken || null, takenAt: Number(/photo-(\\d+)/.exec(blob.name || '')?.[1] || 0) });
   }
   database.close();
   return photos;
@@ -164,6 +164,7 @@ async function tryTheCamera() {
   takePicture('after-done');
   check('every photo is kept, the one taken just before Done too', photos.length === 4, `${photos.length} of 4: ${photos.map((photo) => `${photo.width} × ${photo.height}, ${Math.round(photo.bytes / 1024)} KB`).join('; ')}`);
   check('in the order they were taken', photos.every((photo, index) => index === 0 || photo.takenAt >= photos[index - 1].takenAt));
+  check('each page keeps its shot\'s times, for the test log', photos.every(({ taken, height }) => taken && taken.height === height && taken.ready > 0 && taken.kept >= taken.ready && taken.focusWait >= 0), JSON.stringify(photos[0]?.taken));
   check('upright', photos.every((photo) => photo.height > photo.width));
   check('the page is back to its own background', await inPage(`!document.documentElement.hasAttribute('data-native-camera')`));
 

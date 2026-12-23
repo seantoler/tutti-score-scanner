@@ -12,7 +12,8 @@
 //       → { type: 'progress', job, fraction }   now and then, 0 to 1
 //       → { type: 'cleaned', job, rotation, pages: [{ side, error } or
 //            { side, data, preview }] }
-//         plus timing: { total, model, engine, usedModel } in milliseconds.
+//         plus timing: { total, read, model, engine, preview } in milliseconds, usedModel, threads, and the
+//         photo's own size (photoWidth, photoHeight).
 //         data: the cleaned page and its measurements (see pageData below),
 //         its pixels as an ArrayBuffer handed over without copying; a page with
 //         printed color (a tinted box, a picture) also has colorRegions and
@@ -181,7 +182,7 @@ async function readPhoto(photo) {
       bitmap.close();
       const rgba = context.getImageData(0, 0, width, height).data;
       if (isBlank(rgba, width, height)) throw new Error('blank canvas');
-      return { rgba, width, height, layout };
+      return { rgba, width, height, layout, photoWidth: fullWidth, photoHeight: fullHeight };
     } catch {
       const pixels = fullWidth * fullHeight * scale * scale;
       scale *= pixels > IOS_MOST_PIXELS ? Math.sqrt(IOS_MOST_PIXELS / pixels) * 0.98 : 0.85;
@@ -231,7 +232,7 @@ async function clean(message) {
   const progress = (fraction) => postMessage({ type: 'progress', job, fraction });
   progress(0.05);
   const readStarted = performance.now();
-  const { rgba, width, height, layout } = await readPhoto(message.photo);
+  const { rgba, width, height, layout, photoWidth, photoHeight } = await readPhoto(message.photo);
   const readTime = performance.now() - readStarted;
   progress(0.2);
 
@@ -291,7 +292,7 @@ async function clean(message) {
   const previewTime = performance.now() - started - workTime;
   const timing = {
     total: readTime + workTime + previewTime, read: readTime, model: modelTime, engine: workTime - modelTime, preview: previewTime,
-    usedModel: Boolean(infer), threads: infer ? infer.threads : 0,
+    usedModel: Boolean(infer), threads: infer ? infer.threads : 0, photoWidth, photoHeight,
   };
   postMessage({ type: 'cleaned', job, rotation: layout.rot, pages: answer, timing }, handOver);
 }

@@ -1261,3 +1261,11 @@ marks at the page's top that are not in the photo. The marks (a small dark block
 margin) are not print: they sit at the page's top edge, about where the sheet's edge dips a little and the black mat shows. Put aside until the native camera is
 done (Sean, the same day). The set is `test-photos/dec22-all-to-us/` (his photo and the PDF the app made; no
 publisher's PDF).
+
+**Six more shots of the same page** (version 1.0.11, the app's own camera; `test-photos/dec22-all-to-us-2/`). Sean: the lean of the title, the
+instrument and the composers and the wobble of the copyright lines are the same on every one. Seen at full size: the
+lines of words are level (typical 0.2 px, 9 in 10 within 0.8 to 1.8 px), but the letters lean backward in "Vocal Chart",
+the title and the composers, although the engine counts 63 to 82 words on each page as stood upright. The copyright lines' small letters step up and down by a pixel or two.
+It comes out the same on the test computer, so the next round can work from these photos. Two things to look at first:
+how the lean is read where a page's top has only words, far above the first barline; and that the app never hands the engine the
+lens (24 mm here, 26 taken) or, for a spread, where the page lay in the photo (`source.frame`), as the scan tool does.

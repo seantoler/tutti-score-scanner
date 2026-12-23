@@ -48,13 +48,14 @@
 //                        { view (an element showing what the camera sees, for the module to place),
 //                          takePhoto(whenTaken) → Promise of the photo (a Blob, as large as the device
 //                            gives); a camera that can calls whenTaken() as soon as the picture is taken
-//                            and the next may be, before the photo itself is ready,
+//                            and the next may be, before the photo itself is ready. The photo may carry
+//                            shot: { width, height, focusWait (milliseconds spent waiting for the lens) },
 //                          frame({ longSide } | { centerSize }) → { rgba, width, height } or null: a small
 //                            copy of what the camera sees now, or its middle at full size (optional),
 //                          focusAt(x, y) → Promise of true if the camera focused there; x, y are
 //                            fractions of the picture (optional), canFocusAt (true where it can),
 //                          testBuild (true in a test build of a native app: the screen then says how long
-//                            each photo took) and photoSize ({ width, height } of the last one) (optional),
+//                            each photo took; optional),
 //                          close() }, or { problem: 'refused' | 'unavailable' } when there is none
 //                          (refused: with allowIn, the words for where to allow it).
 //                        The host asks the camera to keep itself in focus where it can.
@@ -64,6 +65,9 @@
 //                        such a file. → Promise of 'downloaded', 'shared' or 'cancelled'. Used only
 //                        for handing over a piece's original photos, or its photos and PDF in one
 //                        .zip file, when testing (?originals).
+//   about()              → Promise of { app, device, testBuild }: the app's name and version and the device's,
+//                        in words, for the test log (test-log.js); testBuild is true in a test build of a
+//                        native app, where each page's tile also says how long its cleaning took. Optional.
 //   showWork(entries)    the top bar's status line while pages are cleaned; [] takes it away.
 //                        Each entry: { id, kind: 'running' | 'ended', words ("Cleaning 2 of 3"),
 //                        who (the piece's title), address (its page), here (true on that page),

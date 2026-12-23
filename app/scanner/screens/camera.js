@@ -223,13 +223,15 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   // --- Taking a photo -----------------------------------------------------------------
   let taking = false;                  // the camera is taking a picture: no other can start
   let keeping = Promise.resolve();     // photos are kept one after another, in the order they were taken
-  async function keepPhoto(photo) {
+  // takenNow() gives the shot's times, kept with the page for the test log (test-log.js).
+  async function keepPhoto(photo, takenNow) {
     if (retakeId) {
-      await keepRetake(photo);
+      await keepRetake(photo, takenNow);
       return;
     }
     const page = { id: newId(), photoKey: `photo-${newId()}` };
     await host.files.put(page.photoKey, photo);
+    page.taken = takenNow();
     // Added to the piece as it is now, in one step: the cleaner may be saving another page at this moment.
     if (!(await host.library.update(pieceId, (current) => ({ ...current, pages: [...(current.pages || []), page] })))) return;
     cleaner.add(pieceId);
@@ -237,9 +239,10 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   }
 
   // Retake: the new photo waits on its page (retakeKey) until it is cleaned; then the viewer opens.
-  async function keepRetake(photo) {
+  async function keepRetake(photo, takenNow) {
     const retakeKey = `photo-${newId()}`;
     await host.files.put(retakeKey, photo);
+    const retakeTaken = takenNow();
     // The new photo goes on its page in one step, the page as it is now (the cleaner may be saving it).
     let older = null;
     const saved = await host.library.update(pieceId, (current) => {
@@ -247,7 +250,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       const index = pages.findIndex((page) => page.id === retakeId);
       if (index === -1) return null;
       older = pages[index].retakeKey || null;
-      pages[index] = { ...pages[index], retakeKey };
+      pages[index] = { ...pages[index], retakeKey, retakeTaken };
       return { ...current, pages };
     });
     if (!saved) {
@@ -269,7 +272,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     taking = true;
     shutter.setAttribute('aria-disabled', 'true');
     view.classList.add('scanner-camera-flash');
-    const pressed = performance.now();
+    const pressed = performance.now(), at = new Date().toISOString();
     let readyAgain = null;
     // The round button is ready for the next page: as soon as the picture is taken where the camera says so
     // (host-contract.js, whenTaken), while the photo is still being written and kept; at the end elsewhere.
@@ -289,15 +292,16 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       const kept = Promise.all([coming, keeping]).then(async ([photo]) => {
         if (!photo || (closed && retakeId)) return;
         takenLock = true;
-        await keepPhoto(photo);
+        const shot = photo.shot || null;
+        await keepPhoto(photo, () => ({ at, ready: readyAgain ?? performance.now() - pressed, kept: performance.now() - pressed, ...shot }));
+        if (camera && camera.testBuild && !closed) {
+          const whole = performance.now() - pressed;
+          const inSeconds = (milliseconds) => (milliseconds / 1000).toFixed(2);
+          tip.textContent = `Test build: ready again after ${inSeconds(readyAgain ?? whole)} s, kept after ${inSeconds(whole)} s${shot ? `, ${shot.width} × ${shot.height}` : ''}`;
+        }
       });
       keeping = kept.catch(() => {});
       await kept;
-      if (camera && camera.testBuild && !closed) {
-        const size = camera.photoSize, whole = performance.now() - pressed;
-        const seconds = (milliseconds) => (milliseconds / 1000).toFixed(2);
-        tip.textContent = `Test build: ready again after ${seconds(readyAgain ?? whole)} s, kept after ${seconds(whole)} s${size ? `, ${size.width} × ${size.height}` : ''}`;
-      }
     } catch (error) {
       console.error('The photo couldn’t be taken:', error);
       host.toast({ kind: 'error', text: 'The photo couldn’t be kept. There may not be enough room on this device.' });

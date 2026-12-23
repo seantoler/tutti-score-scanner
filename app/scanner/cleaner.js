@@ -283,6 +283,7 @@ export function createCleaner(host) {
     const otherWidths = (piece.pages || []).filter((other) => other.clean && other.id !== pageId).map((other) => sizeOf(other.clean));
     let answer = null;
     let failure = null;
+    const startedAt = new Date().toISOString(), cameraOpen = gentleness > 0;   // (for the page's times)
     if (!photo) {
       failure = 'Its photo is missing.';
     } else {
@@ -327,6 +328,8 @@ export function createCleaner(host) {
       }
     }
     if (madePages.length === 0) madePages.push({ failed: failure || 'No page was found in this photo.' });
+    // How long it took is kept with the page (test-log.js, and the page's tile in a test build).
+    if (answer && answer.timing) for (const made of madePages) made.cleaning = { startedAt, cameraOpen, ...answer.timing };
     return oneAtATime(() => putIntoPiece(task, page, retaking, madePages, answer));
   }
 
@@ -356,7 +359,7 @@ export function createCleaner(host) {
       }
       // A retake whose new photo couldn't be cleaned: the old page stays as it was.
       if (retaking && madePages.every((made) => made.failed)) {
-        const { retakeKey, ...kept } = before;
+        const { retakeKey, retakeTaken: _taken, ...kept } = before;
         pages.splice(index, 1, kept);
         outcome = { kind: 'retake-failed', retakeKey, index };
         return { ...piece, pages };
@@ -372,6 +375,9 @@ export function createCleaner(host) {
         delete base.previewWidth;
         delete base.colorKey;
         delete base.turned;
+        delete base.cleaning;
+        base.taken = base.retakeTaken;   // (the new photo's times; none when the device's own camera took it)
+        delete base.retakeTaken;
         base.photoKey = page.retakeKey;
       }
       const replacements = madePages.map((made, part) => ({

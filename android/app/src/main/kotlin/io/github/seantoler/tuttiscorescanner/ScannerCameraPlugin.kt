@@ -9,7 +9,8 @@
 //   start({ x, y, width, height, colors })  shows the picture in that box (the page's own pixels) and answers
 //                                { width, height (of the photos), testBuild }
 //   place({ x, y, width, height })  the box moved
-//   shoot()                      takes a photo; answers { id } once the picture is taken and the phone may move on
+//   shoot()                      takes a photo; answers { id, focusWait } once the picture is taken and the phone
+//                                may move on (focusWait: the milliseconds spent waiting for the lens)
 //   photo({ id })                answers { path, width, height } once that photo is written to the app's cache
 //   forget({ path })             the page has the photo: the file goes
 //   focusAt({ x, y })            focuses there (shares of the picture) for a moment; answers { worked }
@@ -66,6 +67,8 @@ import com.getcapacitor.annotation.Permission
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.math.ceil
+import kotlin.math.floor
 
 @CapacitorPlugin(name = "ScannerCamera", permissions = [Permission(alias = "camera", strings = [Manifest.permission.CAMERA])])
 class ScannerCameraPlugin : Plugin() {
@@ -122,7 +125,7 @@ class ScannerCameraPlugin : Plugin() {
         folder.listFiles()?.filter { it.lastModified() < hourAgo }?.forEach { it.delete() }
         val view = PreviewView(context).apply {
             implementationMode = PreviewView.ImplementationMode.PERFORMANCE
-            scaleType = PreviewView.ScaleType.FIT_CENTER
+            scaleType = PreviewView.ScaleType.FILL_CENTER // (fills the box to the last pixel: put() below)
         }
         val level = LevelView(context).apply {
             colors = readColors(call.getObject("colors"))
@@ -242,9 +245,15 @@ class ScannerCameraPlugin : Plugin() {
         val page = bridge.webView
         val dp = context.resources.displayMetrics.density
         fun pixels(name: String) = (call.getDouble(name) ?: 0.0) * dp
-        box.layoutParams = box.layoutParams.apply { width = pixels("width").toInt(); height = pixels("height").toInt() }
-        box.translationX = page.x + pixels("x").toFloat()
-        box.translationY = page.y + pixels("y").toFloat()
+        // Rounded outward to whole pixels: rounded in, a thin white line showed at the picture's right and foot
+        // (Sean's Pixel 6). What goes past the window is under the page.
+        val left = floor(pixels("x")).toInt()
+        val top = floor(pixels("y")).toInt()
+        val right = ceil(pixels("x") + pixels("width")).toInt() + 1
+        val foot = ceil(pixels("y") + pixels("height")).toInt() + 1
+        box.layoutParams = box.layoutParams.apply { width = right - left; height = foot - top }
+        box.translationX = page.x + left
+        box.translationY = page.y + top
     }
 
     // --- Photos ----------------------------------------------------------------------------------
@@ -257,10 +266,12 @@ class ScannerCameraPlugin : Plugin() {
             val id = nextShot++
             val shot = Shot()
             shots[id] = shot
-            onceInFocus(SystemClock.elapsedRealtime() + FOCUS_WAIT) {
+            val asked = SystemClock.elapsedRealtime()
+            onceInFocus(asked + FOCUS_WAIT) {
+                val focusWait = SystemClock.elapsedRealtime() - asked
                 photos.takePicture(writer, object : ImageCapture.OnImageCapturedCallback() {
                     override fun onCaptureSuccess(image: ImageProxy) {
-                        main.post { call.resolve(JSObject().put("id", id)) }
+                        main.post { call.resolve(JSObject().put("id", id).put("focusWait", focusWait)) }
                         try {
                             val file = write(image, id)
                             val turned = image.imageInfo.rotationDegrees % 180 != 0
