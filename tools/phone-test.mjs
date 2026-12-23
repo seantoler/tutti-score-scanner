@@ -161,9 +161,11 @@ async function tryTheCamera() {
   console.log(`  ${said}`);
   // (the emulated camera shows no page; that the looking runs at all, model and frames together, can only be seen here)
   check('the camera\'s frames are looked at for the page', Number(/outline: (\d+) looks a second/.exec(said)?.[1]) > 0);
-  // One more, and Done at once.
+  // One more, and Done at once: as soon as the button has felt the touch. (On a slow emulated phone a touch can take longer
+  // to arrive than a fixed wait allows: Dec 23, 2026, Done came first, and there was no fourth photo to keep.)
+  await inPage(`document.querySelector('.scanner-shutter').addEventListener('click', () => { globalThis.fourthPressed = true; }, { capture: true, once: true })`);
   await tap('.scanner-shutter');
-  await wait(150);
+  check('the fourth photo\'s touch arrives', await until(`globalThis.fourthPressed === true`));
   await inPage(`document.querySelector('.scanner-camera-done').click()`);
   // (the emulator writes a photo slowly: it is given a minute to arrive)
   let photos = [];
