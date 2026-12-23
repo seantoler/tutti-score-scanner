@@ -1443,8 +1443,8 @@ The test log now says whether battery saver was on and how hot the phone was.
 - Work that never changed anything is gone: a step that can't apply to pages from the model, a copy of the whole photo, masks grown from
   nothing, separate marks found pixel by pixel.
 - Reading the photo: opened twice instead of three times, once of it in the background.
-- The test build is no longer built for a debugger. On the emulated phone one look for the outline went from about 0.8 s to 0.27 s (this and
-  sleeping threads between looks; one run each).
+- The test build is no longer built for a debugger. On the emulated phone one look for the outline took 0.8 s before and 0.27 and 0.61 s
+  in two runs after (this and sleeping threads between looks). GitHub's computers differ a lot from run to run, so it says the direction only.
 
 **The pages are the same.** Old engine against new, PDFs compared byte for byte: all 40 photo sets through the model with color (93
 photos; the first and last photo of the larger sets), and the 10 sets of `npm run check`. In Chrome, the app's own cleaned page is
