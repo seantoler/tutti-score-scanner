@@ -49,11 +49,9 @@ public final class PageKeeper {
         edges.look(gray);
         if (corners != null) sureAt = time;
         if (kept != null && (time - keptAt > GONE || time - sureAt > LATER)) forget();
-        float[] fresh = corners == null ? null : likely(edges.trace(corners));
+        float[] fresh = corners == null ? null : read(corners);
         if (kept == null) return keep(fresh, time);
-        float[] same = likely(edges.trace(expected(time)));
-        // Where a side was on the picture's rim but the page has come in from it, its edge is looked for inside.
-        if (same != null && moveIn(same)) same = likely(edges.trace(cornersOf(same)));
+        float[] same = read(expected(time));
         float fit = same == null ? 0 : edges.fit(same);
         if (fresh != null) fresh = turnedLike(fresh, kept);
         if (same == null || fit < LOST) return fresh == null ? null : keep(fresh, time);
@@ -72,6 +70,14 @@ public final class PageKeeper {
         if (!wins) return keep(same, time);
         forget();
         return keep(fresh, time);
+    }
+
+    // The outline found from these corners, or null. Where a side lies on the picture's rim but the page does not reach it, its
+    // edge is looked for inside.
+    private float[] read(float[] corners) {
+        float[] outline = edges.trace(corners);
+        if (outline != null && moveIn(outline)) outline = edges.trace(cornersOf(outline));
+        return likely(outline);
     }
 
     /** Starts afresh. */
