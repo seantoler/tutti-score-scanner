@@ -581,7 +581,7 @@ export function createCleaner(host) {
     return { data, handOver };
   }
 
-  // The piece's PDF as a Blob. Its pages must all be clean. mode: 'gray' or 'bw'.
+  // The piece's PDF as a Blob. Its pages must all be clean. mode: 'color' or 'bw'.
   async function makePdf(piece, mode, onProgress = () => {}) {
     const pages = [];
     const handOver = [];

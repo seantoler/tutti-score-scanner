@@ -1526,3 +1526,54 @@ nothing printed is lost in lumps. `check:ruler` **22 of 25, two pages fewer than
   angle, and now that both are thinner the ruler follows the tie. The ruler is still to be mended.
 
 **Tests:** 10 new here (194 in all), 4 for the phone's part. *Not tried yet:* any of it on the Pixel 6.
+
+## Dec 23, 2026 (noon): Test 5, other lenses, and an outline that glides
+
+**Test 5 on the Pixel 6** (the same four pages, app 1.0.33): all four photos upright; 9.0 to 19.5 s a page, 16.1 s on average (Test 4: 19.7 s).
+The fastest was the one page cleaned with the camera closed. The outline: 17 to 25 looks a second, 37 to 58 ms each.
+
+### Is the trimming fitted to one lens?
+
+Sean's worry: that it suits his phone and no other. It holds no number about a lens: each stroke is measured against its own dark and the paper right
+beside it. But the 30 pages it was judged on were all from the Pixel 6. So, on photos it had never been tried on (ink on the page, the
+publisher's PDF = 100%):
+
+| | before | after |
+| --- | --- | --- |
+| Counting Down to Christmas from the iPad Pro, 6 pages | 112 to 120% | 96 to 102% |
+| Piano book from the iPad Pro, 2 pages | 92 and 97% | 84 and 88% |
+| Red Ryder, Test 5 (Pixel 6), 2 pages | 136 and 137% | 110 and 114% |
+| All to Us, Test 5 (Pixel 6), 2 pages | 182 and 186% | 149 and 154% |
+| Red Ryder p. 1 blurred on purpose, a little and a lot | 190 and 251% | 147 and 187% |
+
+- The middle of the photo and its sides come out alike (Red Ryder p. 1: 108 and 102%), so the lens's softer sides are allowed for as well.
+- All to Us was printed at home from a PDF with hairline staff lines, and a printer makes those wider than the file says. Part of its 150% is on the paper.
+- *Worse than before:* the two piano pages from the iPad were already a little thin and are now thinner. No print was lost.
+- *A much softer lens* still gives fat print, only less fat than before. No camera of that kind has been tried.
+
+Nothing was changed on the strength of these numbers.
+
+### The outline glides
+
+It was drawn anew only when a look at the page was done, 13 to 28 times a second, on a screen that refreshes 60 or 90 times. Now it is drawn at
+every refresh (`OutlineGlide.java`): it moves on at the speed the page moved between the last looks, and what the next look puts right fades in
+over a few refreshes. On a page held still nothing is moved on.
+
+**Measured** on the eight clips, played back as the phone would see them (a look takes 37 or 58 ms, as in Test 5; 90 refreshes a second), in
+percent of the picture's longer side:
+
+| page moving | 37 ms: before | after | 58 ms: before | after |
+| --- | --- | --- | --- | --- |
+| Off the page, typical | 1.08 | 0.88 | 1.47 | 1.23 |
+| Off the page, 9 in 10 refreshes within | 2.65 | 3.31 | 3.73 | 3.77 |
+| Unevenness: its moves against the page's own, refresh by refresh (root mean square) | 1.50 | 0.53 | 1.32 | 0.54 |
+
+Held still it is 0.22 to 0.26% off (before: 0.18 to 0.23%). *Worse:* when the page stops or turns suddenly, the outline runs on for a moment (the
+second row at 37 ms). Only easing toward each new answer was measured too: as smooth, but farther behind than before (1.49 and 1.89%). The page's
+place between the clips' frames is worked out from this app's own outline, smoothed, so these numbers compare ways of drawing; they don't
+say how well the page is found. The settings were chosen on these same clips. *Not measured:* the Pixel 6 itself; that is for Sean to see.
+
+**The export menu:** "Grayscale" is now "Color". It had kept printed color since Dec 19; only its name was wrong.
+
+**Tests:** 4 new (`OutlineTest.java`).
+

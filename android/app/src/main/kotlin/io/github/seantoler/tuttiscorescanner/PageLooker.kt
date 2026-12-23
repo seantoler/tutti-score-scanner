@@ -16,14 +16,18 @@ import androidx.camera.core.ImageProxy
 /** What the looking came to lately, for the test build's line under the picture: looks a second, milliseconds for one, and whether a page is in view. */
 class LookFacts(val perSecond: Double, val milliseconds: Double, val found: Boolean)
 
-/** [show] is called on the looking thread with the outline (shares of the upright picture: x, y, x, y …), or null for none, and the picture's width and height. */
-class PageLooker(private val context: Context, private val show: (FloatArray?, Int, Int) -> Unit) : ImageAnalysis.Analyzer {
+/**
+ * [show] is called on the looking thread with the outline (shares of the upright picture: x, y, x, y …), or null for none, the
+ * picture's width and height, and when its frame was there (seconds on System.nanoTime's clock).
+ */
+class PageLooker(private val context: Context, private val show: (FloatArray?, Int, Int, Double) -> Unit) : ImageAnalysis.Analyzer {
     private val reader = FrameReader()
     private var model: PageCorners? = null
     private var outline: PageOutline? = null
     private var follower: OutlineFollower? = null
     private var size = 0 to 0
     private var broken = false
+    private var clocksApart = Double.MAX_VALUE   // the camera's clock and the phone's: the shortest time seen from a frame's own stamp to its coming here
 
     // the last looks: when each ended and how long it took (elapsed milliseconds)
     private val ended = ArrayDeque<Long>()
@@ -40,13 +44,16 @@ class PageLooker(private val context: Context, private val show: (FloatArray?, I
                 // The camera is worth having without the outline: it is left out, and the log says why.
                 Log.e(TAG, "The page can't be looked for", error)
                 broken = true
-                show(null, 1, 1)
+                show(null, 1, 1, 0.0)
             }
         }
     }
 
     private fun look(frame: ImageProxy) {
         val began = SystemClock.elapsedRealtime()
+        // A frame that had to wait for the last look to end is older than it seems: its own stamp says by how much.
+        val stamp = frame.imageInfo.timestamp / 1e9
+        clocksApart = minOf(clocksApart, System.nanoTime() / 1e9 - stamp)
         val corners = model ?: PageCorners(context).also { model = it }
         val plane = frame.planes[0]
         reader.read(plane.buffer, plane.rowStride, frame.width, frame.height, frame.imageInfo.rotationDegrees, corners.picture)
@@ -57,8 +64,8 @@ class PageLooker(private val context: Context, private val show: (FloatArray?, I
         }
         val found = corners.look()
         val seen = if (found.sure >= SURE) outline?.trace(reader.gray, found.corners) else null
-        val shown = follower?.next(seen, frame.imageInfo.timestamp / 1e9)
-        show(shown, reader.width, reader.height)
+        val shown = follower?.next(seen, stamp)
+        show(shown, reader.width, reader.height, stamp + clocksApart)
         count(began, shown != null)
     }
 

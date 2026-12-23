@@ -8,7 +8,8 @@
 // screen). At the bottom: Export ▾ (greyed until every page is clean) and
 // + Add pages (Take photos or Choose from gallery). Export's menu is Doop
 // frame 3c: Send to an app…, Save to Downloads, Print, then the kind of
-// pages (Grayscale or Black and white), which stays chosen while the app is open.
+// pages (Color or Black and white), which stays chosen while the app is open.
+// (Color was called Grayscale until Dec 23, 2026, though it had kept printed color since Dec 19: a page with none comes out gray.)
 //
 // Tapping a page opens it large in the viewer (screens/viewer.js). Putting
 // pages in order happens here, not on a screen of its own (Sean, Dec 11,
@@ -29,7 +30,7 @@ import { testLog } from '../test-log.js';
 
 // The kind of pages last chosen in Export's menu, kept while the app is open
 // (Settings, step 8, will keep it for good).
-let exportMode = 'gray';
+let exportMode = 'color';
 
 // The PDF's name: Title (Key) - Work - Book (pieces.js says the rule).
 function fileNameFor(piece) {
@@ -140,14 +141,14 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   const sendEntry = exportEntry(icon('share'), 'Send to an app…', 'forScore, OneDrive, Drive, email');
   const saveEntry = exportEntry(icon('download'), 'Save to Downloads');
   const printEntry = exportEntry(icon('print'), 'Print');
-  const grayEntry = exportEntry(element('span', 'scanner-export-check'), 'Grayscale', 'Soft shading kept. Best on a tablet.');
+  const colorEntry = exportEntry(element('span', 'scanner-export-check'), 'Color', 'Printed color and soft shading kept. Best on a tablet.');
   const blackEntry = exportEntry(element('span', 'scanner-export-check'), 'Black and white, 600 dpi', 'The crispest print. A larger file.');
   for (const entry of [sendEntry, saveEntry, printEntry]) entry.setAttribute('role', 'menuitem');
-  for (const entry of [grayEntry, blackEntry]) entry.setAttribute('role', 'menuitemradio');
+  for (const entry of [colorEntry, blackEntry]) entry.setAttribute('role', 'menuitemradio');
   const exportWays = element('ul', 'menu-list');
   for (const entry of [sendEntry, saveEntry, printEntry]) { const row = element('li'); row.append(entry); exportWays.append(row); }
   const exportKinds = element('ul', 'menu-list');
-  for (const entry of [grayEntry, blackEntry]) { const row = element('li'); row.append(entry); exportKinds.append(row); }
+  for (const entry of [colorEntry, blackEntry]) { const row = element('li'); row.append(entry); exportKinds.append(row); }
   const kindsHeading = element('p', 'scanner-export-heading', 'Pages');
   exportMenu.append(exportWays, element('hr', 'scanner-export-line'), kindsHeading, exportKinds);
   // For testing only (add ?originals to the app's address, and always in the Android app while it
@@ -221,7 +222,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     }, { signal });
   }
   function showExportMode() {
-    for (const [entry, mode] of [[grayEntry, 'gray'], [blackEntry, 'bw']]) {
+    for (const [entry, mode] of [[colorEntry, 'color'], [blackEntry, 'bw']]) {
       entry.setAttribute('aria-checked', String(exportMode === mode));
       entry.firstChild.textContent = exportMode === mode ? '✓' : '';
     }
@@ -760,7 +761,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   saveEntry.addEventListener('click', () => exportBy('save'), { signal });
   printEntry.addEventListener('click', () => exportBy('print'), { signal });
   // Choosing the kind of pages leaves the menu open, and starts on that PDF.
-  for (const [entry, mode] of [[grayEntry, 'gray'], [blackEntry, 'bw']]) {
+  for (const [entry, mode] of [[colorEntry, 'color'], [blackEntry, 'bw']]) {
     entry.addEventListener('click', () => {
       exportMode = mode;
       showExportMode();

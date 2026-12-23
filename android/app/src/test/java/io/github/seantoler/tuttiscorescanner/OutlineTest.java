@@ -1,4 +1,4 @@
-// Tests for the camera's outline: FrameReader, PageOutline and OutlineFollower, on made-up pictures only (never real
+// Tests for the camera's outline: FrameReader, PageOutline, OutlineFollower and OutlineGlide, on made-up pictures only (never real
 // scans). Run on GitHub with every test build: ./gradlew testDebugUnitTest
 package io.github.seantoler.tuttiscorescanner;
 
@@ -141,6 +141,70 @@ public class OutlineTest {
         follower.next(square(0.2f, 0), 0.1);
         assertNotNull("one frame missed", follower.next(null, 0.14));
         assertNull("gone", follower.next(null, 0.5));
+    }
+
+    // --- OutlineGlide ----------------------------------------------------------------------------
+
+    private static final double SCREEN = 1 / 90.0; // from one refresh of the screen to the next
+
+    // A page that moves to the right at `speed` (shares a second), looked at every 50 ms, each look taking 40 ms.
+    // Answers for each refresh of the second second: how far the outline drawn is from the page (index 0) and how far it moved (1).
+    private static float[][] gliding(float speed) {
+        OutlineGlide glide = new OutlineGlide();
+        float[][] all = new float[2][90];
+        float before = 0;
+        int look = 0;
+        for (int refresh = 0; refresh < 180; refresh++) {
+            double now = refresh * SCREEN;
+            for (; look * 0.05 + 0.04 <= now; look++) glide.look(square(0.1f + speed * look * 0.05f, 0), look * 0.05, look * 0.05 + 0.04, W, H);
+            float[] drawn = glide.at(now);
+            if (drawn == null) continue;
+            if (refresh >= 90) {
+                all[0][refresh - 90] = Math.abs(drawn[0] - (float) (0.1 + speed * now));
+                all[1][refresh - 90] = drawn[0] - before;
+            }
+            before = drawn[0];
+        }
+        return all;
+    }
+
+    @Test
+    public void onAMovingPageTheOutlineMovesAtEveryRefreshAndKeepsUp() {
+        float speed = 0.2f;
+        float[][] all = gliding(speed);
+        for (int k = 0; k < 90; k++) {
+            assertTrue("off by " + all[0][k], all[0][k] < speed * 0.02f);   // (drawn as seen, it would be 40 to 90 ms behind)
+            assertEquals("as far as the page moves", (float) (speed * SCREEN), all[1][k], (float) (0.3 * speed * SCREEN));
+        }
+    }
+
+    @Test
+    public void aPageThatStopsIsNotOvershotForLongAndThenNothingIsDrawnAgain() {
+        OutlineGlide glide = new OutlineGlide();
+        for (int look = 0; look < 30; look++) glide.look(square(0.1f + 0.2f * Math.min(look, 15) * 0.05f, 0), look * 0.05, look * 0.05 + 0.04, W, H);
+        double now = 29 * 0.05 + 0.04 + 0.15;
+        assertTrue("where the page stopped", farthest(glide.at(now), square(0.25f, 0)) < 0.001f);
+        assertFalse("still moving", glide.moves(now));
+    }
+
+    @Test
+    public void aPageHeldStillIsNotCarriedAwayByTremblingLooks() {
+        OutlineGlide glide = new OutlineGlide();
+        for (int look = 0; look < 40; look++) {
+            glide.look(square(0.2f, 0.001f), look * 0.05, look * 0.05 + 0.04, W, H);
+            for (double after = 0; after < 0.05; after += SCREEN) assertTrue("carried away", farthest(glide.at(look * 0.05 + 0.04 + after), square(0.2f, 0)) < 0.0012f);
+        }
+    }
+
+    @Test
+    public void aStalledLookStopsTheOutlineAndNoPageTakesItAway() {
+        OutlineGlide glide = new OutlineGlide();
+        assertNull("nothing seen yet", glide.at(0));
+        for (int look = 0; look < 10; look++) glide.look(square(0.1f + 0.01f * look, 0), look * 0.05, look * 0.05 + 0.04, W, H);
+        assertEquals("waits for the next look", glide.at(1)[0], glide.at(2)[0], 0.00001f);
+        glide.look(null, 2, 2, W, H);
+        assertNull("gone", glide.at(2));
+        assertFalse("nothing to draw", glide.moves(2));
     }
 
     // --- FrameReader -----------------------------------------------------------------------------
