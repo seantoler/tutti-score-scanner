@@ -21,6 +21,7 @@ function takenLines(taken) {
     const waited = taken.focusWait > 0 ? `, of which ${seconds(taken.focusWait, 2)} waiting for the lens` : '';
     lines.push(`  Camera: ready again after ${seconds(taken.ready, 2)}${waited}; photo kept after ${seconds(taken.kept, 2)}`);
   }
+  if (taken.looks) lines.push(`  Outline: ${taken.looks.perSecond.toFixed(1)} looks a second, ${taken.looks.milliseconds.toFixed(0)} ms each${taken.looks.found ? '' : '; no page found at that moment'}`);
   return lines;
 }
 

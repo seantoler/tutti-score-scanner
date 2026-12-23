@@ -1,0 +1,178 @@
+// Tests for the camera's outline: FrameReader, PageOutline and OutlineFollower, on made-up pictures only (never real
+// scans). Run on GitHub with every test build: ./gradlew testDebugUnitTest
+package io.github.seantoler.tuttiscorescanner;
+
+import static org.junit.Assert.assertArrayEquals;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import java.nio.ByteBuffer;
+import java.nio.FloatBuffer;
+import java.util.Random;
+import org.junit.Test;
+
+public class OutlineTest {
+    private static final int W = 240, H = 320, TABLE = 40, PAPER = 220, INK = 30;
+
+    private interface Place { boolean at(int x, int y); }
+
+    private static byte[] picture(Place paper) {
+        byte[] gray = new byte[W * H];
+        for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) gray[y * W + x] = (byte) (paper.at(x, y) ? PAPER : TABLE);
+        return gray;
+    }
+
+    private static void ink(byte[] gray, int x0, int x1, int y0, int y1, int shade) {
+        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) gray[y * W + x] = (byte) shade;
+    }
+
+    private static float[] corners(float... pixels) {
+        float[] shares = pixels.clone();
+        for (int k = 0; k < 8; k++) shares[k] /= k % 2 == 0 ? W - 1 : H - 1;
+        return shares;
+    }
+
+    private static float x(float[] outline, int side, int point) { return outline[2 * (side * PageOutline.POINTS + point)] * (W - 1); }
+
+    private static float y(float[] outline, int side, int point) { return outline[2 * (side * PageOutline.POINTS + point) + 1] * (H - 1); }
+
+    // --- PageOutline -----------------------------------------------------------------------------
+
+    @Test
+    public void theOutlineFollowsACurledEdgeAndPassesOverATitleBesideIt() {
+        // the page's top rises in a hump of 10 pixels; the model's corners are 4 to 6 pixels off
+        byte[] gray = picture((px, py) -> px >= 40 && px <= 200 && py <= 270 && py >= 60 - 10 * Math.sin(Math.PI * (px - 40) / 160));
+        for (int letter = 60; letter < 180; letter += 9) ink(gray, letter, letter + 3, 62, 72, INK);
+        float[] outline = new PageOutline(W, H).trace(gray, corners(45, 55, 205, 64, 196, 276, 36, 265));
+        for (int p = 0; p < PageOutline.POINTS; p++) {
+            float at = x(outline, 0, p), top = (float) (60 - 10 * Math.sin(Math.PI * (at - 40) / 160));
+            // (the paper's outermost pixels are 40 to 200 across and to 270 down: its edges are half a pixel farther out)
+            assertEquals("the top at " + at, top - 0.5f, y(outline, 0, p), 2.5f);
+            assertEquals("the right side", 200.5f, x(outline, 1, p), 2.5f);
+            assertEquals("the foot", 270.5f, y(outline, 2, p), 2.5f);
+            assertEquals("the left side", 39.5f, x(outline, 3, p), 2.5f);
+        }
+    }
+
+    @Test
+    public void anOpenBooksPageEndsAtTheFoldEvenWithAFingerOnIt() {
+        // two pages of paper, the fold a dark valley at x = 170; a finger lies over it; the model is 8 pixels off
+        byte[] gray = picture((px, py) -> px >= 30 && py >= 40 && py <= 280);
+        for (int d = 0; d <= 4; d++) { ink(gray, 170 - d, 170 - d, 40, 280, 120 + 20 * d); ink(gray, 170 + d, 170 + d, 40, 280, 120 + 20 * d); }
+        ink(gray, 160, 239, 130, 150, 130);
+        float[] outline = new PageOutline(W, H).trace(gray, corners(30, 40, 178, 40, 178, 280, 30, 280));
+        for (int p = 0; p < PageOutline.POINTS; p++) assertEquals("the fold", 168, x(outline, 1, p), 3.5f);
+    }
+
+    @Test
+    public void aPageThatRunsOffThePictureIsOutlinedToThePicturesRim() {
+        // the page's top is out of the picture; staff lines and a long rest's bar lie where the model put the corners
+        byte[] gray = picture((px, py) -> px >= 30 && px <= 210 && py <= 250);
+        for (int line = 0; line < 5; line++) ink(gray, 45, 195, 24 + 5 * line, 24 + 5 * line, INK);
+        ink(gray, 70, 150, 32, 36, INK);
+        float[] outline = new PageOutline(W, H).trace(gray, corners(30, 34, 210, 30, 210, 250, 30, 250));
+        for (int p = 0; p < PageOutline.POINTS; p++) assertEquals("the top", 0, y(outline, 0, p), 2f);
+    }
+
+    // --- OutlineFollower -------------------------------------------------------------------------
+
+    private static final Random CHANCE = new Random(7);
+
+    private static float[] square(float left, float tremble) {
+        float[] outline = new float[8 * PageOutline.POINTS];
+        for (int s = 0; s < 4; s++) for (int p = 0; p < PageOutline.POINTS; p++) {
+            float t = p / (PageOutline.POINTS - 1f), u = s == 0 ? t : s == 1 ? 1 : s == 2 ? 1 - t : 0, v = s == 0 ? 0 : s == 1 ? t : s == 2 ? 1 : 1 - t;
+            outline[2 * (s * PageOutline.POINTS + p)] = left + 0.5f * u + tremble * (CHANCE.nextFloat() - 0.5f);
+            outline[2 * (s * PageOutline.POINTS + p) + 1] = 0.2f + 0.6f * v + tremble * (CHANCE.nextFloat() - 0.5f);
+        }
+        return outline;
+    }
+
+    private static float farthest(float[] one, float[] other) {
+        float far = 0;
+        for (int k = 0; k < one.length; k++) far = Math.max(far, Math.abs(one[k] - other[k]));
+        return far;
+    }
+
+    @Test
+    public void onAPageHeldStillTheOutlineIsCalmerThanWhatIsSeen() {
+        OutlineFollower follower = new OutlineFollower(W, H);
+        float[] seen = square(0.2f, 0.004f), shown = follower.next(seen, 0);
+        float seenMoves = 0, shownMoves = 0;
+        for (int frame = 1; frame < 60; frame++) {
+            float[] nextSeen = square(0.2f, 0.004f), nextShown = follower.next(nextSeen, frame / 30.0);
+            seenMoves += farthest(nextSeen, seen);
+            shownMoves += farthest(nextShown, shown);
+            seen = nextSeen;
+            shown = nextShown;
+        }
+        assertTrue(shownMoves + " of " + seenMoves, shownMoves < 0.4f * seenMoves);
+    }
+
+    @Test
+    public void aPageThatJumpsIsCaughtWithinATenthOfASecond() {
+        OutlineFollower follower = new OutlineFollower(W, H);
+        for (int frame = 0; frame < 10; frame++) follower.next(square(0.2f, 0), frame / 30.0);
+        float[] there = square(0.3f, 0), shown = null;
+        for (int frame = 10; frame < 13; frame++) shown = follower.next(there, frame / 30.0);
+        assertTrue("still " + farthest(shown, there) + " off", farthest(shown, there) < 0.005f);
+    }
+
+    @Test
+    public void aSideMisreadForAMomentIsNotShownButOneThatStaysIs() {
+        OutlineFollower follower = new OutlineFollower(W, H);
+        float[] right = square(0.2f, 0), wrong = right.clone();
+        for (int p = 0; p < PageOutline.POINTS; p++) wrong[2 * (PageOutline.POINTS + p)] += 0.15f; // the right side, farther out
+        for (int frame = 0; frame < 10; frame++) follower.next(right, frame / 30.0);
+        assertTrue("shown after two frames", farthest(follower.next(wrong, 10 / 30.0), right) < 0.002f && farthest(follower.next(wrong, 11 / 30.0), right) < 0.002f);
+        assertTrue("and gone again", farthest(follower.next(right, 12 / 30.0), right) < 0.002f);
+        float[] shown = null;
+        for (int frame = 13; frame < 20; frame++) shown = follower.next(wrong, frame / 30.0);
+        assertTrue("a side that stays is shown", farthest(shown, wrong) < 0.005f);
+    }
+
+    @Test
+    public void theOutlineStaysThroughAMissedFrameAndGoesWhenThePageHasGone() {
+        OutlineFollower follower = new OutlineFollower(W, H);
+        assertNull("nothing seen yet", follower.next(null, 0));
+        follower.next(square(0.2f, 0), 0.1);
+        assertNotNull("one frame missed", follower.next(null, 0.14));
+        assertNull("gone", follower.next(null, 0.5));
+    }
+
+    // --- FrameReader -----------------------------------------------------------------------------
+
+    // An upright picture 480 x 640, red in its top left quarter and dark elsewhere, as the camera hands it on when it has
+    // to be turned `turn` degrees clockwise to stand upright, with some bytes to spare at the end of each row.
+    private static ByteBuffer frame(int turn, int stride) {
+        boolean sideways = turn % 180 != 0;
+        int wide = sideways ? 640 : 480, high = sideways ? 480 : 640;
+        ByteBuffer pixels = ByteBuffer.allocateDirect(stride * high);
+        for (int r = 0; r < high; r++) for (int c = 0; c < wide; c++) {
+            int x = turn == 0 ? c : turn == 90 ? 479 - r : turn == 180 ? 479 - c : r, y = turn == 0 ? r : turn == 90 ? c : turn == 180 ? 639 - r : 639 - c;
+            pixels.put(r * stride + 4 * c, (byte) (x < 240 && y < 320 ? 200 : 0));
+        }
+        return pixels;
+    }
+
+    @Test
+    public void aFrameIsTurnedUprightWhicheverWayThePhoneIsHeld() {
+        byte[] first = null;
+        for (int turn : new int[] { 0, 90, 180, 270 }) {
+            boolean sideways = turn % 180 != 0;
+            int wide = sideways ? 640 : 480, high = sideways ? 480 : 640, stride = 4 * wide + 64;
+            FrameReader reader = new FrameReader();
+            FloatBuffer model = FloatBuffer.allocate(3 * FrameReader.MODEL * FrameReader.MODEL);
+            reader.read(frame(turn, stride), stride, wide, high, turn, model);
+            assertEquals(240, reader.width);
+            assertEquals(320, reader.height);
+            assertEquals("top left, turned " + turn, (200 * 77) >> 8, reader.gray[80 * 240 + 60] & 0xff);
+            for (int elsewhere : new int[] { 80 * 240 + 180, 240 * 240 + 60, 240 * 240 + 180 }) assertEquals("elsewhere, turned " + turn, 0, reader.gray[elsewhere]);
+            assertEquals("the model's red", (200 / 255f - 0.485f) / 0.229f, model.get(3 * (56 * FrameReader.MODEL + 56)), 0.001f);
+            assertEquals("the model's red elsewhere", -0.485f / 0.229f, model.get(3 * (56 * FrameReader.MODEL + 170)), 0.001f);
+            if (first == null) first = reader.gray; else assertArrayEquals("turned " + turn, first, reader.gray);
+        }
+    }
+}

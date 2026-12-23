@@ -10,7 +10,8 @@
 //   - New piece: the keyboard comes up and stays, takes what is typed, and the buttons come back once it goes
 //     (Dec 22, 2026: it closed at once inside the Android app and nowhere else);
 //   - the camera (ScannerCameraPlugin.kt): it opens; photos taken as fast as the button allows are all kept, in
-//     order, upright; one taken just before Done is kept too; the camera opens again afterwards.
+//     order, upright; one taken just before Done is kept too; the page is looked for in its frames (the page-corner
+//     model runs); the camera opens again afterwards.
 
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -150,7 +151,10 @@ async function tryTheCamera() {
   }
   await until(`/kept after/.test(document.querySelector('.scanner-camera-tip').textContent) && /^3 pages/.test(document.querySelector('.scanner-camera-count').textContent)`, 60000);
   takePicture('three-photos');
-  console.log(`  ${await inPage(`document.querySelector('.scanner-camera-tip').textContent`)}`);
+  const said = await inPage(`document.querySelector('.scanner-camera-tip').textContent`);
+  console.log(`  ${said}`);
+  // (the emulated camera shows no page; that the looking runs at all, model and frames together, can only be seen here)
+  check('the camera\'s frames are looked at for the page', Number(/outline: (\d+) looks a second/.exec(said)?.[1]) > 0);
   // One more, and Done at once.
   await tap('.scanner-shutter');
   await wait(150);

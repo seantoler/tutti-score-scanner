@@ -2,11 +2,12 @@
 //
 // The camera's picture is drawn by Android behind the web page, and the page leaves a window open where the
 // camera screen's picture box is (app/js/standalone-host.js, openNativeCamera). Over the picture, still behind the
-// page, lies the level guide (LevelView). Everything else on the screen is the page's own.
+// page, lie the outline round the page it finds (PageLooker, OutlineView) and the level guide (LevelView).
+// Everything else on the screen is the page's own.
 //
 // What the page can ask:
 //   requestPermissions()         asks the person for the camera (every Capacitor plugin has this): { camera: 'granted' | … }
-//   start({ x, y, width, height, colors })  shows the picture in that box (the page's own pixels) and answers
+//   start({ x, y, width, height, colors, outline })  shows the picture in that box (the page's own pixels) and answers
 //                                { width, height (of the photos), testBuild }
 //   place({ x, y, width, height })  the box moved
 //   shoot()                      takes a photo; answers { id, focusWait } once the picture is taken and the phone
@@ -14,6 +15,7 @@
 //   photo({ id })                answers { path, width, height } once that photo is written to the app's cache
 //   forget({ path })             the page has the photo: the file goes
 //   focusAt({ x, y })            focuses there (shares of the picture) for a moment; answers { worked }
+//   looks()                      how the looking for the page goes: { perSecond, milliseconds, found }, or {} before the first
 //   stop()                       closes the camera, once the photos being taken are written
 //
 // A photo is the camera's full resolution, 4:3. It is taken at once when the picture is in focus; while the lens is
@@ -34,6 +36,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.util.Size
 import android.view.OrientationEventListener
 import android.view.Surface
 import android.view.View
@@ -47,6 +50,7 @@ import androidx.camera.core.AspectRatio
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
+import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
@@ -91,6 +95,9 @@ class ScannerCameraPlugin : Plugin() {
     private var capture: ImageCapture? = null
     private var holder: FrameLayout? = null
     private var picture: PreviewView? = null
+    private val lookingThread = Executors.newSingleThreadExecutor()
+    private var looking: ImageAnalysis? = null
+    private var looker: PageLooker? = null
     private var turning: OrientationEventListener? = null
     private var orientationBefore = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private val shots = HashMap<Int, Shot>()
@@ -131,9 +138,11 @@ class ScannerCameraPlugin : Plugin() {
             colors = readColors(call.getObject("colors"))
             quarterTurns = screenTurn()
         }
+        val outline = readOutline(call.getObject("outline"))
         val box = FrameLayout(context).apply {
             keepScreenOn = true
             addView(view, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
+            if (outline != null) addView(outline, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             if (level.works) addView(level, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         }
         holder = box
@@ -150,7 +159,7 @@ class ScannerCameraPlugin : Plugin() {
         asking.addListener({
             if (holder !== box) return@addListener call.reject("The camera was closed.")
             try {
-                bind(asking.get(), view, level)
+                bind(asking.get(), view, level, outline)
                 call.resolve(facts())
             } catch (error: Exception) {
                 Log.e(TAG, "The camera couldn't start", error)
@@ -168,7 +177,7 @@ class ScannerCameraPlugin : Plugin() {
     }
 
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun bind(cameras: ProcessCameraProvider, view: PreviewView, level: LevelView) {
+    private fun bind(cameras: ProcessCameraProvider, view: PreviewView, level: LevelView, outline: OutlineView?) {
         val turn = screenTurn()
         val fourToThree = AspectRatioStrategy(AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_AUTO)
         val showing = Preview.Builder()
@@ -195,7 +204,15 @@ class ScannerCameraPlugin : Plugin() {
             .build()
         cameras.unbindAll()
         preview.surfaceProvider = view.surfaceProvider
-        val opened = cameras.bindToLifecycle(activity, CameraSelector.DEFAULT_BACK_CAMERA, preview, photos)
+        val frames = outline?.let { lookForThePage(it, turn, fourToThree) }
+        val opened = try {
+            cameras.bindToLifecycle(activity, CameraSelector.DEFAULT_BACK_CAMERA, *listOfNotNull(preview, photos, frames).toTypedArray())
+        } catch (error: IllegalArgumentException) {
+            // A phone whose camera can't do all three at once: the photos matter more than the outline.
+            Log.w(TAG, "No outline on this phone", error)
+            cameras.bindToLifecycle(activity, CameraSelector.DEFAULT_BACK_CAMERA, preview, photos)
+        }
+        looking = frames
         provider = cameras
         camera = opened
         capture = photos
@@ -222,15 +239,49 @@ class ScannerCameraPlugin : Plugin() {
         }.also { if (it.canDetectOrientation()) it.enable() }
     }
 
+    // The camera's small frames, looked at for the page's outline.
+    private fun lookForThePage(outline: OutlineView, turn: Int, fourToThree: AspectRatioStrategy): ImageAnalysis {
+        val watching = PageLooker(context.applicationContext) { points, wide, high -> main.post { outline.show(points, wide, high) } }
+        looker = watching
+        return ImageAnalysis.Builder()
+            .setResolutionSelector(
+                ResolutionSelector.Builder()
+                    .setAspectRatioStrategy(fourToThree)
+                    .setResolutionStrategy(ResolutionStrategy(FRAME, ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER))
+                    .build(),
+            )
+            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+            .setTargetRotation(turn)
+            .build()
+            .also { it.setAnalyzer(lookingThread, watching) }
+    }
+
+    @PluginMethod
+    fun looks(call: PluginCall) {
+        val facts = looker?.facts ?: return call.resolve(JSObject())
+        call.resolve(JSObject().put("perSecond", facts.perSecond).put("milliseconds", facts.milliseconds).put("found", facts.found))
+    }
+
     private fun screenTurn() = bridge.webView.display?.rotation ?: Surface.ROTATION_0
 
+    // A color of the style sheet: [red, green, blue, opacity].
+    private fun color(from: JSObject?, name: String): Int? {
+        val parts = from?.optJSONArray(name) ?: return null
+        if (parts.length() < 3) return null
+        return Color.argb((parts.optDouble(3, 1.0) * 255).toInt(), parts.getInt(0), parts.getInt(1), parts.getInt(2))
+    }
+
     private fun readColors(from: JSObject?): LevelColors? {
-        fun color(name: String): Int? {
-            val parts = from?.optJSONArray(name) ?: return null
-            if (parts.length() < 3) return null
-            return Color.argb((parts.optDouble(3, 1.0) * 255).toInt(), parts.getInt(0), parts.getInt(1), parts.getInt(2))
-        }
-        return LevelColors(color("mark") ?: return null, color("level") ?: return null, color("shade") ?: return null)
+        val mark = color(from, "mark") ?: return null
+        val level = color(from, "level") ?: return null
+        val shade = color(from, "shade") ?: return null
+        return LevelColors(mark, level, shade)
+    }
+
+    private fun readOutline(from: JSObject?): OutlineView? {
+        val line = color(from, "color") ?: return null
+        return OutlineView(context, line, from?.optDouble("thickness", 3.0)?.toFloat() ?: 3f)
     }
 
     // --- The box ---------------------------------------------------------------------------------
@@ -388,6 +439,10 @@ class ScannerCameraPlugin : Plugin() {
         turning?.disable()
         turning = null
         provider?.unbindAll()
+        looking?.clearAnalyzer()
+        looking = null
+        looker?.let { watching -> lookingThread.execute { watching.close() } }
+        looker = null
         camera = null
         capture = null
         focusState = null
@@ -401,12 +456,15 @@ class ScannerCameraPlugin : Plugin() {
     override fun handleOnDestroy() {
         takeDown()
         writer.shutdown()
+        lookingThread.shutdown()
         super.handleOnDestroy()
     }
 
     private companion object {
         const val TAG = "ScannerCamera"
         const val JPEG_QUALITY = 95
+        /** The small frames the outline is found in. */
+        val FRAME = Size(640, 480)
         /** The longest a photo waits for the lens, in milliseconds. */
         const val FOCUS_WAIT = 1000L
         /** A tapped spot is kept in focus this many seconds; then the camera follows the picture again. */

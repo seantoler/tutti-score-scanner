@@ -1386,3 +1386,42 @@ at the pages' edges. A table about as bright as the paper is not told from it, a
 **Checks:** `npm test` 171 pass (four new; one older test, which counted the dark table above the sheet as print, now looks
 for it to be gone). `npm run check` 10/10, every PDF the same byte for byte; `check:model` 12/12; the ruler 24 of 25, the same page
 missing as before (iktn6 p. 2).
+
+## Dec 23, 2026: the live outline (Android app, native plan phase 3)
+
+**How it works.** Android hands the camera's small frames (640 x 480) to the app. `FrameReader` turns each upright and makes it
+small; the page-corner model (the one from the `?pagemodel` trial) finds four corners; `PageOutline` then follows the page's real
+edges from there, curl included, and tells a cut edge from the fold of a book and from a page that runs off the picture;
+`OutlineFollower` keeps the result calm on a page held still and quick on one that moves; `OutlineView` draws it. The last two
+steps are plain Java, so the same files were measured on a computer.
+
+**The measuring kit.** Eight of Sean's clips from the Pixel 6 (loose page and books; wood, black mat, white table; in hand, one
+page and open spreads). 80 frames, evenly spaced; five were left out where a hand hides the page or no page is whole, or while a
+page is turned. References for the other 75: cut edges by a slower tracer on frames twice as large, each looked at; both ends of
+every fold marked by hand on close-ups. The slower tracer uses the same idea as the app's, so for cut edges the reference is
+checked by eye, not independent. Off by: the distance from the outline to the reference, in percent of the picture's longer side.
+
+| 75 frames | typical point | frames with 95 in 100 points within 1% | within 2% |
+| --- | --- | --- | --- |
+| the model's four corners alone | 0.29% | 26 | 59 |
+| with the edges followed | 0.06% | 67 (89%) | 71 |
+
+**The pass mark (95 in 100 frames within 1%) is missed.** The eight frames: the fold 1.0 to 1.5% off (clip 6 at 4.5, 7 and 14.5 s;
+clip 7 at 14.5 s); the model's own corners far off (clip 5 at 1.5 s, clip 6 at 2 s, clip 7 at 1.5 s, by 7 to 17%); the loose stack
+of pages at the book's side taken for the page's edge in part (clip 8 at 8 s, 2.5%). The settings were chosen on these same frames;
+61 other frames from the clips were only looked at, before the last change to the tracer: one plainly wrong (clip 7 at 11.5 s,
+again the model's corner), and none scored.
+
+**In motion** (every frame of the eight clips, 4,846 in all, 30 a second):
+
+- held still, the outline trembles by 0.07 to 0.11% of the picture from frame to frame (as seen: 0.18 to 0.23%);
+- moving, it is behind what was just seen by 0.04 to 0.08% (typical), with the page moving 0.35 to 0.69% a frame;
+- after a jump of a tenth of the picture it is there with the next frame looked at. (The pass mark is 0.3 s. On a phone each look
+  takes time as well, which these numbers leave out.)
+
+**Not measured here:** how many looks a second the Pixel 6 manages. The test build says so under the picture after each photo, and
+in the test log.
+
+**Tests:** 8 new (`OutlineTest.java`, made-up pictures), run on GitHub with every build; the emulated phone checks that the frames are
+looked at (its camera shows no page). One of the new tests showed the tracer placing strong edges 2 px too far out; mended, the
+typical distance fell from 0.16% to 0.06%.

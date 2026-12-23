@@ -259,11 +259,12 @@ function pickPhotos({ camera } = {}) {
 // page clear there and nowhere else. The box's place on the screen is handed to the camera,
 // and handed again whenever the box moves or changes size.
 //
-// Android also draws the level guide over the picture: two crosses that meet when the phone is
-// flat above the page. Its colors come from scanner.css (.scanner-camera-native).
+// Android also draws, over the picture, the outline round the page it finds (PageLooker.kt) and the
+// level guide: two crosses that meet when the phone is flat above the page. Their colors come from
+// scanner.css (.scanner-camera-native).
 //
-// It has no frame() yet, so the screen leaves the live outline and Auto out: they are drawn by
-// Android too, in the native plan's phases 3 and 4.
+// It has no frame(), so the screen draws no outline of its own and leaves Auto out: Auto comes with the
+// native plan's phase 4.
 
 const callCamera = (method, options) => callPlugin('ScannerCamera', method, options);
 
@@ -304,7 +305,8 @@ async function openNativeCamera() {
       const style = getComputedStyle(view);
       const colors = { mark: colorParts(style.color), level: colorParts(style.outlineColor), shade: colorParts(style.textDecorationColor) };
       document.documentElement.setAttribute('data-native-camera', '');
-      started = callCamera('start', { ...place, colors }).then((facts) => {
+      const outline = { color: colorParts(style.stroke), thickness: parseFloat(style.strokeWidth) || 3 };
+      started = callCamera('start', { ...place, colors, outline }).then((facts) => {
         camera.testBuild = facts.testBuild;
         return facts;
       });
@@ -333,7 +335,8 @@ async function openNativeCamera() {
     const blob = await (await fetch(capacitor.convertFileSrc(path))).blob();
     callCamera('forget', { path }).catch(() => {});
     const photo = new File([blob], `photo-${Date.now()}.jpg`, { type: 'image/jpeg' });
-    photo.shot = { width, height, focusWait };
+    const looks = await callCamera('looks').catch(() => ({}));
+    photo.shot = { width, height, focusWait, ...(looks.perSecond ? { looks } : {}) };
     return photo;
   }
 

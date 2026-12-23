@@ -51,6 +51,8 @@ android {
             signingConfig signingConfigs.testBuilds
             manifestPlaceholders = [appLabel: "Tutti Score Scanner"]
             matchingFallbacks = ['debug']
+            // (ONNX Runtime comes once for each kind of processor: today's phones, and the emulated phone on GitHub)
+            ndk { abiFilters 'arm64-v8a', 'x86_64' }
         }
         release {
             minifyEnabled true
@@ -70,6 +72,8 @@ dependencies {
     implementation "androidx.camera:camera-camera2:$rootProject.ext.cameraxVersion"
     implementation "androidx.camera:camera-lifecycle:$rootProject.ext.cameraxVersion"
     implementation "androidx.camera:camera-view:$rootProject.ext.cameraxVersion"
+    // runs the page-corner model on the phone, for the camera's outline (PageCorners.kt)
+    implementation "com.microsoft.onnxruntime:onnxruntime-android:$rootProject.ext.onnxRuntimeVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"

@@ -19,3 +19,6 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+
+# ONNX Runtime's own code is called by name from its C++ side: it must keep its names.
+-keep class ai.onnxruntime.** { *; }

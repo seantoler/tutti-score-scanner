@@ -1495,9 +1495,12 @@
   box-shadow: 0 0 0 100vmax var(--scanner-camera-ground);
 }
 
-/* The level guide is drawn by Android, which reads its three colors here
-   (standalone-host.js, openNativeCamera): the crosses, the level cross, the dark edge. */
+/* The outline round the page and the level guide are drawn by Android, which reads their looks here
+   (standalone-host.js, openNativeCamera): the outline's line, as in the browser; the crosses, the level
+   cross, the dark edge. */
 .score-scanner .scanner-camera-native {
+  stroke: var(--scanner-outline);
+  stroke-width: var(--scanner-outline-line);
   color: var(--scanner-level-mark);
   outline-color: var(--scanner-level-met);
   text-decoration-color: var(--scanner-level-shade);

@@ -49,7 +49,8 @@
 //                          takePhoto(whenTaken) → Promise of the photo (a Blob, as large as the device
 //                            gives); a camera that can calls whenTaken() as soon as the picture is taken
 //                            and the next may be, before the photo itself is ready. The photo may carry
-//                            shot: { width, height, focusWait (milliseconds spent waiting for the lens) },
+//                            shot: { width, height, focusWait (milliseconds spent waiting for the lens), looks (how a
+//                            native camera's looking for the page went: { perSecond, milliseconds, found }) },
 //                          frame({ longSide } | { centerSize }) → { rgba, width, height } or null: a small
 //                            copy of what the camera sees now, or its middle at full size (optional),
 //                          focusAt(x, y) → Promise of true if the camera focused there; x, y are
