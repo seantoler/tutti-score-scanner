@@ -233,22 +233,23 @@ public final class PageOutline {
 
     /**
      * Whether a side of an outline (0 top, 1 right, 2 bottom, 3 left) lies on the picture's rim although the page does not
-     * reach it: at the rim itself most of the picture is darker than the page's paper.
+     * reach it: from most of its places the paper begins only farther in, with a clear step. (A facing page that lies in
+     * shade is darker than this one too, but has no such step.)
      */
     public boolean offTheRim(float[] outline, int side) {
         float rim = 0.012f * shorter, middleX = 0, middleY = 0;
-        int on = 0, dark = 0, count = outline.length / 2;
+        int on = 0, table = 0, count = outline.length / 2;
         for (int p = 0; p < count; p++) { middleX += outline[2 * p] * (width - 1) / count; middleY += outline[2 * p + 1] * (height - 1) / count; }
         for (int p = 1; p < POINTS - 1; p++) {
             float x = outline[2 * (side * POINTS + p)] * (width - 1), y = outline[2 * (side * POINTS + p) + 1] * (height - 1);
             if (x >= rim && y >= rim && x <= width - 1 - rim && y <= height - 1 - rim) continue;
             on++;
-            // the paper: the brightest of some places on the way to the page's middle (one alone may be print)
-            float paper = 0;
-            for (float t = 0.2f; t <= 0.61f; t += 0.1f) paper = Math.max(paper, at(clean, x + t * (middleX - x), y + t * (middleY - y)));
-            if (at(clean, x, y) < STILL_PAPER * paper) dark++;
+            // on the way to the page's middle: the clearest step from darker to paper
+            float far = (float) Math.hypot(middleX - x, middleY - y), ix = (middleX - x) / far, iy = (middleY - y) / far, gap = WINDOW * shorter, clearest = 0;
+            for (float d = gap; d < FOLD_REACH * shorter; d += 2) clearest = Math.max(clearest, at(clean, x + (d + gap) * ix, y + (d + gap) * iy) - at(clean, x + (d - gap) * ix, y + (d - gap) * iy));
+            if (clearest >= CLEAR) table++;
         }
-        return on > POINTS / 2 && dark > on / 2;
+        return on > POINTS / 2 && table > on / 2;
     }
 
     /** Whether an outline crosses itself anywhere. */

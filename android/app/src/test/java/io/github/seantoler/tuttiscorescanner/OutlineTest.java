@@ -95,6 +95,19 @@ public class OutlineTest {
         edges.look(picture((px, py) -> px >= 40 && px <= 200 && py >= 20 && py <= 270));
         assertTrue("the page has come in", edges.offTheRim(onTheRim, 0));
         assertFalse("a side that is not on the rim", edges.offTheRim(onTheRim, 2));
+        // a facing page lying in shade, darker little by little up to the rim, is no table
+        byte[] shaded = picture((px, py) -> px >= 40 && px <= 200 && py <= 270);
+        for (int y = 0; y < 60; y++) ink(shaded, 40, 200, y, y, PAPER - 60 + y);
+        edges.look(shaded);
+        assertFalse("paper in shade", edges.offTheRim(onTheRim, 0));
+    }
+
+    @Test
+    public void aSideTheModelPutsOnTheRimIsLookedForInside() {
+        // the page's top is 18 pixels in from the rim, and the model says the rim from the first look on
+        byte[] gray = picture((px, py) -> px >= 40 && px <= 200 && py >= 18 && py <= 270);
+        float[] outline = new PageKeeper(W, H).next(gray, corners(40, 2, 200, 2, 200, 270, 40, 270), 0);
+        assertEquals("the top", 18, y(outline, 0, PageOutline.POINTS / 2), 2.5f);
     }
 
     // --- PageKeeper ------------------------------------------------------------------------------
