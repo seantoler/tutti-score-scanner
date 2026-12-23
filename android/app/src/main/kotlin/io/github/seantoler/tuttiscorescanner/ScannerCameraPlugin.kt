@@ -234,7 +234,7 @@ class ScannerCameraPlugin : Plugin() {
 
     // The camera's small frames, looked at for the page's outline.
     private fun lookForThePage(outline: OutlineView, turn: Int, fourToThree: AspectRatioStrategy): ImageAnalysis {
-        val watching = PageLooker(context.applicationContext) { points, wide, high -> main.post { outline.show(points, wide, high) } }
+        val watching = PageLooker(context.applicationContext) { points, wide, high, frameAt -> main.post { outline.show(points, wide, high, frameAt) } }
         looker = watching
         return ImageAnalysis.Builder()
             .setResolutionSelector(

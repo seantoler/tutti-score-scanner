@@ -6,7 +6,8 @@
 //   - held still, each new outline moves the shown one only a little; the faster the page moves, the more, up to all the
 //     way at once;
 //   - one side that suddenly stands somewhere else, while the others stay with the page, is not believed until AGREE frames
-//     in a row have put it there; until then it moves along with the rest;
+//     in a row have put it there; until then it moves along with the rest, and the sides are joined at the corners again
+//     (left as they were, they stuck out past each other: Sean's screen recording, Dec 23, 2026);
 //   - the outline goes when no page was seen for GONE seconds.
 //
 // In plain Java, with nothing of Android in it, so that it can be measured on a computer on frames from real clips.
@@ -78,8 +79,31 @@ public final class OutlineFollower {
             next[2 * p] = shown[2 * p] + (float) share * x;
             next[2 * p + 1] = shown[2 * p + 1] + (float) share * y;
         }
+        for (int s = 0; s < 4; s++) join(next, s, along);
         shown = next;
         return shown;
+    }
+
+    // Side s and the next one end in one corner: where the lines through their ends cross, or halfway between those ends when
+    // that is far off. Each side is moved onto its corner by less and less toward its other end, so it keeps its curve.
+    private void join(float[] outline, int s, int along) {
+        int one = 2 * s * along, end = one + 2 * along - 2, next = 2 * ((s + 1) % 4) * along, last = next + 2 * along - 2;
+        float gapX = outline[next] - outline[end], gapY = outline[next + 1] - outline[end + 1], gap = far(gapX, gapY);
+        if (gap < 1e-6f) return;
+        float ux = outline[end] - outline[one], uy = outline[end + 1] - outline[one + 1], vx = outline[last] - outline[next], vy = outline[last + 1] - outline[next + 1];
+        float cross = ux * vy - uy * vx, x = outline[end] + gapX / 2, y = outline[end + 1] + gapY / 2;
+        if (cross != 0) {
+            float on = (gapX * vy - gapY * vx) / cross, atX = outline[end] + on * ux, atY = outline[end + 1] + on * uy;
+            if (far(atX - x, atY - y) <= 2 * gap) { x = atX; y = atY; }
+        }
+        float endX = x - outline[end], endY = y - outline[end + 1], nextX = x - outline[next], nextY = y - outline[next + 1];
+        for (int p = 0; p < along; p++) {
+            float share = p / (float) (along - 1);
+            outline[one + 2 * p] += share * endX;
+            outline[one + 2 * p + 1] += share * endY;
+            outline[next + 2 * p] += (1 - share) * nextX;
+            outline[next + 2 * p + 1] += (1 - share) * nextY;
+        }
     }
 
     /** Starts afresh. */

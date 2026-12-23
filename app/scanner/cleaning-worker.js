@@ -27,7 +27,7 @@
 //
 //   { type: 'warm', job, hostModel }   load the flattening model now (nothing to do with hostModel: the host has its own). Answer: { type: 'warmed', job, usedModel }.
 //   { type: 'pdf', job, pages, mode }
-//       pages: every cleaned page's data, in order; mode 'gray' or 'bw'.
+//       pages: every cleaned page's data, in order; mode 'color' or 'bw'.
 //       Answer: { type: 'pdf', job, pdf (a Blob) }, with 'progress' messages on the way.
 //   { type: 'preview', job, page, staffWidths, shrink }
 //       → { type: 'previewed', job, preview }   the page drawn again when the
@@ -380,7 +380,7 @@ async function turn(message) {
 }
 
 // The piece's PDF: every page drawn at its full size, the staves the same width on each.
-//   mode 'gray': 300 dpi with soft shading kept, and printed color where a page has it.
+//   mode 'color': 300 dpi with soft shading kept, and printed color where a page has it.
 //   mode 'bw': 600 dpi, pure black and white (no color: a tinted box prints as white paper with its print).
 async function makePdf(message) {
   const { job, pages, mode, properties } = message;

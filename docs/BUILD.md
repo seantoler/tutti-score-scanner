@@ -10,7 +10,7 @@ The screens approved on the Doop canvas "Tutti Score Scanner" (page "Phone scree
 | 5.2 | The piece's page: rename by tapping the title (dotted underline), details rows, Edit details link, pages box that scrolls on its own, ⋯ with Delete piece (asks first; Sean, Dec 14, 2026: a warning, not Undo and a Trash) | 3b, 3e, 3f | ⋯ Delete piece done Dec 14 |
 | 6.1 | Viewer: Cleaned and Photo tabs, swipe, pinch to zoom; Done and Edit pages on the left | 4 | |
 | 6.2 | Edit details; Edit pages (reorder, turn, touch up, ⋯ Retake and Delete page with Undo, + Add pages menu, settings, long lists scrolling above them) | 6, 5, 5b, 5c | |
-| 7 | Export ▾: Send to an app…, Save to Downloads (a toast says where), Print, Grayscale or Black and white (the menu stays open) | 3c | Done early (Dec 7, 2026), so pages can be judged as PDFs |
+| 7 | Export ▾: Send to an app…, Save to Downloads (a toast says where), Print, Color or Black and white (the menu stays open) | 3c | Done early (Dec 7, 2026), so pages can be judged as PDFs |
 | 7b | Camera that stays open: Take photos opens it, the round button takes photos one after another, the last page and "3 pages · 1 cleaning" at the lower left, Done | 7 | Built (Dec 7, 2026); needs Sean's phone |
 | 7c | Camera: focus (kept in focus by itself, tap to focus with a ring, a photo waits for focus), the page outlined live with messages, Auto capture | 7b (draft: built at Sean's word, to be approved) | Built (Dec 7, 2026); needs Sean's phone |
 | 8 | Settings (storage and removing originals, backup and restore, defaults, two-page order), device tests, GitHub Pages | not drawn yet | |
@@ -26,7 +26,7 @@ The engine's own phase (3: one engine, both tunings, the automated check, speed 
 
 ## Notes on 7 (built ahead of 5.2 to 6.2, Dec 7, 2026)
 
-- The PDF is made in the cleaning worker from the pages' kept pixels (no cleaning again): 300 dpi grayscale, or 600 dpi black and white. It is started as soon as Export's menu opens, because a phone only lets the Share menu open shortly after a tap. If the phone still refuses the Share menu, the PDF is saved to Downloads instead and a message says so.
+- The PDF is made in the cleaning worker from the pages' kept pixels (no cleaning again): 300 dpi in color (grayscale on a page without any), or 600 dpi black and white. It is started as soon as Export's menu opens, because a phone only lets the Share menu open shortly after a tap. If the phone still refuses the Share menu, the PDF is saved to Downloads instead and a message says so.
 - The kind of pages chosen is kept while the app is open; Settings (step 8) will keep it for good.
 - Print on a phone opens the PDF in its own tab, where the browser's Print is; on a computer the print dialog opens directly.
 - The host's `exportPdf` takes a third argument, the way out: 'share', 'save' or 'print' (host-contract.js).
@@ -194,7 +194,7 @@ Sean, with a piece called "When I Get My Name In Lights (One Core)": the title r
 Sean, after getting a piece off the iPad: each photo had to be saved by hand, one after another, and then the PDF ("a terrible hassle"). For testing there is now one more entry in the Export menu, shown where "Save the photos" is shown (with `?originals` in the address, and always in the Android app): **Save photos and PDF together**. It puts every photo of the piece, as it was taken, and the piece's PDF into one `.zip` file named after the piece.
 
 - **Where the file goes.** On an iPad or iPhone the Share menu opens with the one file, where Safari lets a `.zip` through it; from there "Save to Files", Google Drive or AirDrop takes it in one step. Everywhere else it goes to Downloads (Chrome on Android does not share `.zip` files; the Android app writes to Downloads as it does for the photos).
-- **Nothing is changed on the way.** The photos are the stored files, byte for byte, and the PDF is the one Export makes (grayscale or black and white, whichever is ticked). The `.zip` only stores them; it does not squeeze them again.
+- **Nothing is changed on the way.** The photos are the stored files, byte for byte, and the PDF is the one Export makes (color or black and white, whichever is ticked). The `.zip` only stores them; it does not squeeze them again.
 - **Nothing leaves the device** unless Sean sends the file somewhere himself.
 - The writer is `app/scanner/zip.js` (plain JavaScript, no library). `host.saveFile` takes a third word, `'share'`, to ask for the Share menu where the device can share such a file (`app/scanner/host-contract.js`).
 - Like "Save the photos", this is a testing aid and not part of the designed menu.
