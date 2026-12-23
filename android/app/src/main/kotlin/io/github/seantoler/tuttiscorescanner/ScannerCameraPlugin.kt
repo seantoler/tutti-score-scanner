@@ -272,11 +272,17 @@ class ScannerCameraPlugin : Plugin() {
         return Color.argb((parts.optDouble(3, 1.0) * 255).toInt(), parts.getInt(0), parts.getInt(1), parts.getInt(2))
     }
 
-    private fun readColors(from: JSObject?): LevelColors? =
-        LevelColors(color(from, "mark") ?: return null, color(from, "level") ?: return null, color(from, "shade") ?: return null)
+    private fun readColors(from: JSObject?): LevelColors? {
+        val mark = color(from, "mark") ?: return null
+        val level = color(from, "level") ?: return null
+        val shade = color(from, "shade") ?: return null
+        return LevelColors(mark, level, shade)
+    }
 
-    private fun readOutline(from: JSObject?): OutlineView? =
-        OutlineView(context, color(from, "color") ?: return null, from?.optDouble("thickness", 3.0)?.toFloat() ?: 3f)
+    private fun readOutline(from: JSObject?): OutlineView? {
+        val line = color(from, "color") ?: return null
+        return OutlineView(context, line, from?.optDouble("thickness", 3.0)?.toFloat() ?: 3f)
+    }
 
     // --- The box ---------------------------------------------------------------------------------
 
