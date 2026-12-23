@@ -211,6 +211,22 @@ export function surfaceSums(mean, off, w, h, terms, level, sums) {
   return used;
 }
 
+/** A page with its strokes trimmed: what trimPlainly gives (stroke-edges.js). */
+export function trimmedStrokes(levels, page, w, h, { paper, spread, least, sure, light }, curve) {
+  const run = start(); if (!run) return null;
+  const reach = 6, out = new Uint8Array(w * h);   // (rows looked at above and below)
+  const [near, pageAt, outAt, curveAt] = room(run, [(BAND + 2 * reach) * w * 2, BAND * w, BAND * w, curve.length]);
+  bytesAt(run, curveAt, curve.length).set(curve);
+  for (let y0 = 0; y0 < h; y0 += BAND) {
+    const rows = Math.min(BAND, h - y0), first = Math.max(0, y0 - reach), end = Math.min(h, y0 + rows + reach);
+    new Uint16Array(run.memory.buffer, near, (end - first) * w).set(levels.subarray(first * w, end * w));
+    bytesAt(run, pageAt, rows * w).set(page.subarray(y0 * w, (y0 + rows) * w));
+    for (let k = 0; k < rows; k++) run.trim_row(near + (y0 + k - first) * w * 2, pageAt + k * w, w, h, y0 + k, paper, spread, least, sure, light, curveAt, outAt + k * w);
+    out.set(bytesAt(run, outAt, rows * w), y0 * w);
+  }
+  return out;
+}
+
 /* ---------- the paper's brightness ---------- */
 
 const SMALLER = 4;   // the paper model is this many times smaller than the picture (score-engine.js, paperModel)

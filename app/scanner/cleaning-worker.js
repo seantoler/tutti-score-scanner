@@ -179,7 +179,7 @@ function isBlank(rgba, width, height) {
 function uprightScale(height) {
   return Math.min(1.6, Math.max(0.6, UPRIGHT_HEIGHT / height));
 }
-// The photo at another size, or null where the browser can't make it.
+// The photo (its file, or already opened) at another size, or null where the browser can't make it.
 function scaledCopy(photo, width, height, scale) {
   return createImageBitmap(photo, { resizeWidth: Math.round(width * scale), resizeHeight: Math.round(height * scale), resizeQuality: 'high' }).catch(() => null);
 }
@@ -189,9 +189,11 @@ async function readPhoto(photo) {
   const opened = await createImageBitmap(photo);
   const fullWidth = opened.width;
   const fullHeight = opened.height;
-  // Nearly every photo comes the right way up, so the full-size copy for that is begun at once, in the
-  // background, while the small copy is looked at; a page lying on its side needs another size, made below.
-  const upright = scaledCopy(photo, fullWidth, fullHeight, uprightScale(fullHeight));
+  // A tall photo nearly always is the right way up, so its full-size copy is begun at once, in the background, while
+  // the small copy is looked at. A wide one is as likely a page lying on its side as two pages side by side, and the
+  // two need different sizes: the photo is kept open and its one copy made below, once it is known which.
+  const wide = fullWidth > fullHeight;
+  const early = wide ? null : scaledCopy(photo, fullWidth, fullHeight, uprightScale(fullHeight));
 
   // 1. A small copy, to work out which way up the music is and where the page(s) are.
   const shrink = LAYOUT_COPY_SIDE / Math.max(fullWidth, fullHeight);
@@ -202,15 +204,16 @@ async function readPhoto(photo) {
   const smallContext = smallCanvas.getContext('2d', { willReadFrequently: true });
   smallContext.drawImage(smallBitmap, 0, 0);
   smallBitmap.close();
-  opened.close();
+  if (!wide) opened.close();
   const layout = detectLayout(smallContext.getImageData(0, 0, smallWidth, smallHeight).data, smallWidth, smallHeight);
 
   // 2. The full photo, turned upright, scaled so the page is about 4272 px tall.
   const turnedSideways = layout.rot === 90 || layout.rot === 270;
   const uprightHeight = turnedSideways ? fullWidth : fullHeight;
   let scale = uprightScale(uprightHeight);
-  let begun = await upright;   // (null where it failed, or once it has been used)
-  if (turnedSideways && begun) { begun.close(); begun = null; }
+  let begun = await (wide ? scaledCopy(opened, fullWidth, fullHeight, scale) : early);   // (null where it failed, or once it has been used)
+  if (wide) opened.close();
+  else if (turnedSideways && begun) { begun.close(); begun = null; }
   // The engine is tuned for this size, so it is kept wherever the browser
   // allows it. Where it doesn't (iOS Safari's canvas limit), the canvas
   // comes back blank or throws: try again at a size it allows.

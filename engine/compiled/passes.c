@@ -351,3 +351,51 @@ i32 EXPORT(surface_sums)(const float *mean, const u8 *off, i32 w, i32 h, const d
   }
   return used;
 }
+
+/* stroke-edges.js, trimPlainly: one row of the page with its strokes trimmed. levels, page: the row itself, with the rows
+ * around it before and after (y: which row of the h it is). */
+#define TRIM_FAR 384
+static inline i32 most(i32 a, i32 b) { return a > b ? a : b; }
+static inline i32 fewest(i32 a, i32 b) { return a < b ? a : b; }
+/* One of the four lines through a pixel: where it puts the pixel, its contrast, its lightest, and how much lighter it gets to
+ * both sides before anything darker; stride and the pixels there are to either side of it. */
+typedef struct { i32 stride, before, after, place, contrast, lightest, rise; } Way;
+static inline i32 trim_side(const u16 *at, i32 stride, i32 count, i32 here, i32 bit, i32 *low, i32 *high) {
+  i32 top = here, own = 1;
+  for (i32 k = 1; k <= count; k++) {
+    const i32 level = at[k * stride]; if (level < *low) *low = level; if (level > *high) *high = level;
+    if (level < here - bit) own = 0; else if (own && level > top) top = level;
+  }
+  return top - here;
+}
+static inline i32 trim_way(const u16 *at, Way *way, i32 reach, i32 paper, i32 least, i32 light) {
+  const i32 here = *at; i32 low = here, high = here;
+  way->rise = trim_side(at, -way->stride, fewest(reach, way->before), here, least >> 2, &low, &high);
+  way->rise = fewest(way->rise, trim_side(at, way->stride, fewest(reach, way->after), here, least >> 2, &low, &high));
+  if (high > paper) high = paper;
+  way->contrast = high - low; way->lightest = high;
+  const i32 seen = way->contrast >= least && high >= light;
+  way->place = seen ? TRIM_FAR * (2 * here - low - high) / most(way->contrast, 144) : TRIM_FAR + 1;
+  return seen ? way->contrast : 0;
+}
+void EXPORT(trim_row)(const u16 *levels, const u8 *page, i32 w, i32 h, i32 y, i32 paper, i32 spread, i32 least, i32 sure, i32 light, const u8 *curve, u8 *out) {
+  for (i32 x = 0; x < w; x++) {
+    out[x] = page[x]; if (page[x] > 200) continue;
+    const u16 *at = levels + x; const i32 here = *at, right = w - 1 - x, below = h - 1 - y;
+    Way ways[4] = {
+      { 1, x, right, 0, 0, 0, 0 }, { w, y, below, 0, 0, 0, 0 },
+      { w + 1, fewest(x, y), fewest(right, below), 0, 0, 0, 0 }, { 1 - w, fewest(x, below), fewest(right, y), 0, 0, 0, 0 } };
+    i32 strongest = 0; for (i32 k = 0; k < 4; k++) strongest = most(strongest, trim_way(at, ways + k, k < 2 ? 6 : 4, paper, least, light));
+    if (!strongest) continue;
+    i32 best = TRIM_FAR;
+    for (i32 k = 0; k < 4; k++) {
+      const Way *way = ways + k, *square = ways + (k ^ 1); const i32 middle = 2 * way->rise >= least; if (way->place > TRIM_FAR && !middle) continue;
+      i32 beside = here; for (i32 n = -fewest(3, square->before); n <= fewest(3, square->after); n++) beside = most(beside, at[n * square->stride]);
+      const i32 room = most(1, way->lightest - here), ends = most(0, fewest(beside, way->lightest) - here);
+      if (middle) best = fewest(best, 128 * (least - 2 * fewest(way->rise, least)) / least + TRIM_FAR * ends / room);
+      if (way->place <= TRIM_FAR) best = fewest(best, way->place + 2 * TRIM_FAR * (strongest - fewest(way->contrast, strongest)) * ends / (strongest * room));
+    }
+    best = fewest(best, 640 * (here - sure) / spread);
+    const u8 shade = curve[most(-TRIM_FAR, best) + TRIM_FAR]; if (shade > out[x]) out[x] = shade;
+  }
+}
