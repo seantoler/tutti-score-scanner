@@ -88,7 +88,7 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
   (its arithmetic, tested by `LevelTest.kt`), `PhotoTurn.kt` (which way up a photo is kept, tested by
   `PhotoTurnTest.kt`). The outline round the page: `PageLooker.kt` (frame by frame),
   `PageCorners.kt` (the page-corner model, run by ONNX Runtime) and `OutlineView.kt` (the drawing); its
-  arithmetic is plain Java in `android/app/src/main/java/` (`FrameReader`, `PageOutline`, `OutlineFollower`, `OutlineGlide`,
+  arithmetic is plain Java in `android/app/src/main/java/` (`FrameReader`, `PageOutline`, `PageKeeper`, `OutlineFollower`, `OutlineGlide`,
   tested by `OutlineTest.java`), so that it can be measured on a computer on frames from real clips.
   The page-flattening model: `FlattenerPlugin.kt`, on four processor cores instead of the web view's one (the cleaning
   worker asks for it through the host, `flattenWith`; where it fails, the model runs in the web view as before).

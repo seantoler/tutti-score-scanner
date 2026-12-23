@@ -47,6 +47,9 @@ public final class PageOutline {
     private static final float NARROWEST = 0.2f;    // a page's width is at least this share of its height (or the other way round)
     private static final float STILL_PAPER = 0.86f; // what lies past a side is still paper when it is this share as bright
 
+    private static final int MOST_BENDS = 9;        // terms of a side's curve, at most (always an odd number: 3, 5, 7 ...)
+    private static final double KEEPS_TO = 1.0;     // pixels, the grain of the reading: a curve this near the edge, at 9 places in 10, keeps to it
+
     private final int width, height, shorter;
     private final float[] raw, clean;               // the picture with its thinnest lines wiped; and with all the print wiped
     private final float[] scratch;
@@ -74,7 +77,15 @@ public final class PageOutline {
      * (Sean's screenshot and screen recording, Dec 23, 2026).
      */
     public float[] trace(byte[] gray, float[] corners) {
-        prepare(gray);
+        look(gray);
+        return trace(corners);
+    }
+
+    /** The picture for the next traces: two starts in one picture need it made ready only once. */
+    public void look(byte[] gray) { prepare(gray); }
+
+    /** The page's outline in the picture last looked at, started from these corners (as above). */
+    public float[] trace(float[] corners) {
         float[] at = new float[8];
         for (int k = 0; k < 8; k++) at[k] = clamp(corners[k], 0, 1) * ((k & 1) == 0 ? width - 1 : height - 1);
         Side[] sides = new Side[4];
@@ -94,31 +105,28 @@ public final class PageOutline {
     }
 
     // One side as one smooth curve (Dec 23, 2026: each point stands where the edge was read there, and every small misreading
-    // showed as a wave): the points' distances from the straight line between the side's ends, as a cubic curve along it, which
-    // still follows a page that bends toward the binding. Points far off the curve count less, so a finger doesn't pull it out.
+    // showed as a wave): the points' distances from the straight line between the side's ends, as the simplest curve along it
+    // that keeps to the edge. A cubic does for a sheet lying flat; where a book's page rises into the binding it cut the bend
+    // off, by up to 1 in 60 of the picture's height, and more terms are used. A side that none of them follows has something else in the way, and
+    // stays a cubic.
     private void smooth(float[] outline, int from) {
         double ax = outline[from] * width, ay = outline[from + 1] * height;
         double ux = outline[from + 2 * POINTS - 2] * width - ax, uy = outline[from + 2 * POINTS - 1] * height - ay, length = Math.hypot(ux, uy);
         if (length < 1) return;
         ux /= length;
         uy /= length;
-        double[] along = new double[POINTS], off = new double[POINTS], counts = new double[POINTS], curve = new double[POINTS], apart = new double[POINTS];
+        double[] along = new double[POINTS], off = new double[POINTS], curve = null;
         for (int p = 0; p < POINTS; p++) {
             double x = outline[from + 2 * p] * width - ax, y = outline[from + 2 * p + 1] * height - ay;
             along[p] = 2 * (x * ux + y * uy) / length - 1;
             off[p] = y * ux - x * uy;
-            counts[p] = 1;
         }
-        for (int round = 0; round < 3; round++) {
-            double[] cubic = cubicThrough(along, off, counts);
-            for (int p = 0; p < POINTS; p++) {
-                curve[p] = cubic[0] + along[p] * (cubic[1] + along[p] * (cubic[2] + along[p] * cubic[3]));
-                apart[p] = Math.abs(off[p] - curve[p]);
-            }
-            double[] sorted = apart.clone();
-            Arrays.sort(sorted);
-            double usual = Math.max(3 * sorted[POINTS / 2], 0.0005 * Math.max(width, height));
-            for (int p = 0; p < POINTS; p++) counts[p] = 1 / (1 + (apart[p] / usual) * (apart[p] / usual));
+        for (int degree = 3; degree <= MOST_BENDS; degree += 2) {
+            double[] tried = curveAlong(along, off, degree), apart = new double[POINTS];
+            if (curve == null) curve = tried;
+            for (int p = 0; p < POINTS; p++) apart[p] = Math.abs(off[p] - tried[p]);
+            Arrays.sort(apart);
+            if (apart[(int) (0.9 * POINTS)] <= KEEPS_TO) { curve = tried; break; }
         }
         for (int p = 0; p < POINTS; p++) {
             double far = (along[p] + 1) / 2 * length;
@@ -127,28 +135,50 @@ public final class PageOutline {
         }
     }
 
-    // The cubic that fits best (least squares, each point counting as much as told): a0 + a1 x + a2 x² + a3 x³.
-    private static double[] cubicThrough(double[] x, double[] y, double[] counts) {
-        double[][] rows = new double[4][5];
+    // The heights at x (from -1 to 1) of the curve with so many terms that fits y best. Points far off it count less, so a
+    // finger doesn't pull it out.
+    private double[] curveAlong(double[] x, double[] y, int degree) {
+        double[] counts = new double[POINTS], curve = new double[POINTS], apart = new double[POINTS];
+        Arrays.fill(counts, 1);
+        for (int round = 0; round < 3; round++) {
+            double[] terms = fitted(x, y, counts, degree + 1);
+            for (int p = 0; p < POINTS; p++) {
+                curve[p] = 0;
+                for (int i = degree; i >= 0; i--) curve[p] = curve[p] * x[p] + terms[i];
+                apart[p] = Math.abs(y[p] - curve[p]);
+            }
+            double[] sorted = apart.clone();
+            Arrays.sort(sorted);
+            double usual = Math.max(3 * sorted[POINTS / 2], 0.0005 * Math.max(width, height));
+            for (int p = 0; p < POINTS; p++) counts[p] = 1 / (1 + (apart[p] / usual) * (apart[p] / usual));
+        }
+        return curve;
+    }
+
+    // The best fit by least squares, each point counting as much as told: t0 + t1 x + t2 x² + ...
+    private static double[] fitted(double[] x, double[] y, double[] counts, int terms) {
+        double[][] rows = new double[terms][terms + 1];
+        double[] powers = new double[terms];
         for (int p = 0; p < x.length; p++) {
-            double[] powers = {1, x[p], x[p] * x[p], x[p] * x[p] * x[p]};
-            for (int i = 0; i < 4; i++) {
-                for (int j = 0; j < 4; j++) rows[i][j] += counts[p] * powers[i] * powers[j];
-                rows[i][4] += counts[p] * powers[i] * y[p];
+            powers[0] = 1;
+            for (int i = 1; i < terms; i++) powers[i] = powers[i - 1] * x[p];
+            for (int i = 0; i < terms; i++) {
+                for (int j = 0; j < terms; j++) rows[i][j] += counts[p] * powers[i] * powers[j];
+                rows[i][terms] += counts[p] * powers[i] * y[p];
             }
         }
-        for (int i = 0; i < 4; i++) rows[i][i] += 1e-9;   // (never divided by nothing)
-        for (int i = 0; i < 4; i++) for (int k = i + 1; k < 4; k++) {
+        for (int i = 0; i < terms; i++) rows[i][i] += 1e-9;   // (never divided by nothing)
+        for (int i = 0; i < terms; i++) for (int k = i + 1; k < terms; k++) {
             double share = rows[k][i] / rows[i][i];
-            for (int j = i; j < 5; j++) rows[k][j] -= share * rows[i][j];
+            for (int j = i; j <= terms; j++) rows[k][j] -= share * rows[i][j];
         }
-        double[] answer = new double[4];
-        for (int i = 3; i >= 0; i--) {
-            double left = rows[i][4];
-            for (int j = i + 1; j < 4; j++) left -= rows[i][j] * answer[j];
-            answer[i] = left / rows[i][i];
+        double[] found = new double[terms];
+        for (int i = terms - 1; i >= 0; i--) {
+            found[i] = rows[i][terms];
+            for (int j = i + 1; j < terms; j++) found[i] -= rows[i][j] * found[j];
+            found[i] /= rows[i][i];
         }
-        return answer;
+        return found;
     }
 
     // Side s and the next one end in one corner again: halfway between their ends, the difference fading out along each.
@@ -174,6 +204,51 @@ public final class PageOutline {
     private float across(float[] outline, int s) {
         int one = 2 * (POINTS * s + POINTS / 2), other = one + 4 * POINTS;
         return (float) Math.hypot((outline[one] - outline[other]) * width, (outline[one + 1] - outline[other + 1]) * height);
+    }
+
+    /**
+     * How well an outline fits the picture last looked at: the share of its places with an edge under them, the paper
+     * brighter than what lies outside, or a fold's valley. Places on the picture's rim, where there is nothing to see, are left out;
+     * 0 when hardly any are left.
+     */
+    public float fit(float[] outline) {
+        float middleX = 0, middleY = 0, near = 0.012f * shorter, far = 0.03f * shorter, rim = 0.012f * shorter;
+        int count = outline.length / 2, seen = 0, good = 0;
+        for (int p = 0; p < count; p++) { middleX += outline[2 * p] * width / count; middleY += outline[2 * p + 1] * height / count; }
+        for (int s = 0; s < 4; s++) for (int p = 1; p < POINTS - 1; p++) {
+            int here = 2 * (s * POINTS + p);
+            float x = outline[here] * (width - 1), y = outline[here + 1] * (height - 1);
+            if (x < rim || y < rim || x > width - 1 - rim || y > height - 1 - rim) continue;
+            float ux = (outline[here + 2] - outline[here - 2]) * width, uy = (outline[here + 3] - outline[here - 1]) * height, length = (float) Math.hypot(ux, uy);
+            if (length < 1e-3f) continue;
+            float ox = uy / length, oy = -ux / length;
+            if ((x - middleX) * ox + (y - middleY) * oy < 0) { ox = -ox; oy = -oy; }
+            seen++;
+            float in = at(clean, x - far * ox, y - far * oy), out = at(clean, x + far * ox, y + far * oy), valley = 255;
+            for (float d = -near; d <= near; d++) valley = Math.min(valley, at(raw, x + d * ox, y + d * oy));
+            if (in - out >= SURE || Math.min(in, out) - valley >= FOLD_SURE) good++;
+        }
+        return seen < POINTS / 2 ? 0 : good / (float) seen;
+    }
+
+    /**
+     * Whether a side of an outline (0 top, 1 right, 2 bottom, 3 left) lies on the picture's rim although the page does not
+     * reach it: at the rim itself most of the picture is darker than the page's paper.
+     */
+    public boolean offTheRim(float[] outline, int side) {
+        float rim = 0.012f * shorter, middleX = 0, middleY = 0;
+        int on = 0, dark = 0, count = outline.length / 2;
+        for (int p = 0; p < count; p++) { middleX += outline[2 * p] * (width - 1) / count; middleY += outline[2 * p + 1] * (height - 1) / count; }
+        for (int p = 1; p < POINTS - 1; p++) {
+            float x = outline[2 * (side * POINTS + p)] * (width - 1), y = outline[2 * (side * POINTS + p) + 1] * (height - 1);
+            if (x >= rim && y >= rim && x <= width - 1 - rim && y <= height - 1 - rim) continue;
+            on++;
+            // the paper: the brightest of some places on the way to the page's middle (one alone may be print)
+            float paper = 0;
+            for (float t = 0.2f; t <= 0.61f; t += 0.1f) paper = Math.max(paper, at(clean, x + t * (middleX - x), y + t * (middleY - y)));
+            if (at(clean, x, y) < STILL_PAPER * paper) dark++;
+        }
+        return on > POINTS / 2 && dark > on / 2;
     }
 
     /** Whether an outline crosses itself anywhere. */

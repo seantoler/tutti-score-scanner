@@ -1,5 +1,5 @@
-// Tests for the camera's outline: FrameReader, PageOutline, OutlineFollower and OutlineGlide, on made-up pictures only (never real
-// scans). Run on GitHub with every test build: ./gradlew testDebugUnitTest
+// Tests for the camera's outline: FrameReader, PageOutline, PageKeeper, OutlineFollower and OutlineGlide, on made-up
+// pictures only (never real scans). Run on GitHub with every test build: ./gradlew testDebugUnitTest
 package io.github.seantoler.tuttiscorescanner;
 
 import static org.junit.Assert.assertArrayEquals;
@@ -77,6 +77,91 @@ public class OutlineTest {
         for (int p = 0; p < PageOutline.POINTS; p++) assertEquals("the top", 0, y(outline, 0, p), 2f);
     }
 
+    @Test
+    public void aBooksPageKeepsItsBendWhereItRisesIntoTheBinding() {
+        // level for three quarters of the way, then up by 14 pixels and over: a cubic cuts across that
+        Place page = (px, py) -> px >= 40 && px <= 200 && py <= 270 && py >= top(px);
+        float[] outline = new PageOutline(W, H).trace(picture(page), corners(42, 63, 198, 50, 199, 268, 41, 268));
+        for (int p = 1; p < PageOutline.POINTS - 1; p++) assertEquals("the top at " + x(outline, 0, p), (float) top(x(outline, 0, p)) - 0.5f, y(outline, 0, p), 2.2f);
+    }
+
+    private static double top(double x) { return 64 - 14 / (1 + Math.exp((165 - x) / 6)); }
+
+    @Test
+    public void aSideOnTheRimIsOnlyRightWhereThePaperReachesIt() {
+        PageOutline edges = new PageOutline(W, H);
+        float[] onTheRim = edges.trace(picture((px, py) -> px >= 40 && px <= 200 && py <= 270), corners(40, 0, 200, 0, 200, 270, 40, 270));
+        assertFalse("paper up to the rim", edges.offTheRim(onTheRim, 0));
+        edges.look(picture((px, py) -> px >= 40 && px <= 200 && py >= 20 && py <= 270));
+        assertTrue("the page has come in", edges.offTheRim(onTheRim, 0));
+        assertFalse("a side that is not on the rim", edges.offTheRim(onTheRim, 2));
+    }
+
+    // --- PageKeeper ------------------------------------------------------------------------------
+
+    private static final float[] PAGE = corners(40, 60, 200, 60, 200, 270, 40, 270);
+
+    private static byte[] sheet(int left) { return picture((px, py) -> px >= left && px <= left + 160 && py >= 60 && py <= 270); }
+
+    private static float offPage(float[] outline, int left) {
+        float far = 0;
+        for (int p = 0; p < PageOutline.POINTS; p++) {
+            far = Math.max(far, Math.max(Math.abs(y(outline, 0, p) - 60), Math.abs(y(outline, 2, p) - 270)));
+            far = Math.max(far, Math.max(Math.abs(x(outline, 1, p) - left - 160), Math.abs(x(outline, 3, p) - left)));
+        }
+        return far;
+    }
+
+    @Test
+    public void thePageIsKeptWhenTheModelPutsACornerInTheMiddleOfIt() {
+        PageKeeper keeper = new PageKeeper(W, H);
+        float[] wrong = corners(120, 160, 200, 60, 200, 270, 40, 270);
+        for (int look = 0; look < 40; look++) {   // two seconds, the page moving all the while, the model wrong from the fifth look on
+            int left = 40 + look / 2;
+            float[] outline = keeper.next(sheet(left), look < 5 ? PAGE : wrong, look / 20.0);
+            assertNotNull("look " + look, outline);
+            assertTrue("look " + look + ": " + offPage(outline, left) + " pixels off", offPage(outline, left) < 3);
+        }
+    }
+
+    @Test
+    public void aShapeNoSheetHasIsNotShown() {
+        // a triangle of light on the table, and corners to match
+        byte[] gray = picture((px, py) -> py >= 60 && py <= 270 && px >= 40 && px <= 40 + (270 - py) * 0.8);
+        assertNull("a triangle", new PageKeeper(W, H).next(gray, corners(40, 60, 205, 62, 60, 268, 40, 270), 0));
+    }
+
+    @Test
+    public void onAnOpenBookTheOutlineDoesNotFlipBetweenTheFoldAndTheWholeSpread() {
+        // the left page to 120, a dark fold, the facing page to 215; the model says one thing and the other in turn
+        byte[] book = picture((px, py) -> px >= 20 && px <= 215 && py >= 80 && py <= 250);
+        for (int d = -3; d <= 3; d++) ink(book, 120 + d, 120 + d, 80, 250, PAPER - 60 + 15 * Math.abs(d));
+        float[] page = corners(20, 80, 120, 80, 120, 250, 20, 250), spread = corners(20, 80, 215, 80, 215, 250, 20, 250);
+        PageKeeper keeper = new PageKeeper(W, H);
+        for (int look = 0; look < 40; look++) {
+            float[] outline = keeper.next(book, look % 3 == 2 ? spread : page, look / 20.0);
+            assertEquals("the right side in look " + look, 118, x(outline, 1, PageOutline.POINTS / 2), 4);
+        }
+        // but when it keeps saying the other, that is believed in the end
+        float[] outline = null;
+        for (int look = 40; look < 70; look++) outline = keeper.next(book, spread, look / 20.0);
+        assertEquals("the whole spread", 215, x(outline, 1, PageOutline.POINTS / 2), 3);
+    }
+
+    @Test
+    public void anotherPageIsTakenAndNoPageLetsGo() {
+        PageKeeper keeper = new PageKeeper(W, H);
+        for (int look = 0; look < 5; look++) keeper.next(sheet(40), PAGE, look / 20.0);
+        byte[] small = picture((px, py) -> px >= 110 && px <= 220 && py >= 20 && py <= 160);
+        float[] outline = keeper.next(small, corners(110, 20, 220, 20, 220, 160, 110, 160), 0.25);
+        for (int look = 6; look < 12; look++) outline = keeper.next(small, corners(110, 20, 220, 20, 220, 160, 110, 160), look / 20.0);
+        assertEquals("the new page's left side", 110, x(outline, 3, PageOutline.POINTS / 2), 3);
+        // the model sees no page any more: the edges are followed for a second, no longer
+        assertNotNull("a look missed", keeper.next(small, null, 0.6));
+        for (int look = 13; look < 34; look++) outline = keeper.next(small, null, look / 20.0);
+        assertNull("gone", outline);
+    }
+
     // --- OutlineFollower -------------------------------------------------------------------------
 
     private static final Random CHANCE = new Random(7);
@@ -129,32 +214,12 @@ public class OutlineTest {
     }
 
     @Test
-    public void aSideMisreadForAMomentIsNotShownButOneThatStaysIs() {
-        OutlineFollower follower = new OutlineFollower(W, H);
-        float[] right = square(0.2f, 0), wrong = sideOut(right, 0.15f);
-        for (int frame = 0; frame < 10; frame++) follower.next(right, frame / 30.0);
-        assertTrue("shown after two frames", farthest(follower.next(wrong, 10 / 30.0), right) < 0.002f && farthest(follower.next(wrong, 11 / 30.0), right) < 0.002f);
-        assertTrue("and gone again", farthest(follower.next(right, 12 / 30.0), right) < 0.002f);
-        float[] shown = null;
-        for (int frame = 13; frame < 20; frame++) shown = follower.next(wrong, frame / 30.0);
-        int middle = 2 * (PageOutline.POINTS + PageOutline.POINTS / 2);
-        assertEquals("a side that stays is shown", wrong[middle], shown[middle], 0.005f);
-    }
-
-    @Test
-    public void whileASideIsHeldBackTheCornersStillMeet() {
-        // the right side is read a fifth farther out: held back at first, then believed, while the top and foot stay
+    public void aSideReadSomewhereNewIsTakenWithTheWholeOutlineAtOnce() {
+        // (never half of the old outline and half of the new one)
         OutlineFollower follower = new OutlineFollower(W, H);
         float[] before = square(0.2f, 0), after = sideOut(before, 0.2f);
         for (int frame = 0; frame < 10; frame++) follower.next(before, frame / 30.0);
-        for (int frame = 10; frame < 20; frame++) {
-            float[] shown = follower.next(after, frame / 30.0);
-            for (int s = 0; s < 4; s++) {
-                int n = (s + 1) % 4, last = PageOutline.POINTS - 1;
-                assertEquals("corner " + s + " in frame " + frame, x(shown, s, last), x(shown, n, 0), 0.5f);
-                assertEquals("corner " + s + " in frame " + frame, y(shown, s, last), y(shown, n, 0), 0.5f);
-            }
-        }
+        assertTrue("the new outline, whole", farthest(after, follower.next(after, 10 / 30.0)) < 1e-6f);
     }
 
     @Test
