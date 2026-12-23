@@ -1609,3 +1609,36 @@ changes half as much from refresh to refresh. How far it is off the page: about 
 *Not mended:* when one whole side is misread and the corners with it, the outline goes along for a moment. *Not measured:* the new version on the Pixel 6.
 **Tests:** 4 new (`OutlineTest.java`); each fails with the files as they were.
 
+## Dec 23, 2026 (evening): an outline that keeps its page
+
+Sean's second recording (55 seconds, the open book): smoother, but the lines a little less accurate, and at times it loses the shape. Measured by running
+the page-corner model and the outline's own files over 824 of its frames (15 a second, the drawn outline wiped off first). Three causes:
+
+- **The model misreads a turned page.** With the book turned by more than about 35 degrees and a hand on it, the model put corners in the middle of the page,
+  as sure as ever (1.00), and all of it was shown. New: `PageKeeper.java` follows the edges twice in each frame, from the model's corners and from where the
+  page was a moment ago. A shape no sheet can have is out, and the page it had is kept unless the other reading earns its place.
+- **Old and new sides were mixed.** The follower held back each side by itself for four frames, which drew triangles and slivers after the reading was right
+  again. Now an outline is taken whole or not at all (`OutlineFollower.java`).
+- **The smoothing cut the bend at the binding.** One cubic a side is too stiff where a book's page rises into the fold: this is the lost accuracy. Now each side is
+  the simplest curve that stays within a pixel of the edge as read (`PageOutline.java`).
+
+| | merged version (#83) | now |
+| --- | --- | --- |
+| New recording: a corner jumps by over 6% between two looks | 135 | 18 |
+| New recording: sudden changes of shape, as shown | 148 | 62 |
+| Eight clips (2425 looks): the same | 171 | 122 |
+| Curve off the edge as read, top of the open book, at its worst place | 0.84% | 0.18% |
+| ...with the book turned | 1.75% | 0.45% |
+| 75 marked frames, as shown while their clips play: typical | 0.36% | 0.29% |
+| ...within 1% / within 2% | 70 / 71 | 69 / 71 |
+| Work for one frame, on the test computer | 8.4 ms | 12.8 ms |
+
+(Percent of the picture's longer side. A change of shape: a corner leaves the rest of the page by over 2%. The curve is compared with the edge as this app
+reads it, not with a mark made by hand. The rules were worked out on these same frames.)
+
+*Misses.* On an open book, "the page" can be one page or both. The outline now stays with one of them for up to about a second longer, and in three of the marked
+frames (clip 4 no. 10, clip 7 nos. 15 and 30) it holds the other one than was marked; three frames that were misread before (clip 5 no. 4, clip 6 no. 5, clip 7 no. 4) are
+right. A hand over a page's edge can still bend that side for a moment (clips 2 and 3). With the camera so close that no edge is in view (16 to 18.5 s in the recording) the
+outline still jumps: 14 of the 18 are there. *Not measured:* the Pixel 6 itself, where each look takes a little longer.
+
+**Tests:** 7 new, 2 that no longer apply taken out (`OutlineTest.java`).

@@ -1,5 +1,5 @@
 // PageLooker.kt: looks for the page in the camera's frames, one after another, as fast as the phone can (native plan,
-// phase 3): FrameReader makes the frame small and upright, PageCorners finds the corners, PageOutline follows the page's
+// phase 3): FrameReader makes the frame small and upright, PageCorners finds the corners, PageKeeper (with PageOutline) follows the page's
 // real edges, and OutlineFollower keeps the result calm. A frame that comes while one is still being looked at is passed
 // over (CameraX keeps only the newest), so the outline is never behind by more than one look.
 //
@@ -23,7 +23,7 @@ class LookFacts(val perSecond: Double, val milliseconds: Double, val found: Bool
 class PageLooker(private val context: Context, private val show: (FloatArray?, Int, Int, Double) -> Unit) : ImageAnalysis.Analyzer {
     private val reader = FrameReader()
     private var model: PageCorners? = null
-    private var outline: PageOutline? = null
+    private var keeper: PageKeeper? = null
     private var follower: OutlineFollower? = null
     private var size = 0 to 0
     private var broken = false
@@ -59,11 +59,11 @@ class PageLooker(private val context: Context, private val show: (FloatArray?, I
         reader.read(plane.buffer, plane.rowStride, frame.width, frame.height, frame.imageInfo.rotationDegrees, corners.picture)
         if (size != reader.width to reader.height) {
             size = reader.width to reader.height
-            outline = PageOutline(reader.width, reader.height)
+            keeper = PageKeeper(reader.width, reader.height)
             follower = OutlineFollower(reader.width, reader.height)
         }
         val found = corners.look()
-        val seen = if (found.sure >= SURE) outline?.trace(reader.gray, found.corners) else null
+        val seen = keeper?.next(reader.gray, if (found.sure >= SURE) found.corners else null, stamp)
         val shown = follower?.next(seen, stamp)
         show(shown, reader.width, reader.height, stamp + clocksApart)
         count(began, shown != null)
