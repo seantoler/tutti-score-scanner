@@ -72,7 +72,15 @@ function surface(pageW, pageH, pitchX, pitchY) {
     let n = 0;
     for (let q = 0; q < 4; q++) for (let p = 0; p < 4; p++) { knots[n] = (j + q) * nx + i + p; weights[n] = wa[p] * wb[q]; n++; }
   };
-  return { nx, ny, count: nx * ny, at };
+  // the stretch from row y0 down to row y1, cut wherever it passes from one row of knots to the next: each piece is held
+  // by the same 4 rows of knots from end to end (its ends are taken a hair inside, so that they are)
+  const pieces = (y0, y1) => {
+    const cuts = [y0]; for (let j = Math.floor(y0 / pitchY) + 1; j * pitchY < y1; j++) cuts.push(j * pitchY); cuts.push(y1);
+    const hair = 1e-6 * pitchY, out = [];
+    for (let k = 1; k < cuts.length; k++) if (cuts[k] - cuts[k - 1] > 4 * hair) out.push([cuts[k - 1] + hair, cuts[k] - hair]);
+    return out;
+  };
+  return { nx, ny, count: nx * ny, at, pieces };
 }
 
 /* Least squares, solved exactly. Each wish is an equation: a few unknowns times factors should add up to a
@@ -91,7 +99,12 @@ export function leastSquares(count, halfBand, extraCount = 0) {
       for (let a = 0; a < terms.length; a += 2) {
         const i = terms[a], fi = terms[a + 1] * w2;
         right[i] += fi * value;
-        for (let b = 0; b < terms.length; b += 2) { const j = terms[b]; if (j <= i) band[i * width + j - i + halfBand] += fi * terms[b + 1]; }
+        for (let b = 0; b < terms.length; b += 2) {
+          const j = terms[b]; if (j > i) continue;
+          // (written past the band it would land in another unknown's sums and spoil them without a word: Dec 22, 2026)
+          if (i - j > halfBand) throw new RangeError(`least squares: unknowns ${j} and ${i} are tied, but only ${halfBand} apart are kept`);
+          band[i * width + j - i + halfBand] += fi * terms[b + 1];
+        }
         if (extra >= 0) ties[extra][i] += fi * extraFactor;
       }
       if (extra >= 0) { own[extra][extra] += w2 * extraFactor * extraFactor; rightExtra[extra] += w2 * extraFactor * value; }
@@ -293,11 +306,13 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds, leans = [], nea
       for (const end of following.right) for (const row of end.rowsRight) system.add(termsAt(end.right, row), held.right - end.right, 1);
     }
     system.add([], 0, 1e-3, leftColumn, 1); system.add([], 0, 1e-3, rightColumn, 1);
-    // the words: what moves the print at their tops, less what moves it at their feet, takes away their lean
-    for (const word of leans) {
-      const top = termsAt(word.x, word.top, inWords), bottom = termsAt(word.x, word.bottom, inWords);
+    // the words: what moves the print at the top of their strokes, less what moves it at the foot, takes away their
+    // lean. A stroke is cut where it passes from one row of knots to the next (surface, pieces): the solver keeps only
+    // the ties between knots near each other. Each piece counts by its length, so a word counts the same in all.
+    for (const word of leans) for (const [from, to] of grid.pieces(word.top, word.bottom)) {
+      const top = termsAt(word.x, from, inWords), bottom = termsAt(word.x, to, inWords);
       for (let n = 1; n < 32; n += 2) bottom[n] = -bottom[n];
-      system.add(top.concat(bottom), -word.tan * (word.bottom - word.top), LEAN_WEIGHT);
+      system.add(top.concat(bottom), -word.tan * (to - from), LEAN_WEIGHT * Math.sqrt((word.bottom - word.top) / (to - from)));
     }
     onLeft = { lines: [...tied].map(number => startOf.get(number)), ends: margins.left.filter(end => !startOf.has(end.system)) };
     onRight = { lines: [...tiedRight].map(number => endOf.get(number)), ends: margins.right.filter(end => !(endOf.get(end.system) >= 0)) };

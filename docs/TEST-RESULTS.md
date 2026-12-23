@@ -1269,3 +1269,68 @@ the title and the composers, although the engine counts 63 to 82 words on each p
 It comes out the same on the test computer, so the next round can work from these photos. Two things to look at first:
 how the lean is read where a page's top has only words, far above the first barline; and that the app never hands the engine the
 lens (24 mm here, 26 taken) or, for a spread, where the page lay in the photo (`source.frame`), as the scan tool does.
+
+## Dec 22, 2026: leaning titles and composers ("All to Us")
+
+**What was wrong.** Sean: the title, "Vocal Chart" and the composers lean on every shot. In the engine's first drawing of the
+page they read upright; the correction then leaned them back about 6 degrees. Four faults were found:
+
+1. **Slanted lines outvoted the title.** Each word was compared with all the words around it alike. Three slanted lines
+   under the title ("Arranged by...", "1st X...", "2nd X...") were the majority there: they were taken for upright print
+   and stood up, and what stands above them leaned back. Now words are judged from the music outward: barlines and stems
+   are taken as upright, the nearest word is judged first, and a word found upright helps to judge the next one out.
+2. **Slanted words vouched for themselves.** The music's lean is read from 3 staff spaces above a staff, where slanted
+   directions can be printed. It is now read with the lines of words taken off.
+3. **Large titles were not read.** The letters of these songbooks' titles are about 5.5 staff spaces tall, and nothing
+   taller than 4 counted as a letter, so a title followed whatever stood under it. Large letters are now read as lines of
+   their own, chained only to each other. On the 71 recorded pages every line found before is still found.
+4. **The solver put some numbers in the wrong place** (`solve-page.js`). It keeps ties only between knots near each other;
+   a word that crosses from one row of knots into the next tied knots farther apart, and those numbers landed in another
+   knot's sums. By count, 70 of the 71 recorded pages have such words (2,476 of 3,087 words). How much it moved each page
+   was not measured on its own. With fault 1 mended it made the sideways correction give up on one shot of "All to Us".
+   A word's stroke is now cut at each row of knots, and a tie too far apart is refused with an error.
+
+**Measured against the publisher's PDF** (Sean's download of "All to Us"; its margins differ from the print's, so what
+counts is what is left after moving, turning, sizing, stretching and tilting; `engine/tools/leans.mjs`, new, compares the
+words' lean):
+
+| "All to Us" p. 1 | before | after |
+| --- | --- | --- |
+| Six shots, print's distance from the PDF, typical / 95 in 100 (px at 300 dpi) | 4.0 / 29.0 | 2.2 / 5.8 |
+| First shot, the same | 5.0 / 25.1 | 2.6 / 7.0 |
+| Six shots, upright words more than 2 degrees off | 42 of 309 | 15 of 301 |
+| Six shots, slanted words more than 2 degrees off | 51 of 54 | 17 of 61 |
+
+| Other sets, typical / 95 in 100 | before | after |
+| --- | --- | --- |
+| piano3 | 3.9 / 18.2 | 3.8 / 18.2 |
+| piano1 | 2.3 / 12.8 | 2.2 / 13.7 |
+| piano2-v2 | 2.5 / 11.9 | 2.2 / 9.9 |
+| cdc-pixel | 2.3 / 8.3 | 2.2 / 7.3 |
+| cdc-ipad | 3.7 / 11.8 | 3.7 / 11.4 |
+| itw7 | 2.6 / 8.6 | 2.6 / 8.8 |
+| iktn6 | 2.1 / 6.5 | 2.2 / 7.2 |
+| gtky1 | 2.4 / 7.7 | 2.1 / 7.6 |
+| whatif1 | 1.5 / 5.2 | 1.5 / 5.4 |
+| dec22-piano | 3.2 / 14.7 | 2.9 / 13.6 |
+| dec22-songs | 3.0 / 14.9 | 2.6 / 9.4 |
+
+In these books, words more than 2 degrees off: upright 115 of 2,458 before, 114 of 2,442 after (no real change); slanted 76
+of 185 before, 63 of 177 after.
+
+**Worse:** the last 5 in 100 on four of the eleven sets above (piano1, itw7, iktn6, whatif1), by 0.2 to 0.9 px. The pages
+that lost most (95 in 100): iktn6 p. 1, 4.6 to 7.5; piano3 p. 1, 14.4 to 17.6, and p. 2, 8.2 to 9.9; piano1 p. 3, 13.4 to 17.1,
+and p. 5, 16.9 to 19.0; piano2-v2 p. 4, 7.1 to 9.1; itw7 p. 3, 8.3 to 10.2; dec22-songs p. 1, 18.0 to 20.0, and p. 2, 14.0 to
+15.7. Only iktn6 p. 1 was followed to its cause: the slanted "The Woods" in its subtitle reads 5.9 degrees more slanted than
+the print around it, just under the 6 that makes a word italic, so it is still stood up. The limit was not nudged. White
+Christmas p. 1 (second photos) comes out about half a percent smaller, with a few more specks at its right edge.
+
+**Checks:** `npm test`: 167 pass. Five are new: four fail on the engine as it was; the fifth (a photo's lean that grows up the
+page) passes on both, and guards against a mistake the new way of judging could make. `npm run check` 10/10, all ten PDFs the
+same byte for byte. `check:model` 12/12. The ruler: 24 of 25 pages, the same page missing as before (iktn6 p. 2, wobble).
+
+**Still open on "All to Us":**
+
+- *The copyright lines' wobble.* The finished lines keep a wave of about 1 px (0.1 mm) up and down, about twice across, which
+  is already in the first drawing. Each line of words is leveled by a curve that bends twice at most, too stiff to follow it.
+- *The marks at the top* seem to be the black mat showing where the sheet's edge dips; not worked on here.
