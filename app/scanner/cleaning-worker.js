@@ -7,20 +7,25 @@
 //   { type: 'clean', job, photo, otherWidths, onePass, threads }
 //       onePass (for timing trials): show the model the page once, not also mirrored.
 //       threads (for timing trials): how many threads the model is to use, where the page allows several.
+//       hostModel: true when the host can run the flattening model itself (host-contract.js, flattenWith). The
+//       worker then asks for it: { type: 'flatten', job, input } goes out, input being the model's picture as base64
+//       text, and { type: 'flattened', job, answers, cores, phone } or { ..., problem } comes back. Where that fails, the model is
+//       run here, as on the web.
 //       photo: the photo's Blob; otherWidths: the sizes ({ Wr, pre, ct, cb })
 //       of the piece's pages already cleaned, so the preview is sized like them.
 //       → { type: 'progress', job, fraction }   now and then, 0 to 1
 //       → { type: 'cleaned', job, rotation, pages: [{ side, error } or
 //            { side, data, preview }] }
-//         plus timing: { total, read, model, engine, preview } in milliseconds, usedModel, threads, and the
-//         photo's own size (photoWidth, photoHeight).
+//         plus timing: { total, read, model, draw, engine, preview } in milliseconds (draw: the flat copy drawn after the
+//         model has answered), usedModel, threads, native (true when the host ran the model), phone (what the host said of the phone then), and the photo's own
+//         size (photoWidth, photoHeight).
 //         data: the cleaned page and its measurements (see pageData below),
 //         its pixels as an ArrayBuffer handed over without copying; a page with
 //         printed color (a tinted box, a picture) also has colorRegions and
 //         colorPixels, to be handed back with it for a preview or the PDF;
 //         preview: a PNG of the page as it will look in the PDF, small.
 //
-//   { type: 'warm', job }   load the flattening model now. Answer: { type: 'warmed', job, usedModel }.
+//   { type: 'warm', job, hostModel }   load the flattening model now (nothing to do with hostModel: the host has its own). Answer: { type: 'warmed', job, usedModel }.
 //   { type: 'pdf', job, pages, mode }
 //       pages: every cleaned page's data, in order; mode 'gray' or 'bw'.
 //       Answer: { type: 'pdf', job, pdf (a Blob) }, with 'progress' messages on the way.
@@ -129,6 +134,34 @@ function loadModel(askedThreads) {
   return modelReady;
 }
 
+// The model as the host runs it (hostModel): the picture goes out as base64 text, since that is how it has to cross into native
+// code, and the answers for it and for its mirror image come back the same way.
+const hostAnswers = new Map();   // job → { resolve, reject }
+let hostModelFailed = false;     // once it has, the model is run here for as long as this worker lives
+function hostInfer(job) {
+  const infer = async () => { throw new Error('the host’s model answers for the page and its mirror image together'); };
+  infer.both = async (input) => {
+    const answered = new Promise((resolve, reject) => { hostAnswers.set(job, { resolve, reject }); });
+    postMessage({ type: 'flatten', job, input: toBase64(new Uint8Array(input.buffer, input.byteOffset, input.byteLength)) });
+    const { answers, cores, phone } = await answered;
+    infer.threads = cores;
+    infer.phone = phone;
+    const text = atob(answers);
+    const bytes = new Uint8Array(text.length);
+    for (let index = 0; index < bytes.length; index += 1) bytes[index] = text.charCodeAt(index);
+    const numbers = new Float32Array(bytes.buffer);
+    return [numbers.subarray(0, numbers.length / 2), numbers.subarray(numbers.length / 2)];
+  };
+  infer.threads = 0;
+  infer.native = true;
+  return infer;
+}
+function toBase64(bytes) {
+  const parts = [];
+  for (let start = 0; start < bytes.length; start += 24576) parts.push(btoa(String.fromCharCode(...bytes.subarray(start, start + 24576))));
+  return parts.join('');
+}
+
 // True when a canvas came back empty (every pixel see-through): what iOS
 // Safari gives for a canvas past its limit instead of an error.
 function isBlank(rgba, width, height) {
@@ -142,28 +175,42 @@ function isBlank(rgba, width, height) {
   return true;
 }
 
+// How much a photo is scaled so that it stands about 4272 px tall, given its height once upright.
+function uprightScale(height) {
+  return Math.min(1.6, Math.max(0.6, UPRIGHT_HEIGHT / height));
+}
+// The photo at another size, or null where the browser can't make it.
+function scaledCopy(photo, width, height, scale) {
+  return createImageBitmap(photo, { resizeWidth: Math.round(width * scale), resizeHeight: Math.round(height * scale), resizeQuality: 'high' }).catch(() => null);
+}
+
 // The photo's pixels, turned upright and scaled for the engine.
 async function readPhoto(photo) {
-  const probe = await createImageBitmap(photo);
-  const fullWidth = probe.width;
-  const fullHeight = probe.height;
-  probe.close();
+  const opened = await createImageBitmap(photo);
+  const fullWidth = opened.width;
+  const fullHeight = opened.height;
+  // Nearly every photo comes the right way up, so the full-size copy for that is begun at once, in the
+  // background, while the small copy is looked at; a page lying on its side needs another size, made below.
+  const upright = scaledCopy(photo, fullWidth, fullHeight, uprightScale(fullHeight));
 
   // 1. A small copy, to work out which way up the music is and where the page(s) are.
   const shrink = LAYOUT_COPY_SIDE / Math.max(fullWidth, fullHeight);
   const smallWidth = Math.round(fullWidth * shrink);
   const smallHeight = Math.round(fullHeight * shrink);
-  const smallBitmap = await createImageBitmap(photo, { resizeWidth: smallWidth, resizeHeight: smallHeight, resizeQuality: 'high' });
+  const smallBitmap = await createImageBitmap(opened, { resizeWidth: smallWidth, resizeHeight: smallHeight, resizeQuality: 'high' });
   const smallCanvas = new OffscreenCanvas(smallWidth, smallHeight);
   const smallContext = smallCanvas.getContext('2d', { willReadFrequently: true });
   smallContext.drawImage(smallBitmap, 0, 0);
   smallBitmap.close();
+  opened.close();
   const layout = detectLayout(smallContext.getImageData(0, 0, smallWidth, smallHeight).data, smallWidth, smallHeight);
 
   // 2. The full photo, turned upright, scaled so the page is about 4272 px tall.
   const turnedSideways = layout.rot === 90 || layout.rot === 270;
   const uprightHeight = turnedSideways ? fullWidth : fullHeight;
-  let scale = Math.min(1.6, Math.max(0.6, UPRIGHT_HEIGHT / uprightHeight));
+  let scale = uprightScale(uprightHeight);
+  let begun = await upright;   // (null where it failed, or once it has been used)
+  if (turnedSideways && begun) { begun.close(); begun = null; }
   // The engine is tuned for this size, so it is kept wherever the browser
   // allows it. Where it doesn't (iOS Safari's canvas limit), the canvas
   // comes back blank or throws: try again at a size it allows.
@@ -173,7 +220,8 @@ async function readPhoto(photo) {
     const width = turnedSideways ? drawHeight : drawWidth;
     const height = turnedSideways ? drawWidth : drawHeight;
     try {
-      const bitmap = await createImageBitmap(photo, { resizeWidth: drawWidth, resizeHeight: drawHeight, resizeQuality: 'high' });
+      const bitmap = begun || await createImageBitmap(photo, { resizeWidth: drawWidth, resizeHeight: drawHeight, resizeQuality: 'high' });
+      begun = null;
       const canvas = new OffscreenCanvas(width, height);
       const context = canvas.getContext('2d', { willReadFrequently: true });
       context.translate(width / 2, height / 2);
@@ -241,9 +289,23 @@ async function clean(message) {
   const options = { profile: 'phone', eraseColor: true, keepColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
   const started = performance.now();
   let modelTime = 0;
+  let drawTime = 0;
   let pages;
-  const infer = await loadModel(message.threads);
+  let infer = message.hostModel && !hostModelFailed ? hostInfer(job) : await loadModel(message.threads);
   if (infer) {
+    // The page unrolled by the model; where the host can't run it after all, by the model here.
+    const flattened = async (crop, options) => {
+      try {
+        return await modelFlatten(crop.data, crop.w, crop.h, infer, options);
+      } catch (error) {
+        if (!infer.native) throw error;
+        console.warn('The phone couldn’t run the flattening model itself:', error);
+        hostModelFailed = true;
+        infer = await loadModel(message.threads);
+        if (!infer) throw error;
+        return modelFlatten(crop.data, crop.w, crop.h, infer, options);
+      }
+    };
     // Each page: cut out of the photo, unrolled by the model, finished by the engine.
     pages = [];
     const parts = layout.parts;
@@ -253,8 +315,9 @@ async function clean(message) {
       // first can cut the page where a hand or a lamp's glare sits beside it. Only a two-page photo is split.
       const crop = parts.length === 1 ? cropPage(rgba, width, height, [0, 1], 0) : cropPage(rgba, width, height, parts[index]);
       const modelStarted = performance.now();
-      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: UPRIGHT_HEIGHT, mirrorToo: !message.onePass });
-      modelTime += performance.now() - modelStarted;
+      const timed = { outH: UPRIGHT_HEIGHT, mirrorToo: infer.native || !message.onePass, answered: () => { modelTime += performance.now() - modelStarted; } };
+      const flat = await flattened(crop, timed);
+      drawTime += performance.now() - modelStarted;
       share(0.4);
       // source: the engine works things out on the model's flat copy, then draws the page once from the upright photo
       const source = { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map };
@@ -262,6 +325,7 @@ async function clean(message) {
       pages.push({ ...page, side: parts.length === 1 ? 'single' : index === 0 ? 'left' : 'right' });
       share(1);
     }
+    drawTime -= modelTime;
   } else {
     // The engine reports each stage; each report moves the bar a little toward 90%.
     let reports = 0;
@@ -291,8 +355,8 @@ async function clean(message) {
   // the model, the engine, and making the small picture of each page.
   const previewTime = performance.now() - started - workTime;
   const timing = {
-    total: readTime + workTime + previewTime, read: readTime, model: modelTime, engine: workTime - modelTime, preview: previewTime,
-    usedModel: Boolean(infer), threads: infer ? infer.threads : 0, photoWidth, photoHeight,
+    total: readTime + workTime + previewTime, read: readTime, model: modelTime, draw: drawTime, engine: workTime - modelTime - drawTime, preview: previewTime,
+    usedModel: Boolean(infer), threads: infer ? infer.threads : 0, native: Boolean(infer && infer.native), phone: (infer && infer.phone) || null, photoWidth, photoHeight,
   };
   postMessage({ type: 'cleaned', job, rotation: layout.rot, pages: answer, timing }, handOver);
 }
@@ -342,7 +406,7 @@ async function makePdf(message) {
 
 // Loads the model ahead of the first photo (the app asks as soon as it opens).
 async function warm(message) {
-  const ready = Boolean(await loadModel(message.threads));
+  const ready = message.hostModel || Boolean(await loadModel(message.threads));
   postMessage({ type: 'warmed', job: message.job, usedModel: ready });
 }
 
@@ -353,6 +417,14 @@ let queue = Promise.resolve();
 
 self.onmessage = (event) => {
   const message = event.data;
+  // (the host's answer to a question asked in the middle of a page: it can't wait for its turn)
+  if (message.type === 'flattened') {
+    const waiting = hostAnswers.get(message.job);
+    hostAnswers.delete(message.job);
+    if (waiting && message.problem) waiting.reject(new Error(message.problem));
+    else if (waiting) waiting.resolve(message);
+    return;
+  }
   queue = queue
     .then(() => WORK[message.type](message))
     .catch((error) => postMessage({ type: 'failed', job: message.job, message: String((error && error.message) || error) }));

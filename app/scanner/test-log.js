@@ -27,10 +27,11 @@ function takenLines(taken) {
 
 function cleaningLines(page) {
   if (!page.cleaning) return [page.cleanKey ? '  Cleaning: done before the app kept times' : '  Cleaning: not cleaned yet'];
-  const { startedAt, total, read, model, engine, preview, threads, usedModel, cameraOpen } = page.cleaning;
+  const { startedAt, total, read, model, draw, engine, preview, threads, usedModel, native, phone, cameraOpen } = page.cleaning;
   const lines = [`  Cleaning: ${seconds(total)}${cameraOpen ? ', begun while the camera was open' : ''}`];
   const cores = threads === 1 ? '1 processor core' : `${threads} processor cores`;
-  lines.push(`    reading the photo ${seconds(read)}, ${usedModel ? `flattening model ${seconds(model)} on ${cores}` : 'no flattening model (it couldn\'t be loaded)'}, engine ${seconds(engine)}, small picture ${seconds(preview)}`);
+  lines.push(`    reading the photo ${seconds(read)}, ${usedModel ? `flattening model ${seconds(model)} on ${cores}${native ? ', run by the phone itself' : ''}` : 'no flattening model (it couldn\'t be loaded)'}, ${draw === undefined ? '' : `drawing it flat ${seconds(draw)}, `}engine ${seconds(engine)}, small picture ${seconds(preview)}`);
+  if (phone && phone.heat !== undefined) lines.push(`    the phone: battery saver ${phone.powerSaver ? 'on' : 'off'}, heat ${phone.heat} (0 is cool, 6 the most)`);
   if (page.taken) lines.push(`    begun ${seconds(Math.max(0, new Date(startedAt) - new Date(page.taken.at)))} after the photo was taken`);
   return lines;
 }

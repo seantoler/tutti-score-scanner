@@ -15,7 +15,8 @@ import { letterLeans } from './letter-lean.js';
 import { cameraRespacing } from './page-model.js';
 import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './sheet-model.js';
 import { findSheetEdges, beyondPaper, reachesPastPaper } from './sheet-edges.js';
-import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
+import { dilateMask, erodeMask, components, maxPool, grayDilate, boxBlur, bgRow } from './pixel-passes.js';
+import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below } from './compiled-passes.js';
 import { staffShape } from './staff-shape.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
 
@@ -124,23 +125,8 @@ function extend(s, lo, hi) {
   return x => x < lo ? ya + da * (x - lo) : x > hi ? yb + db * (x - hi) : s.f(x);
 }
 
-function erodeMask(m, w, h, r) {
-  const inv = new Uint8Array(w * h); for (let i = 0; i < inv.length; i++) inv[i] = m[i] ? 0 : 1;
-  const d = dilateMask(inv, w, h, r); for (let i = 0; i < d.length; i++) d[i] = d[i] ? 0 : 1; return d;
-}
-function boxBlur(a, w, h, r, passes) {
-  let src = a, tmp = new Float32Array(w * h);
-  for (let p = 0; p < passes; p++) {
-    const dst = new Float32Array(w * h);
-    for (let y = 0; y < h; y++) { let s = 0, n = 0; const o = y * w;
-      for (let x = -r; x < w + r; x++) { if (x + r < w && x + r >= 0) { s += src[o + x + r]; n++; } if (x - r - 1 >= 0) { s -= src[o + x - r - 1]; n--; } if (x >= 0 && x < w) tmp[o + x] = s / n; } }
-    for (let x = 0; x < w; x++) { let s = 0, n = 0;
-      for (let y = -r; y < h + r; y++) { if (y + r < h && y + r >= 0) { s += tmp[(y + r) * w + x]; n++; } if (y - r - 1 >= 0) { s -= tmp[(y - r - 1) * w + x]; n--; } if (y >= 0 && y < h) dst[y * w + x] = s / n; } }
-    src = dst;
-  }
-  return src;
-}
 function paperModel(g, w, h, dil, blur) {
+  if (g instanceof Uint8Array) { const quick = modelOfPaper(g, w, h, dil, blur); if (quick) return quick; }
   const S = 4, p = maxPool(g, w, h, S);
   const d = grayDilate(p.a, p.w, p.h, dil), b = boxBlur(d, p.w, p.h, blur, 3);
   return { b, sw: p.w, sh: p.h, S };
@@ -153,23 +139,6 @@ function floodFromBorder(m, w, h) {
   while (qh < qt) { const i = q[qh++], x = i % w; if (x > 0) push(i - 1); if (x < w - 1) push(i + 1); if (i >= w) push(i - w); if (i < (h - 1) * w) push(i + w); }
   return out;
 }
-function components(m, w, h) {
-  const lab = new Int32Array(w * h), q = new Int32Array(w * h), areas = [0], boxes = [null];
-  let n = 0;
-  for (let s = 0; s < w * h; s++) {
-    if (!m[s] || lab[s]) continue;
-    n++; let qh = 0, qt = 0; q[qt++] = s; lab[s] = n; let x0 = w, x1 = 0, y0 = h, y1 = 0;
-    while (qh < qt) {
-      const i = q[qh++], x = i % w, y = (i / w) | 0;
-      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-      for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue;
-        for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= w) continue; const j = yy * w + xx; if (m[j] && !lab[j]) { lab[j] = n; q[qt++] = j; } } }
-    }
-    areas.push(qt); boxes.push([x0, y0, x1, y1]);
-  }
-  return { lab, areas, boxes, n };
-}
-
 // The sheet's sides, for the color trial: this share of the width (and of the height) from each edge.
 const SIDE_SHARE = 22 / 675, END_SHARE = 6 / 900;
 // How far past the paper's edge or the fold (a share of the photo's width) a colored thing must reach to be taken
@@ -203,8 +172,9 @@ function runsOn(thing, tinted, w, h) {
 }
 function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
   const w = x1 - x0, h = H, n = w * h;
-  const g = new Uint8Array(n), col = new Uint8Array(n);
-  for (let y = 0; y < h; y++) {
+  const quick = x0 === 0 && w === W ? grayAndColored(rgba, n, eraseColor) : null;
+  const g = quick ? quick.gray : new Uint8Array(n), col = (quick && quick.colored) || new Uint8Array(n);
+  if (!quick) for (let y = 0; y < h; y++) {
     let si = (y * W + x0) * 4, di = y * w;
     for (let x = 0; x < w; x++, si += 4, di++) {
       const r = rgba[si], gg = rgba[si + 1], b = rgba[si + 2];
@@ -218,7 +188,7 @@ function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
   // (0.3 of its usual brightness).
   let darkT = 80;
   if (pre) { const hist = new Uint32Array(256); for (let i = 0; i < n; i += 7) hist[g[i]]++; let c = 0, half = n / 14, m = 0; while (m < 255 && (c += hist[m]) < half) m++; darkT = Math.max(80, Math.round(0.3 * m)); }
-  const dark = new Uint8Array(n); for (let i = 0; i < n; i++) dark[i] = g[i] < darkT ? 1 : 0;
+  const dark = below(g, darkT);
   const bgRaw = floodFromBorder(dark, w, h);
   const clips = new Uint8Array(n);
   const bgD = dilateMask(bgRaw, w, h, 22);
@@ -237,7 +207,7 @@ function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
     if (keepPrint) {
       erase = new Uint8Array(C.n + 1); const side = Math.round(SIDE_SHARE * w), end = Math.round(END_SHARE * h);
       for (let k = 1; k <= C.n; k++) { const [bx0, by0, bx1, by1] = C.boxes[k]; if (bx0 < side || bx1 >= w - side || by0 < end || by1 >= h - end) erase[k] = 1; }
-      for (let i = 0; i < n; i++) if (C.lab[i] && bgD[i]) erase[C.lab[i]] = 1;
+      for (let k = 1; k <= C.n; k++) { if (erase[k]) continue; const [bx0, by0, bx1, by1] = C.boxes[k]; for (let y = by0; y <= by1 && !erase[k]; y++) for (let i = y * w + bx0; i <= y * w + bx1; i++) if (bgD[i] && C.lab[i] === k) { erase[k] = 1; break; } }
     }
     // a large colored thing's place, filled across between its own ends row by row and column by column
     const fillOf = (k, mask, mw, ox, oy) => {
@@ -287,6 +257,7 @@ function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
 // Ink: pixels darker than the paper around them by the threshold t (out of
 // 255; INK_T unless given).
 function inkMask(g, junk, w, h, t = INK_T) {
+  const quick = inkMasks(g, junk, w, h, [t], 4, 6); if (quick) return quick[0];
   const gg = new Uint8Array(w * h); for (let i = 0; i < gg.length; i++) gg[i] = junk[i] ? 255 : g[i];
   const M = paperModel(gg, w, h, 4, 6), row = new Float32Array(w), ink = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) { bgRow(M, y, row, w); const o = y * w; for (let x = 0; x < w; x++) ink[o + x] = gg[o + x] * 255 < t * row[x] ? 1 : 0; }
@@ -407,14 +378,15 @@ function endFit(yv, xv) {
 function flattenPage(src, opt, log) {
   const { g, w, h, bgRaw, clips, junk, held, tinted, sure, bgD } = src;
   log('Finding staves');
-  const ink = inkMask(g, junk, w, h), hl = hlineMask(ink, w, h, 31);
+  // (both masks at once, from one model of the paper, where the compiled routines can be used)
+  const [ink, looseInk] = (LINE_FIND_T > INK_T && inkMasks(g, junk, w, h, [INK_T, LINE_FIND_T], 4, 6)) || [inkMask(g, junk, w, h), null], hl = hlineMask(ink, w, h, 31);
   const { staves, d } = findStaves(hl, w, h);
   // In glare or faint print a staff's lines are only a little darker than the
   // paper and break up. Look again with a looser ink threshold (paper texture
   // never makes long straight runs) and add any staff found only that way,
   // where no staff was found before. Staves already found stay as they are.
   if (LINE_FIND_T > INK_T) {
-    const loose = findStaves(hlineMask(inkMask(g, junk, w, h, LINE_FIND_T), w, h, 31), w, h);
+    const loose = findStaves(hlineMask(looseInk || inkMask(g, junk, w, h, LINE_FIND_T), w, h, 31), w, h);
     const cx = w / 2, middle = st => interp(cx, st[2].x, st[2].y);
     const taken = staves.map(middle);
     for (const st of loose.staves) {
@@ -520,13 +492,36 @@ function flattenPage(src, opt, log) {
   const PADT = pre ? Math.round(ym[0] * sy) : edges.top ? 0 : Math.round(1.3 * DPI);
   const PADB = pre ? Math.round((h - ym[ym.length - 1]) * sy) : edges.bot ? 0 : Math.round(1.3 * DPI);
   let HT = Math.round(Yk[K - 1] + PADT + PADB) + 1;
-  const out = new Uint8Array(OW * HT), bad = new Uint8Array(OW * HT);
-  const clipOut = pre ? new Uint8Array(OW * HT) : null; // where a coloured thing (a thumb, a clip) was erased
+  let out, bad, clipOut = null; // clipOut: where a coloured thing (a thumb, a clip) was erased
   const xk = new Float64Array(K), yk = new Float64Array(K), bandPad = Math.round(0.35 * DPI);
-  const BW = 64, mx = new Float32Array(BW * HT), my = new Float32Array(BW * HT);
   // opt.source (the photo this flat picture was made from, and the map between them): the finished page is
   // drawn once, from the photo itself (render.js). For that, where each page pixel lies in the flat picture is kept.
   const toFlat = pre && opt.source ? columnMap(OW, HT) : null;
+  // A page from the model has the same place along the flat picture all the way down each column, and on each row lies
+  // between the same two staff lines (or above the first, or below the last) all the way across: it is drawn row by row,
+  // by the compiled routines (compiled-passes.js). The answer is the one the loop further down gives.
+  let drawn = null;
+  if (pre) {
+    const across = new Float32Array(OW), lineAt = Array.from({ length: K }, () => new Float64Array(OW));
+    for (let j = 0; j < OW; j++) { across[j] = j / sy; for (let k = 0; k < K; k++) lineAt[k][j] = guides[k](j / sy); }
+    let p = 0;
+    drawn = drawWorkingCopy({ g, junk, clips, w, h, cutTop, cutBot }, OW, HT, across, (r, into) => {
+      const Y = r - PADT;
+      if (Y <= Yk[0] || Y >= Yk[K - 1]) {
+        const k = Y <= Yk[0] ? 0 : K - 1, line = lineAt[k], beyond = (Y - Yk[k]) / sy;
+        for (let j = 0; j < OW; j++) into[j] = line[j] + beyond;
+      } else {
+        while (p < K - 2 && Yk[p + 1] < Y) p++;
+        const upper = lineAt[p], lower = lineAt[p + 1], t = (Y - Yk[p]) / ((Yk[p + 1] - Yk[p]) || 1);
+        for (let j = 0; j < OW; j++) into[j] = upper[j] + t * (lower[j] - upper[j]);
+      }
+      if (toFlat) for (let c = 0, o = r * toFlat.cols; c < toFlat.cols; c++) { const j = toFlat.columns[c]; toFlat.fx[o + c] = across[j]; toFlat.fy[o + c] = into[j]; }
+    });
+  }
+  if (drawn) ({ out, bad, clipOut } = drawn);
+  else {
+  out = new Uint8Array(OW * HT); bad = new Uint8Array(OW * HT); if (pre) clipOut = new Uint8Array(OW * HT);
+  const BW = 64, mx = new Float32Array(BW * HT), my = new Float32Array(BW * HT);
   for (let jb = 0; jb < OW; jb += BW) {
     const bw = Math.min(BW, OW - jb);
     for (let c = 0; c < bw; c++) {
@@ -561,6 +556,7 @@ function flattenPage(src, opt, log) {
       }
     }
   }
+  }
   // Everything from the drawn page to the clean one. It is a function so that it can be run again on the
   // page drawn once from the photo (below); with no opt.source it runs once, as it always did.
   //   working   true for the working copy: the page drawn from the flat picture, which is never shown and
@@ -573,12 +569,18 @@ function flattenPage(src, opt, log) {
   let movedTo = { along: x => x, down: y => y };
   const cleanUp = (out, bad, clipOut, working) => {
   log('Cleaning up');
-  const tmp = new Uint8Array(OW * HT); for (let i = 0; i < tmp.length; i++) tmp[i] = bad[i] ? 0 : out[i];
-  const P = paperModel(tmp, OW, HT, 8, 8), row = new Float32Array(OW);
-  for (let y = 0; y < HT; y++) { bgRow(P, y, row, OW); const o = y * OW; for (let x = 0; x < OW; x++) if (bad[o + x]) tmp[o + x] = row[x]; }
-  const B = paperModel(tmp, OW, HT, 4, 6), v = new Uint8Array(OW * HT), lut = new Uint8Array(1025);
+  // (quickLevels: for a phone photo, everything up to and with the normalised image, by the compiled routines)
+  const quickLevels = PROFILE === 'scanner' ? null : levelsOf(out, bad, OW, HT), lut = new Uint8Array(1025);
+  let v, tmp, row, B;
+  if (!quickLevels) {
+    tmp = new Uint8Array(OW * HT); for (let i = 0; i < tmp.length; i++) tmp[i] = bad[i] ? 0 : out[i];
+    const P = paperModel(tmp, OW, HT, 8, 8); row = new Float32Array(OW);
+    for (let y = 0; y < HT; y++) { bgRow(P, y, row, OW); const o = y * OW; for (let x = 0; x < OW; x++) if (bad[o + x]) tmp[o + x] = row[x]; }
+    B = paperModel(tmp, OW, HT, 4, 6);
+  }
   // normalised image (paper = about 1020), kept so the tone curve can be measured from this page
   if (PROFILE === 'scanner') {
+  v = new Uint8Array(OW * HT);
   for (let i = 0; i <= 1024; i++) { let t = (i / 4 - 75) / (192 - 75); t = t < 0 ? 0 : t > 1 ? 1 : t; lut[i] = Math.round(Math.pow(t, 1.15) * 255); }
   for (let y = 0; y < HT; y++) {
     bgRow(B, y, row, OW); const o = y * OW;
@@ -589,8 +591,8 @@ function flattenPage(src, opt, log) {
     }
   }
   } else {
-  const nn = new Uint16Array(OW * HT);
-  for (let y = 0; y < HT; y++) {
+  const nn = quickLevels || new Uint16Array(OW * HT);
+  if (!quickLevels) for (let y = 0; y < HT; y++) {
     bgRow(B, y, row, OW); const o = y * OW;
     for (let x = 0; x < OW; x++) { const bgv = row[x] > 1 ? row[x] : 1, n = tmp[o + x] * 1020 / bgv; nn[o + x] = n > 1020 ? 1020 : n | 0; }
   }
@@ -607,14 +609,16 @@ function flattenPage(src, opt, log) {
   const Lv = lineVals.length ? median(lineVals) : 300, Pv = paperVals.length ? median(paperVals) : 980;
   const T = Lv + (Pv - Lv) * 0.6, sgm = Math.max(8, (Pv - Lv) / 10);
   for (let i = 0; i <= 1024; i++) lut[i] = Math.round(255 / (1 + Math.exp(-(i - T) / sgm)));
-  for (let i = 0; i < v.length; i++) v[i] = bad[i] ? 255 : lut[nn[i]];
+  v = toned(nn, bad, lut);
   log(`Tone: staff lines ${(Lv / 4) | 0}, paper ${(Pv / 4) | 0}`);
   }
-  if (PROFILE !== 'scanner') // page edges and gutter shadows: long, thin, near-vertical marks that sit wholly outside the staves.
+  const besideStaves = Math.round(0.08 * DPI);
+  if (PROFILE !== 'scanner' && (X0 > besideStaves || X0 + Wr + besideStaves < OW - 1)) // (a page from the model has no such room beside it)
+  // page edges and gutter shadows: long, thin, near-vertical marks that sit wholly outside the staves.
   // A brace or bracket is about one system tall, so anything over 3 inches is not music.
   {
-    const dm = new Uint8Array(OW * HT); for (let i = 0; i < dm.length; i++) dm[i] = v[i] < 235 ? 1 : 0;
-    const CC = components(dm, OW, HT), gap = Math.round(0.08 * DPI);
+    const dm = below(v, 235);
+    const CC = components(dm, OW, HT), gap = besideStaves;
     for (let k = 1; k <= CC.n; k++) {
       const [bx0, by0, bx1, by1] = CC.boxes[k];
       if (by1 - by0 < 3 * DPI || bx1 - bx0 > 0.4 * DPI || CC.areas[k] / (by1 - by0 + 1) > 0.05 * DPI) continue; // long and thin, even if a little slanted
@@ -634,20 +638,25 @@ function flattenPage(src, opt, log) {
     const ranked = (list, share) => { const sorted = [...list].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))]; };
     const guard = OW / 8, staffL = Math.min(movedTo.along(ranked(sXL, 0.25) * sy), guard), staffR = Math.max(movedTo.along(ranked(sXR, 0.7) * sy), OW - guard);
     const lo = staffL - keepIn, hi = staffR + keepIn;
-    const dk = new Uint8Array(OW * HT); for (let i = 0; i < dk.length; i++) dk[i] = v[i] < 200 ? 1 : 0;
-    const core = erodeMask(dk, OW, HT, r), q = new Int32Array(OW * HT), seen = new Uint8Array(OW * HT); let qh = 0, qt = 0;
-    for (let i = 0; i < core.length; i++) if (core[i]) { const x = i % OW; if (x < lo || x > hi) { seen[i] = 1; q[qt++] = i; } }
+    const dk = below(v, 200), core = erodeMask(dk, OW, HT, r), q = new Int32Array(OW * HT), seen = new Uint8Array(OW * HT); let qh = 0, qt = 0;
+    if (core.includes(1)) {   // (most pages have nothing that thick)
+    for (let i = core.indexOf(1); i >= 0 && i < core.length; i++) if (core[i]) { const x = i % OW; if (x < lo || x > hi) { seen[i] = 1; q[qt++] = i; } }
     const push = i => { if (!seen[i] && dk[i]) { const x = i % OW; if (x < lo + keepIn || x > hi - keepIn) { seen[i] = 1; q[qt++] = i; } } };
     while (qh < qt) { const i = q[qh++], x = i % OW; if (x > 0) push(i - 1); if (x < OW - 1) push(i + 1); if (i >= OW) push(i - OW); if (i < OW * HT - OW) push(i + OW); }
-    const gone = dilateMask(seen, OW, HT, 5); for (let i = 0; i < gone.length; i++) if (gone[i]) v[i] = 255;
+    if (qt) {
+      const gone = dilateMask(seen, OW, HT, 5);
+      for (let i = gone.indexOf(1), last = gone.lastIndexOf(1); i <= last; i++) if (gone[i]) v[i] = 255;
+    }
+    }
     // The sheet's own edge, the binding or the next page's edge shows as a tall dark line right at the side.
     // Partly a quarter inch or more clear of the widest staves, taller than four staff spaces, and never reaching
     // in as far as the staves themselves: that is such a line (it may lean a little). Nothing printed in the
     // side margins is that tall, and a final barline is joined to its staff, which reaches far inside.
     const clear = Math.round(0.25 * DPI), zl = staffL - clear, zr = staffR + clear;
     const done = new Uint8Array(OW * HT), tall = 4 * sp;
-    for (let s0 = 0; s0 < OW * HT; s0++) {
-      const x0 = s0 % OW; if (done[s0] || v[s0] >= 200 || (x0 >= zl && x0 <= zr)) continue;
+    const outside = []; for (let x = 0; x < OW; x++) if (x < zl || x > zr) outside.push(x);
+    for (let y0 = 0; y0 < HT; y0++) for (const x0 of outside) {
+      const s0 = y0 * OW + x0; if (done[s0] || v[s0] >= 200) continue;
       let h0 = 0, t0 = 0, top = HT, bot = 0, minX = OW, maxX = 0; done[s0] = 1; q[t0++] = s0;
       while (h0 < t0) {
         const i = q[h0++], x = i % OW, y = (i / OW) | 0;
@@ -662,7 +671,7 @@ function flattenPage(src, opt, log) {
     }
   }
   if (working) return v;
-  if (pre) // An erased thumb leaves bits of its outline and shadow just outside the erased patch. Any mark that
+  if (pre && clipOut.includes(1)) // An erased thumb leaves bits of its outline and shadow just outside the erased patch. Any mark that
   // touches the patch and lies wholly within a quarter inch of it goes with it. Print beside a thumb does not
   // touch the patch (a letter, a dot), or reaches beyond that distance (a staff line, a slur), so it stays.
   {
@@ -686,27 +695,27 @@ function flattenPage(src, opt, log) {
   // Only marks that lie wholly within 0.4 in of the edge are looked at; printing keeps clear of a sheet's edge,
   // and a page number or a letter out there is black and does not touch the side, so it stays.
   {
-    const mk = new Uint8Array(OW * HT); let firstRow = HT, lastRow = -1;
-    for (let i = 0; i < mk.length; i++) if (v[i] < 200) { mk[i] = 1; const y = (i / OW) | 0; if (y < firstRow) firstRow = y; lastRow = y; }
-    const E = components(mk, OW, HT), edge = Math.round(0.4 * DPI), sum = new Float64Array(E.n + 1);
-    for (let i = 0; i < mk.length; i++) if (E.lab[i]) sum[E.lab[i]] += v[i];
-    const goes = new Uint8Array(E.n + 1);
+    const mk = below(v, 200), firstMark = mk.indexOf(1), firstRow = firstMark < 0 ? HT : (firstMark / OW) | 0, lastRow = firstMark < 0 ? -1 : (mk.lastIndexOf(1) / OW) | 0;
+    const E = components(mk, OW, HT), edge = Math.round(0.4 * DPI);
     for (let k = 1; k <= E.n; k++) {
       const [bx0, by0, bx1, by1] = E.boxes[k];
       if (!(bx1 < edge || bx0 >= OW - edge || by1 < firstRow + edge || by0 > lastRow - edge)) continue;
-      const gray = sum[k] / E.areas[k] >= 140, atSide = bx0 <= 2 || bx1 >= OW - 3;
-      if (gray || atSide) goes[k] = 1;
+      let sum = 0; for (let y = by0; y <= by1; y++) for (let i = y * OW + bx0, last = y * OW + bx1; i <= last; i++) if (E.lab[i] === k) sum += v[i];
+      const gray = sum / E.areas[k] >= 140, atSide = bx0 <= 2 || bx1 >= OW - 3;
+      if (gray || atSide) for (let y = by0; y <= by1; y++) for (let i = y * OW + bx0, last = y * OW + bx1; i <= last; i++) if (E.lab[i] === k) v[i] = 255;
     }
-    for (let i = 0; i < mk.length; i++) if (goes[E.lab[i]]) v[i] = 255;
   }
-  const darkM = new Uint8Array(OW * HT); for (let i = 0; i < darkM.length; i++) darkM[i] = v[i] < 170 ? 1 : 0;
-  const C = components(darkM, OW, HT), big = new Uint8Array(OW * HT);
-  for (let i = 0; i < big.length; i++) if (C.lab[i] && C.areas[C.lab[i]] >= 12) big[i] = 1;
-  const near = dilateMask(big, OW, HT, 20);
+  const darkM = below(v, 170);
+  const C = components(darkM, OW, HT);
+  // whether any mark that is not a speck lies within 20 pixels, across and down, of (x, y)
+  const nearPrint = (x, y) => {
+    for (let yy = Math.max(0, y - 20); yy <= Math.min(HT - 1, y + 20); yy++) for (let i = yy * OW + Math.max(0, x - 20), last = yy * OW + Math.min(OW - 1, x + 20); i <= last; i++) if (C.lab[i] && C.areas[C.lab[i]] >= 12) return true;
+    return false;
+  };
   for (let k = 1; k <= C.n; k++) {
     if (C.areas[k] >= 12) continue;
     const [bx0, by0, bx1, by1] = C.boxes[k];
-    if (near[by0 * OW + bx0]) continue;
+    if (nearPrint(bx0, by0)) continue;
     for (let y = Math.max(0, by0 - 2); y <= Math.min(HT - 1, by1 + 2); y++) for (let x = Math.max(0, bx0 - 2); x <= Math.min(OW - 1, bx1 + 2); x++) v[y * OW + x] = 255;
   }
   return v;
@@ -835,7 +844,10 @@ function flattenPage(src, opt, log) {
     if (opt.keepColor) { log('Looking for printed color'); color = printedColor({ photo: opt.source, toPhoto: through.toPhoto, toFlat: pageToFlat, bad: drawn.bad, gray: v, paperSides: (straightened && straightened.sheet && straightened.sheet.endsAt) || [] }); }
   }
   let ct = HT, cb = 0;
-  for (let i = 0; i < v.length; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) { const r = (i / OW) | 0; if (r < ct) ct = r; if (r > cb) cb = r; } }
+  for (let y = 0; y < HT; y++) {
+    let dark = 0; for (let i = y * OW, end = i + OW; i < end; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) dark = 1; }
+    if (dark) { if (y < ct) ct = y; cb = y; }
+  }
   const page = { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre, once: !!toFlat, straightened, camera };
   if (color) page.color = color;
   return page;

@@ -21,7 +21,17 @@ export function dilateMask(m, w, h, r) {
   // Where each row's first and last marked pixels are, and the rows and columns that hold any at all.
   const first = new Int32Array(h), last = new Int32Array(h);
   let top = -1, bottom = -1, left = w, right = -1;
-  for (let y = 0; y < h; y++) {
+  // (the rows before the first marked pixel and after the last, passed over four pixels at a time)
+  let y0 = 0, y1 = h - 1;
+  if (m.byteOffset % 4 === 0) {
+    const fours = new Int32Array(m.buffer, m.byteOffset, (w * h) >> 2); let a = 0, b = fours.length - 1;
+    while (a <= b && !fours[a]) a++;
+    if (a > b && !((w * h) & 3)) return out;
+    while (b > a && !fours[b]) b--;
+    y0 = Math.floor(4 * a / w); if (!((w * h) & 3)) y1 = Math.min(h - 1, Math.floor((4 * b + 3) / w));
+  }
+  first.fill(-1);
+  for (let y = y0; y <= y1; y++) {
     const o = y * w; let a = 0; while (a < w && !m[o + a]) a++;
     if (a === w) { first[y] = -1; continue; }
     let b = w - 1; while (!m[o + b]) b--;
@@ -45,7 +55,7 @@ export function dilateMask(m, w, h, r) {
   }
   // Down: 1 where a pixel of `across` lies within r above or below. Only the columns and rows that can be reached.
   const x0 = left - r < 0 ? 0 : left - r, x1 = right + r > w - 1 ? w - 1 : right + r;
-  const y0 = top - r < 0 ? 0 : top - r, y1 = bottom + r > h - 1 ? h - 1 : bottom + r;
+  y0 = top - r < 0 ? 0 : top - r; y1 = bottom + r > h - 1 ? h - 1 : bottom + r;
   const seenRow = new Int32Array(w).fill(-1 - r - h); // for each column, the last row of `across` at or above y + r that is 1
   for (let y = top; y <= bottom && y < y0 + r; y++) { const t = (y - top) * w; for (let x = x0; x <= x1; x++) if (across[t + x]) seenRow[x] = y; }
   for (let y = y0; y <= y1; y++) {
@@ -153,4 +163,97 @@ export function bgRow(M, y, out, w) {
 function spreadRow(M, row, into, w) {
   const b = M.b, r0 = row * M.sw, X0 = M.tx0, X1 = M.tx1, TX = M.tx;
   for (let x = 0; x < w; x++) { const left = b[r0 + X0[x]]; into[x] = left + (b[r0 + X1[x]] - left) * TX[x]; }
+}
+
+/* Shrinks a mask: a pixel of the result is 1 when every pixel of `m` (w x h, anything but 0 counts) within r pixels
+ * of it across and r down is marked (past the picture's edge counts as marked).
+ * The saving: the plain way grew the mask's opposite, which is nearly the whole picture. Here only stretches of marked
+ * pixels long enough to leave something are gone over, and print has few of them.
+ */
+export function erodeMask(m, w, h, r) {
+  const out = new Uint8Array(w * h), across = new Uint8Array(w * h), rowHolds = new Uint8Array(h);
+  // across: what is left of each row's stretches
+  for (let y = 0; y < h; y++) {
+    const o = y * w;
+    for (let x = 0; x < w; x++) {
+      if (!m[o + x]) continue;
+      let end = x + 1; while (end < w && m[o + end]) end++;
+      const from = x === 0 ? 0 : x + r, to = end === w ? w : end - r;
+      if (to > from) { across.fill(1, o + from, o + to); rowHolds[y] = 1; }
+      x = end;
+    }
+  }
+  // down: for each column, how many rows in a run up to this one are marked in `across` (as if the rows above the picture were)
+  const run = new Int32Array(w).fill(r);
+  for (let y = 0; y < h + r; y++) {
+    if (y < h) {
+      if (!rowHolds[y]) { run.fill(0); continue; }
+      const o = y * w; for (let x = 0; x < w; x++) run[x] = across[o + x] ? run[x] + 1 : 0;
+    } else for (let x = 0; x < w; x++) if (run[x]) run[x]++;   // (the rows below the picture count as marked)
+    if (y < r) continue;
+    const o = (y - r) * w; for (let x = 0; x < w; x++) if (run[x] > 2 * r) out[o + x] = 1;
+  }
+  return out;
+}
+
+/* The separate marks of a mask (pixels that touch, corners too, belong together), numbered in the order their first
+ * pixels come, row by row: { lab: each pixel's mark (0: none), areas: pixels in each, boxes: [x0, y0, x1, y1] of each, n }.
+ * The saving: the plain way spread out from pixel to pixel, looking at eight neighbors of each. Here whole stretches of
+ * marked pixels are joined to the stretches they touch in the row above.
+ */
+export function components(m, w, h) {
+  let room = 1 << 16, from = new Int32Array(room), to = new Int32Array(room), rowOf = new Int32Array(room), parent = new Int32Array(room), count = 0;
+  const grow = a => { const b = new Int32Array(room); b.set(a); return b; };
+  // a stretch stands for the earliest stretch it is joined to
+  const first = k => { while (parent[k] !== k) { parent[k] = parent[parent[k]]; k = parent[k]; } return k; };
+  let above = 0, aboveEnd = 0;   // the stretches of the row above: above up to (not including) aboveEnd
+  for (let y = 0; y < h; y++) {
+    const o = y * w, start = count; let next = above;
+    for (let x = 0; x < w; x++) {
+      if (!m[o + x]) continue;
+      let end = x + 1; while (end < w && m[o + end]) end++;
+      if (count === room) { room *= 2; from = grow(from); to = grow(to); rowOf = grow(rowOf); parent = grow(parent); }
+      from[count] = x; to[count] = end - 1; rowOf[count] = y; parent[count] = count;
+      while (next < aboveEnd && to[next] < x - 1) next++;
+      for (let k = next; k < aboveEnd && from[k] <= end; k++) { const a = first(k), b = first(count); if (a < b) parent[b] = a; else parent[a] = b; }
+      count++; x = end;
+    }
+    above = start; aboveEnd = count;
+  }
+  const lab = new Int32Array(w * h), number = new Int32Array(count), areas = [0], boxes = [null]; let n = 0;
+  for (let k = 0; k < count; k++) {
+    const head = first(k), y = rowOf[k], a = from[k], b = to[k];
+    if (head === k) { number[k] = ++n; areas.push(0); boxes.push([a, y, b, y]); }
+    const mark = number[head], box = boxes[mark];
+    areas[mark] += b - a + 1; if (a < box[0]) box[0] = a; if (b > box[2]) box[2] = b; box[3] = y;
+    lab.fill(mark, y * w + a, y * w + b + 1);
+  }
+  return { lab, areas, boxes, n };
+}
+
+/* A picture blurred by a moving average over 2r + 1 pixels across, then down, `passes` times over (fewer at the edges).
+ * The saving: the plain way went down one column at a time, jumping about in the computer's memory; here all the
+ * columns go down together. Each column's sums are still made in the same order, so the answers are the same.
+ */
+export function boxBlur(a, w, h, r, passes) {
+  let src = a; const across = new Float32Array(w * h), sums = new Float64Array(w);
+  for (let p = 0; p < passes; p++) {
+    const dst = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const o = y * w; let s = 0, n = 0;
+      for (let x = -r; x < w; x++) {
+        if (x + r < w) { s += src[o + x + r]; n++; }
+        if (x - r - 1 >= 0) { s -= src[o + x - r - 1]; n--; }
+        if (x >= 0) across[o + x] = s / n;
+      }
+    }
+    sums.fill(0); let n = 0;
+    for (let y = -r; y < h; y++) {
+      if (y + r < h) { const o = (y + r) * w; for (let x = 0; x < w; x++) sums[x] += across[o + x]; n++; }
+      if (y - r - 1 >= 0) { const o = (y - r - 1) * w; for (let x = 0; x < w; x++) sums[x] -= across[o + x]; n--; }
+      if (y >= 0) { const o = y * w; for (let x = 0; x < w; x++) dst[o + x] = sums[x] / n; }
+    }
+    src = dst;
+  }
+  return src;
 }

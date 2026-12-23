@@ -11,7 +11,9 @@
 //     (Dec 22, 2026: it closed at once inside the Android app and nowhere else);
 //   - the camera (ScannerCameraPlugin.kt): it opens; photos taken as fast as the button allows are all kept, in
 //     order, upright; one taken just before Done is kept too; the page is looked for in its frames (the page-corner
-//     model runs); the camera opens again afterwards.
+//     model runs); the camera opens again afterwards;
+//   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
+//     mirror image.
 
 import { execSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -178,6 +180,38 @@ async function tryTheCamera() {
   await inPage(`document.querySelector('.scanner-camera-done').click()`);
 }
 
+// The flattening model, asked once as the cleaning worker asks it (a made-up picture: a bright page on a dark table), and the
+// same picture and its mirror image shown to the web view's own copy of the model: the answers must agree.
+const FLATTEN = `(async () => {
+  const width = 488, height = 712, plane = width * height, picture = new Float32Array(3 * plane), mirror = new Float32Array(3 * plane);
+  for (let i = 0; i < picture.length; i += 1) {
+    const x = i % width, y = Math.floor((i % plane) / width);
+    picture[i] = x > 60 + y / 20 && x < 430 && y > 50 && y < 660 ? (y % 40 < 2 ? 0.2 : 0.9) : 0.15;
+  }
+  for (let i = 0; i < picture.length; i += 1) mirror[i] = picture[i - (i % width) + width - 1 - (i % width)];
+  const bytes = new Uint8Array(picture.buffer); let text = '';
+  for (let i = 0; i < bytes.length; i += 24576) text += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
+  const { answers, cores, milliseconds } = await window.Capacitor.nativePromise('Flattener', 'run', { input: text });
+  const native = new Float32Array(Uint8Array.from(atob(answers), (letter) => letter.charCodeAt(0)).buffer);
+  const folder = new URL('/app/vendor/onnxruntime/', location.href);
+  const runtime = await import(new URL('ort.wasm.min.mjs', folder).href);
+  runtime.env.wasm.wasmPaths = folder.href; runtime.env.wasm.numThreads = 1;
+  const file = await (await fetch('/app/models/flattener-dewarp.onnx')).arrayBuffer();
+  const session = await runtime.InferenceSession.create(new Uint8Array(file), { executionProviders: ['wasm'] });
+  const began = performance.now(); let apart = 0, spread = 0;
+  for (const [turn, shown] of [picture, mirror].entries()) {
+    const answer = (await session.run({ [session.inputNames[0]]: new runtime.Tensor('float32', shown, [1, 3, height, width]) }))[session.outputNames[0]].data;
+    for (let i = 0; i < answer.length; i += 1) { apart = Math.max(apart, Math.abs(answer[i] - native[turn * answer.length + i])); spread = Math.max(spread, Math.abs(answer[i])); }
+  }
+  return { count: native.length, apart, spread, cores, milliseconds, inWebView: Math.round(performance.now() - began) };
+})()`;
+
+async function tryTheFlattener() {
+  const found = await inPage(FLATTEN);
+  // (1 is half the picture's width: 0.001 of that is a quarter of a pixel of the model's small picture)
+  check('the flattening model runs on the phone itself, and answers as it does in the web view', found && found.count === 5580 && found.spread > 0.3 && found.apart < 0.001, JSON.stringify(found));
+}
+
 mkdirSync(pictures, { recursive: true });
 try { adb(`uninstall ${APP}`); } catch { /* (it wasn't there) */ }
 adb(`install -r ${apk}`);
@@ -186,6 +220,7 @@ await openTheApp();
 await wait(3000);
 await tryTheKeyboard();
 await tryTheCamera();
+await tryTheFlattener();
 socket.close();
 try { console.log(adb('logcat -d -s ScannerCamera:* AndroidRuntime:E Capacitor/Console:E')); } catch { /* (no log) */ }
 console.log(failed ? `${failed} not right.` : 'All right.');

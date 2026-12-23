@@ -1,8 +1,8 @@
 // Tests for src/pixel-passes.js: the quick passes must give the same answer, number for number, as the plain
-// way they replaced (kept below, as it stood in score-engine.js until Dec 17, 2026). Made-up pictures only.
+// way they replaced (kept below, as it stood in score-engine.js until Dec 17 and Dec 23, 2026). Made-up pictures only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dilateMask, maxPool, grayDilate, bgRow } from '../src/pixel-passes.js';
+import { dilateMask, erodeMask, components, boxBlur, maxPool, grayDilate, bgRow } from '../src/pixel-passes.js';
 import { gridMap, gridMapAt, gridMapRow } from '../src/page-map.js';
 
 /* ---------- the plain way ---------- */
@@ -54,6 +54,39 @@ function plainBgRow(M, y, out, w) {
     const tx = TX[x], a = b[r0 + X0[x]] + (b[r0 + X1[x]] - b[r0 + X0[x]]) * tx, c = b[r1 + X0[x]] + (b[r1 + X1[x]] - b[r1 + X0[x]]) * tx;
     out[x] = a + (c - a) * ty;
   }
+}
+
+function plainErodeMask(m, w, h, r) {
+  const inv = new Uint8Array(w * h); for (let i = 0; i < inv.length; i++) inv[i] = m[i] ? 0 : 1;
+  const d = plainDilateMask(inv, w, h, r); for (let i = 0; i < d.length; i++) d[i] = d[i] ? 0 : 1; return d;
+}
+function plainBoxBlur(a, w, h, r, passes) {
+  let src = a, tmp = new Float32Array(w * h);
+  for (let p = 0; p < passes; p++) {
+    const dst = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) { let s = 0, n = 0; const o = y * w;
+      for (let x = -r; x < w + r; x++) { if (x + r < w && x + r >= 0) { s += src[o + x + r]; n++; } if (x - r - 1 >= 0) { s -= src[o + x - r - 1]; n--; } if (x >= 0 && x < w) tmp[o + x] = s / n; } }
+    for (let x = 0; x < w; x++) { let s = 0, n = 0;
+      for (let y = -r; y < h + r; y++) { if (y + r < h && y + r >= 0) { s += tmp[(y + r) * w + x]; n++; } if (y - r - 1 >= 0) { s -= tmp[(y - r - 1) * w + x]; n--; } if (y >= 0 && y < h) dst[y * w + x] = s / n; } }
+    src = dst;
+  }
+  return src;
+}
+function plainComponents(m, w, h) {
+  const lab = new Int32Array(w * h), q = new Int32Array(w * h), areas = [0], boxes = [null];
+  let n = 0;
+  for (let s = 0; s < w * h; s++) {
+    if (!m[s] || lab[s]) continue;
+    n++; let qh = 0, qt = 0; q[qt++] = s; lab[s] = n; let x0 = w, x1 = 0, y0 = h, y1 = 0;
+    while (qh < qt) {
+      const i = q[qh++], x = i % w, y = (i / w) | 0;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) { const yy = y + dy; if (yy < 0 || yy >= h) continue;
+        for (let dx = -1; dx <= 1; dx++) { const xx = x + dx; if (xx < 0 || xx >= w) continue; const j = yy * w + xx; if (m[j] && !lab[j]) { lab[j] = n; q[qt++] = j; } } }
+    }
+    areas.push(qt); boxes.push([x0, y0, x1, y1]);
+  }
+  return { lab, areas, boxes, n };
 }
 
 /* ---------- made-up pictures ---------- */
@@ -155,5 +188,35 @@ test("a row of the flat copy's map at once: the same as asking point by point", 
         assert.equal(rowY[x], place[1], `y of (${x}, ${y}) on ${flatW} x ${flatH}`);
       }
     }
+  }
+});
+
+// Masks of many kinds: scattered specks, blocks that touch at a corner or an edge of the picture, full and empty.
+function masks(next, w, h) {
+  const make = paint => { const m = new Uint8Array(w * h); paint(m); return m; };
+  return [
+    make(() => {}), make(m => m.fill(1)), make(m => { for (let i = 0; i < m.length; i++) m[i] = next() < 0.4 ? 1 : 0; }), make(m => { for (let i = 0; i < m.length; i++) m[i] = next() < 0.93 ? 1 : 0; }),
+    make(m => { for (let k = 0; k < 6; k++) { const x0 = (next() * w) | 0, y0 = (next() * h) | 0, x1 = Math.min(w, x0 + 1 + (next() * w / 2 | 0)), y1 = Math.min(h, y0 + 1 + (next() * h / 2 | 0)); for (let y = y0; y < y1; y++) m.fill(1, y * w + x0, y * w + x1); } }),
+  ];
+}
+
+test('shrinking a mask: the same as the plain way, edges included', () => {
+  const next = chance(7);
+  for (const [w, h] of SIZES) for (const r of [0, 1, 2, 5, 15]) masks(next, w, h).forEach((m, kind) => assert.deepEqual(erodeMask(m, w, h, r), plainErodeMask(m, w, h, r), `${w} x ${h}, kind ${kind}, reach ${r}`));
+});
+
+test('separate marks: the same marks, in the same order, with the same boxes and sizes as the plain way', () => {
+  const next = chance(8);
+  for (const [w, h] of SIZES) masks(next, w, h).forEach((m, kind) => {
+    const quick = components(m, w, h), plain = plainComponents(m, w, h);
+    assert.equal(quick.n, plain.n, `${w} x ${h}, kind ${kind}`); assert.deepEqual(quick.areas, plain.areas); assert.deepEqual(quick.boxes, plain.boxes); assert.deepEqual(quick.lab, plain.lab);
+  });
+});
+
+test('a moving average: the same as the plain way', () => {
+  const next = chance(9);
+  for (const [w, h] of SIZES) for (const [r, passes] of [[1, 1], [4, 3], [8, 3], [40, 2]]) {
+    const a = new Float32Array(w * h); for (let i = 0; i < a.length; i++) a[i] = next() * 255;
+    assert.deepEqual(boxBlur(a, w, h, r, passes), plainBoxBlur(a, w, h, r, passes), `${w} x ${h}, reach ${r}`);
   }
 });

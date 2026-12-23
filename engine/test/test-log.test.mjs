@@ -28,6 +28,13 @@ test('each photo has its size, its shot and its cleaning; then all of them toget
   assert.match(text, /All 2 photos: 35\.2 s of cleaning, 17\.6 s each on average \(14\.2 s to 21\.0 s\)/);
 });
 
+test('the model run by the phone itself, and the drawing after it, are told apart', () => {
+  const piece = { title: 'All to Us', pages: [{ id: 'a', photoKey: 'one', cleanKey: 'c1', cleaning: cleaning(12000, { native: true, threads: 4, model: 1300, draw: 1700, phone: { powerSaver: true, heat: 2 } }) }] };
+  const text = testLog({ piece, photos: [{ key: 'one', name: 'Photo 1.jpg', bytes: 2e6, width: 3072, height: 4080 }] });
+  assert.match(text, /flattening model 1\.3 s on 4 processor cores, run by the phone itself, drawing it flat 1\.7 s, engine 2\.4 s/);
+  assert.match(text, /the phone: battery saver on, heat 2 \(0 is cool, 6 the most\)/);
+});
+
 test('a page still waiting, one that failed, one without the model, and one from before the times', () => {
   const piece = { title: '', pages: [
     { id: 'a', photoKey: 'one' },

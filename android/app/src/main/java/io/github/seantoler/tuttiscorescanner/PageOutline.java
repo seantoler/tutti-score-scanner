@@ -68,7 +68,8 @@ public final class PageOutline {
     /**
      * The page's outline in one frame. gray: the picture, one byte a pixel, upright. corners: top left, top right,
      * bottom right, bottom left, as shares of the picture (x, y, x, y ...). Answers 4 sides of POINTS points each (top,
-     * right, bottom, left, each going on from the last), as shares of the picture.
+     * right, bottom, left, each going on from the last), as shares of the picture; or null when the sides found cross each
+     * other: no page looks like that, and no outline is better than a tangle (Sean's screenshot, Dec 23, 2026).
      */
     public float[] trace(byte[] gray, float[] corners) {
         prepare(gray);
@@ -85,7 +86,25 @@ public final class PageOutline {
         }
         float[] outline = new float[8 * POINTS];
         for (int s = 0; s < 4; s++) between(sides[s].places, at[2 * s], at[2 * s + 1], at[(2 * s + 2) % 8], at[(2 * s + 3) % 8], outline, 2 * POINTS * s);
-        return outline;
+        return tangled(outline) ? null : outline;
+    }
+
+    /** Whether an outline crosses itself anywhere. */
+    static boolean tangled(float[] outline) {
+        int count = outline.length / 2;
+        for (int i = 0; i < count; i++) {
+            float ax = outline[2 * i], ay = outline[2 * i + 1], ux = outline[2 * ((i + 1) % count)] - ax, uy = outline[2 * ((i + 1) % count) + 1] - ay;
+            if (ux == 0 && uy == 0) continue;   // (one side's last point is the next one's first)
+            for (int j = i + 2; j < count; j++) {
+                float bx = outline[2 * j], by = outline[2 * j + 1], vx = outline[2 * ((j + 1) % count)] - bx, vy = outline[2 * ((j + 1) % count) + 1] - by;
+                float cross = ux * vy - uy * vx;
+                if (cross == 0) continue;
+                float s = ((bx - ax) * vy - (by - ay) * vx) / cross, t = ((bx - ax) * uy - (by - ay) * ux) / cross;
+                // (a hair in from the pieces' ends, so that two that only touch, at a corner, don't count)
+                if (s > 0.001f && s < 0.999f && t > 0.001f && t < 0.999f) return true;
+            }
+        }
+        return false;
     }
 
     // --- The picture -----------------------------------------------------------------------------

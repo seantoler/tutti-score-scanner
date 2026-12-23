@@ -47,6 +47,9 @@ android {
         // Google Play, later, can then sit beside it, and neither touches the other's library.
         cloudTest {
             initWith debug
+            // Built as the real app is, not for a debugger: Android runs a debuggable app's own code several times slower
+            // (the camera's outline above all).
+            debuggable false
             applicationIdSuffix ".test"
             signingConfig signingConfigs.testBuilds
             manifestPlaceholders = [appLabel: "Tutti Score Scanner"]

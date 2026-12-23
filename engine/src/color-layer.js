@@ -19,6 +19,7 @@
  *
  * Plain JavaScript, no dependencies; safe in a worker. Photos never leave the device.
  */
+import { surfaceSums } from './compiled-passes.js';
 import { gridMapAt, columnMapAt } from './page-map.js';
 
 const CELL = 4;                 // a cell is 4 x 4 page pixels
@@ -124,14 +125,15 @@ export function smoothPaper({ rgb, off, w, h }) {
   let terms = null;
   const surface = (x, y) => { const u = x / w - 0.5, v = y / h - 0.5; return terms[0] + terms[1] * u + terms[2] * v + terms[3] * u * u + terms[4] * u * v + terms[5] * v * v; };
   for (let round = 0; round < 5; round++) {
-    const sums = Array.from({ length: 6 }, () => new Float64Array(7)), row = new Float64Array(6); let used = 0;
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const sums = Array.from({ length: 6 }, () => new Float64Array(7)), row = new Float64Array(6), flatSums = new Float64Array(42); const quick = surfaceSums(mean, off, w, h, terms, level, flatSums); let used = quick || 0;
+    if (quick === null) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { // the plain way: the same sums
       const i = y * w + x; if (off[i]) continue;
-      if (terms ? mean[i] <= surface(x, y) * 0.97 || mean[i] >= surface(x, y) * 1.05 : mean[i] <= level) continue;
+      if (terms) { const usual = surface(x, y); if (mean[i] <= usual * 0.97 || mean[i] >= usual * 1.05) continue; } else if (mean[i] <= level) continue;
       const u = x / w - 0.5, v = y / h - 0.5; row[0] = 1; row[1] = u; row[2] = v; row[3] = u * u; row[4] = u * v; row[5] = v * v;
-      for (let a = 0; a < 6; a++) { for (let b = 0; b < 6; b++) sums[a][b] += row[a] * row[b]; sums[a][6] += row[a] * mean[i]; }
+      for (let a = 0, o = 0; a < 6; a++, o += 7) { const term = row[a]; for (let b = a; b < 6; b++) flatSums[o + b] += term * row[b]; flatSums[o + 6] += term * mean[i]; }
       used++;
     }
+    for (let a = 0; a < 6; a++) { for (let b = 0; b < 6; b++) sums[a][b] = flatSums[Math.min(a, b) * 7 + Math.max(a, b)]; sums[a][6] = flatSums[a * 7 + 6]; }
     if (used < 200) return terms ? paperWith(terms, alongTheCurl(surface)) : null;
     const solved = solve(sums); if (!solved) return null;
     terms = solved;
@@ -143,11 +145,11 @@ export function smoothPaper({ rgb, off, w, h }) {
   // pictures are left out; a tinted box, even one a third of the page tall, lies below that mark), smoothed across
   // nine columns, is followed as well.
   function alongTheCurl(at) {
-    const factor = new Float32Array(w).fill(1), ratios = [];
+    const factor = new Float32Array(w).fill(1), ratios = new Float64Array(h);
     for (let x = 0; x < w; x++) {
-      ratios.length = 0;
-      for (let y = 0; y < h; y++) { const i = y * w + x; if (off[i]) continue; const ratio = mean[i] / at(x, y); if (ratio > COLUMN_PAPER[0] && ratio < COLUMN_PAPER[1]) ratios.push(ratio); }
-      if (ratios.length >= COLUMN_CELLS) { ratios.sort((a, b) => a - b); factor[x] = ratios[Math.floor(COLUMN_RANK * (ratios.length - 1))]; }
+      let count = 0;
+      for (let y = 0; y < h; y++) { const i = y * w + x; if (off[i]) continue; const ratio = mean[i] / at(x, y); if (ratio > COLUMN_PAPER[0] && ratio < COLUMN_PAPER[1]) ratios[count++] = ratio; }
+      if (count >= COLUMN_CELLS) factor[x] = ratios.subarray(0, count).sort()[Math.floor(COLUMN_RANK * (count - 1))];
     }
     const smooth = new Float32Array(w), window = [];
     for (let x = 0; x < w; x++) { window.length = 0; for (let k = Math.max(0, x - 4); k <= Math.min(w - 1, x + 4); k++) window.push(factor[k]); window.sort((a, b) => a - b); smooth[x] = window[window.length >> 1]; }
