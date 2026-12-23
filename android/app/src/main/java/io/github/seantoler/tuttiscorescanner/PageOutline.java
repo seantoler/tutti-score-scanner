@@ -44,6 +44,7 @@ public final class PageOutline {
     private static final float FOLD_CLEAR = 10f;    // ...but when the page seems to run on to the picture's rim, only one this strong
     private static final float AS_BRIGHT = 0.97f;   // the facing page is this share as bright as the paper just inside
     private static final float NEARLY_ALL = 0.85f;  // of the way out to the rim, when the page runs off the picture
+    private static final float NARROWEST = 0.2f;    // a page's width is at least this share of its height (or the other way round)
     private static final float STILL_PAPER = 0.86f; // what lies past a side is still paper when it is this share as bright
 
     private final int width, height, shorter;
@@ -69,7 +70,8 @@ public final class PageOutline {
      * The page's outline in one frame. gray: the picture, one byte a pixel, upright. corners: top left, top right,
      * bottom right, bottom left, as shares of the picture (x, y, x, y ...). Answers 4 sides of POINTS points each (top,
      * right, bottom, left, each going on from the last), as shares of the picture; or null when the sides found cross each
-     * other: no page looks like that, and no outline is better than a tangle (Sean's screenshot, Dec 23, 2026).
+     * other, or lie so close together that it is a strip: no page looks like that, and no outline is better than a tangle
+     * (Sean's screenshot and screen recording, Dec 23, 2026).
      */
     public float[] trace(byte[] gray, float[] corners) {
         prepare(gray);
@@ -86,7 +88,92 @@ public final class PageOutline {
         }
         float[] outline = new float[8 * POINTS];
         for (int s = 0; s < 4; s++) between(sides[s].places, at[2 * s], at[2 * s + 1], at[(2 * s + 2) % 8], at[(2 * s + 3) % 8], outline, 2 * POINTS * s);
-        return tangled(outline) ? null : outline;
+        for (int s = 0; s < 4; s++) smooth(outline, 2 * POINTS * s);
+        for (int s = 0; s < 4; s++) meet(outline, s);
+        return tangled(outline) || strip(outline) ? null : outline;
+    }
+
+    // One side as one smooth curve (Dec 23, 2026: each point stands where the edge was read there, and every small misreading
+    // showed as a wave): the points' distances from the straight line between the side's ends, as a cubic curve along it, which
+    // still follows a page that bends toward the binding. Points far off the curve count less, so a finger doesn't pull it out.
+    private void smooth(float[] outline, int from) {
+        double ax = outline[from] * width, ay = outline[from + 1] * height;
+        double ux = outline[from + 2 * POINTS - 2] * width - ax, uy = outline[from + 2 * POINTS - 1] * height - ay, length = Math.hypot(ux, uy);
+        if (length < 1) return;
+        ux /= length;
+        uy /= length;
+        double[] along = new double[POINTS], off = new double[POINTS], counts = new double[POINTS], curve = new double[POINTS], apart = new double[POINTS];
+        for (int p = 0; p < POINTS; p++) {
+            double x = outline[from + 2 * p] * width - ax, y = outline[from + 2 * p + 1] * height - ay;
+            along[p] = 2 * (x * ux + y * uy) / length - 1;
+            off[p] = y * ux - x * uy;
+            counts[p] = 1;
+        }
+        for (int round = 0; round < 3; round++) {
+            double[] cubic = cubicThrough(along, off, counts);
+            for (int p = 0; p < POINTS; p++) {
+                curve[p] = cubic[0] + along[p] * (cubic[1] + along[p] * (cubic[2] + along[p] * cubic[3]));
+                apart[p] = Math.abs(off[p] - curve[p]);
+            }
+            double[] sorted = apart.clone();
+            Arrays.sort(sorted);
+            double usual = Math.max(3 * sorted[POINTS / 2], 0.0005 * Math.max(width, height));
+            for (int p = 0; p < POINTS; p++) counts[p] = 1 / (1 + (apart[p] / usual) * (apart[p] / usual));
+        }
+        for (int p = 0; p < POINTS; p++) {
+            double far = (along[p] + 1) / 2 * length;
+            outline[from + 2 * p] = (float) ((ax + far * ux - curve[p] * uy) / width);
+            outline[from + 2 * p + 1] = (float) ((ay + far * uy + curve[p] * ux) / height);
+        }
+    }
+
+    // The cubic that fits best (least squares, each point counting as much as told): a0 + a1 x + a2 x² + a3 x³.
+    private static double[] cubicThrough(double[] x, double[] y, double[] counts) {
+        double[][] rows = new double[4][5];
+        for (int p = 0; p < x.length; p++) {
+            double[] powers = {1, x[p], x[p] * x[p], x[p] * x[p] * x[p]};
+            for (int i = 0; i < 4; i++) {
+                for (int j = 0; j < 4; j++) rows[i][j] += counts[p] * powers[i] * powers[j];
+                rows[i][4] += counts[p] * powers[i] * y[p];
+            }
+        }
+        for (int i = 0; i < 4; i++) rows[i][i] += 1e-9;   // (never divided by nothing)
+        for (int i = 0; i < 4; i++) for (int k = i + 1; k < 4; k++) {
+            double share = rows[k][i] / rows[i][i];
+            for (int j = i; j < 5; j++) rows[k][j] -= share * rows[i][j];
+        }
+        double[] answer = new double[4];
+        for (int i = 3; i >= 0; i--) {
+            double left = rows[i][4];
+            for (int j = i + 1; j < 4; j++) left -= rows[i][j] * answer[j];
+            answer[i] = left / rows[i][i];
+        }
+        return answer;
+    }
+
+    // Side s and the next one end in one corner again: halfway between their ends, the difference fading out along each.
+    private static void meet(float[] outline, int s) {
+        int one = 2 * POINTS * s, next = 2 * POINTS * ((s + 1) % 4), end = one + 2 * POINTS - 2, fades = 2 * POINTS / 5;
+        for (int c = 0; c < 2; c++) {
+            float half = (outline[next + c] - outline[end + c]) / 2;
+            for (int p = 0; p <= fades; p++) {
+                float share = 1 - p / (float) fades;
+                outline[end - 2 * p + c] += half * share;
+                outline[next + 2 * p + c] -= half * share;
+            }
+        }
+    }
+
+    // Whether two sides across from each other lie so close together that no page would.
+    private boolean strip(float[] outline) {
+        float down = across(outline, 0), over = across(outline, 1);
+        return Math.min(down, over) < NARROWEST * Math.max(down, over);
+    }
+
+    // How far the middle of side s is from the middle of the one across from it, in pixels.
+    private float across(float[] outline, int s) {
+        int one = 2 * (POINTS * s + POINTS / 2), other = one + 4 * POINTS;
+        return (float) Math.hypot((outline[one] - outline[other]) * width, (outline[one + 1] - outline[other + 1]) * height);
     }
 
     /** Whether an outline crosses itself anywhere. */

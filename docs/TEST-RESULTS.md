@@ -1577,3 +1577,35 @@ say how well the page is found. The settings were chosen on these same clips. *N
 
 **Tests:** 4 new (`OutlineTest.java`).
 
+## Dec 23, 2026 (afternoon): the outline beside vFlat's, from screen recordings
+
+Sean recorded both apps' camera screens on the Pixel 6, about a minute each, over the same loose sheet and the same open book. Measured
+frame by frame on the loose sheet (the first 27 seconds): the page's four corners in the picture against the corners drawn, in percent of the picture's
+longer side. The two recordings are separate takes, so the movements are alike, not the same.
+
+| | Tutti Score Scanner (pull request #83) | vFlat |
+| --- | --- | --- |
+| Trails behind the moving page by | about 40 ms | about 180 ms |
+| Off the page while moving, typical | 1.3% | 3.5% |
+| ...9 in 10 frames within | 2.7% | 8.7% |
+| Off the page held still (about 0.9% of it is the measuring: the line's own width) | 1.0% | 0.9% |
+| The outline moves in | 95% of frames | 87% of frames |
+| Waves in the sides of a flat sheet | 0.074% | 0.025% |
+
+So ours is closer to the page and trails less. What looked less smooth was its shape:
+
+- **Wavy sides.** Each side was drawn through 25 places read one by one. Now it is one smooth curve (a cubic, `PageOutline.java`), which still follows a
+  page that bends toward the binding. On the 75 marked frames as many are within 1% as before (67); the waves are half as large (0.083 to 0.039%).
+- **Whiskers past the corners.** A side read somewhere new is held back for a few frames; its neighbors went on without it. They are joined again
+  after every step (`OutlineFollower.java`).
+- **Pulled out of shape.** The glide carried each point on at its own speed. Now the outline is carried on in one piece (`OutlineGlide.java`).
+- **A thin strip** where no page was: an outline narrower than a fifth of its length is not shown.
+
+**Measured** by running the recording's frames through the old and the new files (the drawn outline wiped off first), 11 seconds with the hand, the change of
+page and the open book: oddly shaped in 29 of 638 refreshes before, in none now; corners open in 63 before, in none now. On the eight clips the outline's shape
+changes half as much from refresh to refresh. How far it is off the page: about as before, 0.90 and 1.26% typical while moving (0.88 and 1.23% before);
+9 in 10 refreshes within 3.12 and 4.12% (3.31 and 3.77% before: *with slower looks a little worse*).
+
+*Not mended:* when one whole side is misread and the corners with it, the outline goes along for a moment. *Not measured:* the new version on the Pixel 6.
+**Tests:** 4 new (`OutlineTest.java`); each fails with the files as they were.
+

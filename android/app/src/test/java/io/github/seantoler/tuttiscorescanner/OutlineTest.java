@@ -91,6 +91,13 @@ public class OutlineTest {
         return outline;
     }
 
+    // The same outline with only its right side read farther out: the top and the foot stay as they were.
+    private static float[] sideOut(float[] outline, float by) {
+        float[] wrong = outline.clone();
+        for (int p = 0; p < PageOutline.POINTS; p++) wrong[2 * (PageOutline.POINTS + p)] += by;
+        return wrong;
+    }
+
     private static float farthest(float[] one, float[] other) {
         float far = 0;
         for (int k = 0; k < one.length; k++) far = Math.max(far, Math.abs(one[k] - other[k]));
@@ -124,14 +131,30 @@ public class OutlineTest {
     @Test
     public void aSideMisreadForAMomentIsNotShownButOneThatStaysIs() {
         OutlineFollower follower = new OutlineFollower(W, H);
-        float[] right = square(0.2f, 0), wrong = right.clone();
-        for (int p = 0; p < PageOutline.POINTS; p++) wrong[2 * (PageOutline.POINTS + p)] += 0.15f; // the right side, farther out
+        float[] right = square(0.2f, 0), wrong = sideOut(right, 0.15f);
         for (int frame = 0; frame < 10; frame++) follower.next(right, frame / 30.0);
         assertTrue("shown after two frames", farthest(follower.next(wrong, 10 / 30.0), right) < 0.002f && farthest(follower.next(wrong, 11 / 30.0), right) < 0.002f);
         assertTrue("and gone again", farthest(follower.next(right, 12 / 30.0), right) < 0.002f);
         float[] shown = null;
         for (int frame = 13; frame < 20; frame++) shown = follower.next(wrong, frame / 30.0);
-        assertTrue("a side that stays is shown", farthest(shown, wrong) < 0.005f);
+        int middle = 2 * (PageOutline.POINTS + PageOutline.POINTS / 2);
+        assertEquals("a side that stays is shown", wrong[middle], shown[middle], 0.005f);
+    }
+
+    @Test
+    public void whileASideIsHeldBackTheCornersStillMeet() {
+        // the right side is read a fifth farther out: held back at first, then believed, while the top and foot stay
+        OutlineFollower follower = new OutlineFollower(W, H);
+        float[] before = square(0.2f, 0), after = sideOut(before, 0.2f);
+        for (int frame = 0; frame < 10; frame++) follower.next(before, frame / 30.0);
+        for (int frame = 10; frame < 20; frame++) {
+            float[] shown = follower.next(after, frame / 30.0);
+            for (int s = 0; s < 4; s++) {
+                int n = (s + 1) % 4, last = PageOutline.POINTS - 1;
+                assertEquals("corner " + s + " in frame " + frame, x(shown, s, last), x(shown, n, 0), 0.5f);
+                assertEquals("corner " + s + " in frame " + frame, y(shown, s, last), y(shown, n, 0), 0.5f);
+            }
+        }
     }
 
     @Test
@@ -141,6 +164,23 @@ public class OutlineTest {
         follower.next(square(0.2f, 0), 0.1);
         assertNotNull("one frame missed", follower.next(null, 0.14));
         assertNull("gone", follower.next(null, 0.5));
+    }
+
+    @Test
+    public void aRaggedEdgeIsDrawnAsOneSmoothCurve() {
+        // the page's right edge is torn: in and out by 2 pixels, every 12
+        byte[] gray = picture((px, py) -> px >= 40 && px <= 200 + (py / 12 % 2 == 0 ? 2 : -2) && py >= 60 && py <= 270);
+        float[] outline = new PageOutline(W, H).trace(gray, corners(42, 62, 198, 62, 198, 268, 42, 268));
+        for (int p = 1; p < PageOutline.POINTS - 1; p++) {
+            float bend = x(outline, 1, p - 1) - 2 * x(outline, 1, p) + x(outline, 1, p + 1);
+            assertTrue("a wave of " + bend + " at " + p, Math.abs(bend) < 0.4f);
+        }
+    }
+
+    @Test
+    public void aStripIsNoPage() {
+        byte[] gray = picture((px, py) -> px >= 100 && px <= 118 && py >= 40 && py <= 280);
+        assertNull("a strip", new PageOutline(W, H).trace(gray, corners(100, 40, 118, 40, 118, 280, 100, 280)));
     }
 
     // --- OutlineGlide ----------------------------------------------------------------------------
@@ -194,6 +234,20 @@ public class OutlineTest {
             glide.look(square(0.2f, 0.001f), look * 0.05, look * 0.05 + 0.04, W, H);
             for (double after = 0; after < 0.05; after += SCREEN) assertTrue("carried away", farthest(glide.at(look * 0.05 + 0.04 + after), square(0.2f, 0)) < 0.0012f);
         }
+    }
+
+    @Test
+    public void aSideReadSomewhereElseDoesNotPullTheOutlineOutOfShape() {
+        // the page moves right; in one look its left side is read far off. What is drawn on from there keeps the page's motion.
+        OutlineGlide glide = new OutlineGlide();
+        for (int look = 0; look < 10; look++) glide.look(square(0.1f + 0.01f * look, 0), look * 0.05, look * 0.05 + 0.04, W, H);
+        float[] misread = square(0.2f, 0);
+        for (int p = 0; p < PageOutline.POINTS; p++) misread[2 * (3 * PageOutline.POINTS + p)] -= 0.1f;
+        glide.look(misread, 0.5, 0.54, W, H);
+        float[] sooner = glide.at(0.9), later = glide.at(1.0);
+        assertTrue("the outline has stopped", farthest(sooner, later) < 0.0001f);
+        int middle = 2 * (3 * PageOutline.POINTS + PageOutline.POINTS / 2), across = 2 * (PageOutline.POINTS + PageOutline.POINTS / 2);
+        assertEquals("both sides were carried on alike", later[across] - misread[across], later[middle] - misread[middle], 0.012f);
     }
 
     @Test

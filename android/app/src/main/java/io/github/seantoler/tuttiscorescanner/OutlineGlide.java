@@ -4,7 +4,9 @@
 // So:
 //
 //   - the outline moves on at the speed the page moved between the last looks, which also makes up for the time a look
-//     takes: by the time its answer is there, the page has moved on;
+//     takes: by the time its answer is there, the page has moved on. It moves on in one piece, as the page does (shifted,
+//     turned, stretched or slanted); each point at its own speed, the outline was pulled out of shape when a hand came in
+//     or the page slid out of the picture (Sean's screen recording, Dec 23, 2026);
 //   - what the next look puts right is not done at one stroke, but fades in over a few refreshes;
 //   - on a page held still nothing is moved on: there, the speed is only the looks' own trembling.
 //
@@ -26,7 +28,7 @@ public final class OutlineGlide {
     private float width = 1, height = 1, longer = 1;   // the picture's proportions: distances are measured in true shape
     private float[] seen;            // the last look's outline (shares of the picture: x, y, x, y …), and when its frame was there
     private double seenAt;
-    private float[] speed;           // of each of those numbers, a second
+    private float[] speed = new float[6];   // the page's motion a second: a place (x, y from the picture's middle) moves by (s0 + s1 x + s2 y, s3 + s4 x + s5 y)
     private float moving;            // how much of the speed counts: 0 on a page held still, 1 on a quick one
     private float[] behind;          // what was still to put right when that look was done, and when that was
     private double doneAt;
@@ -40,7 +42,7 @@ public final class OutlineGlide {
         longer = Math.max(wide, high);
         if (afresh) {
             seen = outline.clone();
-            speed = new float[outline.length];
+            speed = new float[6];
             behind = new float[outline.length];
             moving = 0;
             seenAt = frameAt;
@@ -51,8 +53,9 @@ public final class OutlineGlide {
         double passed = Math.max(0.01, frameAt - seenAt);
         float learn = (float) (1 - Math.exp(-passed / LEARNS));
         boolean jumped = typical(outline, seen) > JUMP;
-        for (int k = 0; k < outline.length; k++) speed[k] = jumped ? 0 : speed[k] + learn * ((float) ((outline[k] - seen[k]) / passed) - speed[k]);
-        float quick = typical(speed, null);
+        float[] motion = motion(seen, outline);
+        for (int k = 0; k < 6; k++) speed[k] = jumped ? 0 : speed[k] + learn * ((float) (motion[k] / passed) - speed[k]);
+        float quick = typical(moved(outline), null);
         moving = quick * quick / (quick * quick + STILL * STILL);
         seen = outline.clone();
         seenAt = frameAt;
@@ -67,7 +70,8 @@ public final class OutlineGlide {
         if (seen == null) return null;
         float ahead = moving * (float) Math.min(REACH, Math.max(0, now - seenAt)), left = (float) Math.exp(-Math.max(0, now - doneAt) / FADES);
         float[] drawn = new float[seen.length];
-        for (int k = 0; k < drawn.length; k++) drawn[k] = seen[k] + ahead * speed[k] + left * behind[k];
+        float[] onward = moved(seen);
+        for (int k = 0; k < drawn.length; k++) drawn[k] = seen[k] + ahead * onward[k] + left * behind[k];
         return drawn;
     }
 
@@ -75,7 +79,65 @@ public final class OutlineGlide {
     public boolean moves(double now) {
         if (seen == null) return false;
         double left = Math.exp(-Math.max(0, now - doneAt) / FADES);
-        return left * typical(behind, null) > SETTLED || (now - seenAt < REACH && moving * REACH * typical(speed, null) > SETTLED);
+        return left * typical(behind, null) > SETTLED || (now - seenAt < REACH && moving * REACH * typical(moved(seen), null) > SETTLED);
+    }
+
+    // How far each point of an outline goes in a second at the page's speed.
+    private float[] moved(float[] outline) {
+        float[] by = new float[outline.length];
+        for (int k = 0; k < by.length; k += 2) {
+            float x = outline[k] - 0.5f, y = outline[k + 1] - 0.5f;
+            by[k] = speed[0] + speed[1] * x + speed[2] * y;
+            by[k + 1] = speed[3] + speed[4] * x + speed[5] * y;
+        }
+        return by;
+    }
+
+    // The one motion that takes the first outline nearest to the second (least squares; as `speed`, but in all). It starts from
+    // the middle of all the points' moves, and points that a round leaves far off count less in the next: a side read
+    // somewhere else is not the page's motion.
+    private float[] motion(float[] from, float[] to) {
+        int points = from.length / 2;
+        double[] counts = new double[points];
+        float[] found = new float[6], moves = new float[points];
+        for (int c = 0; c < 2; c++) {
+            for (int p = 0; p < points; p++) moves[p] = to[2 * p + c] - from[2 * p + c];
+            Arrays.sort(moves);
+            found[3 * c] = moves[points / 2];
+        }
+        for (int round = 0; round < 4; round++) {
+            for (int c = 0; c < 2 && round > 0; c++) {
+                double[][] rows = new double[3][4];
+                for (int p = 0; p < points; p++) {
+                    double[] at = {1, from[2 * p] - 0.5, from[2 * p + 1] - 0.5};
+                    for (int i = 0; i < 3; i++) {
+                        for (int j = 0; j < 3; j++) rows[i][j] += counts[p] * at[i] * at[j];
+                        rows[i][3] += counts[p] * at[i] * (to[2 * p + c] - from[2 * p + c]);
+                    }
+                }
+                for (int i = 0; i < 3; i++) rows[i][i] += 1e-6;   // (never divided by nothing)
+                for (int i = 0; i < 3; i++) for (int k = i + 1; k < 3; k++) {
+                    double share = rows[k][i] / rows[i][i];
+                    for (int j = i; j < 4; j++) rows[k][j] -= share * rows[i][j];
+                }
+                for (int i = 2; i >= 0; i--) {
+                    double left = rows[i][3];
+                    for (int j = i + 1; j < 3; j++) left -= rows[i][j] * found[3 * c + j];
+                    found[3 * c + i] = (float) (left / rows[i][i]);
+                }
+            }
+            double[] apart = new double[points];
+            for (int p = 0; p < points; p++) {
+                float x = from[2 * p] - 0.5f, y = from[2 * p + 1] - 0.5f;
+                apart[p] = Math.hypot((to[2 * p] - from[2 * p] - found[0] - found[1] * x - found[2] * y) * width,
+                    (to[2 * p + 1] - from[2 * p + 1] - found[3] - found[4] * x - found[5] * y) * height) / longer;
+            }
+            double[] sorted = apart.clone();
+            Arrays.sort(sorted);
+            double usual = Math.max(3 * sorted[points / 2], 0.001);
+            for (int p = 0; p < points; p++) counts[p] = 1 / (1 + (apart[p] / usual) * (apart[p] / usual));
+        }
+        return found;
     }
 
     // The typical distance from one outline to the other (or of these moves), as a share of the picture's longer side.
