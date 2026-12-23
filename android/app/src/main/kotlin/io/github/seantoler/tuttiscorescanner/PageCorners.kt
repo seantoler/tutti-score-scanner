@@ -20,6 +20,8 @@ class PageCorners(context: Context) : AutoCloseable {
     private val runtime: OrtEnvironment = OrtEnvironment.getEnvironment()
     private val session: OrtSession = OrtSession.SessionOptions().use { options ->
         options.setIntraOpNumThreads(CORES)
+        // Between looks its threads sleep instead of standing ready, so that cleaning can have the cores.
+        options.addConfigEntry("session.intra_op.allow_spinning", "0")
         runtime.createSession(context.assets.open(MODEL_FILE).use { it.readBytes() }, options)
     }
     private val inputName = session.inputNames.first()

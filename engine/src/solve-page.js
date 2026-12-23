@@ -28,6 +28,7 @@
  * Nothing is drawn here. The result is a new page -> flat-picture map (page-map.js), which render.js follows
  * back to the photo. Plain JavaScript, no dependencies; safe in a worker.
  */
+import { correctPlaces } from './compiled-passes.js';
 import { columnMap, columnMapAt } from './page-map.js';
 import { READING_STEP } from './find-lines.js';
 import { leastSquares } from './least-squares.js';
@@ -66,11 +67,22 @@ const LATTICE_ALONG = 8, LATTICE_DOWN = 2;   // the finished correction is store
 function surface(pageW, pageH, pitchX, pitchY) {
   const nx = Math.ceil(pageW / pitchX) + 3, ny = Math.ceil(pageH / pitchY) + 3;
   // the 16 knots that hold the surface at (x, y), and how much each counts: filled into `knots` and `weights`
+  // (a page is asked about column by column, the same rows each time: a column's share of the work is kept for the next
+  // place in it, and each row's for the next column)
+  let lastX = NaN, i = 0, wa = null; const byRow = new Map();
   const at = (x, y, knots, weights) => {
-    const u = Math.min(nx - 3.001, Math.max(0, x / pitchX)), v = Math.min(ny - 3.001, Math.max(0, y / pitchY)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j;
-    const wa = [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6];
+    if (x !== lastX) {
+    lastX = x; const u = Math.min(nx - 3.001, Math.max(0, x / pitchX)); i = Math.floor(u); const a = u - i;
+    wa = [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6];
+    }
+    let ofRow = byRow.get(y);
+    if (!ofRow) {
+    const v = Math.min(ny - 3.001, Math.max(0, y / pitchY)), j = Math.floor(v), b = v - j;
     const wb = [(1 - b) ** 3 / 6, (3 * b ** 3 - 6 * b * b + 4) / 6, (-3 * b ** 3 + 3 * b * b + 3 * b + 1) / 6, b ** 3 / 6];
-    let n = 0;
+    if (byRow.size > 6000) byRow.clear();
+    byRow.set(y, ofRow = { j, wb });
+    }
+    const { j, wb } = ofRow; let n = 0;
     for (let q = 0; q < 4; q++) for (let p = 0; p < 4; p++) { knots[n] = (j + q) * nx + i + p; weights[n] = wa[p] * wb[q]; n++; }
   };
   // the stretch from row y0 down to row y1, cut wherever it passes from one row of knots to the next: each piece is held
@@ -321,8 +333,10 @@ function solveUpDown(staffReadings) {
   // Every line of the page in order down it; a point between two lines gets a blend of their moves. A line is
   // looked for where it is on the page as first drawn (its row less its move there), which may be far from its row.
   const all = []; staves.forEach(staff => { for (let line = 0; line < 5; line++) all.push({ staff, line, row: staff.rows[line] }); });
+  let lastX = NaN; const movesHere = new Float64Array(all.length);   // every line's move at the column last asked about
   const at = (x, y) => {
-    const moveOf = index => lineAt(all[index].staff, all[index].line, x);
+    if (x !== lastX) { lastX = x; for (let index = 0; index < all.length; index++) movesHere[index] = lineAt(all[index].staff, all[index].line, x); }
+    const moveOf = index => movesHere[index];
     // above the first line and below the last, the move fades out over four staff spaces: whatever is out there
     // (a title, or a staff that was not found) has nothing to do with this staff's moves
     const fade = (distance, staff) => Math.max(0, 1 - distance / (staff.rows[4] - staff.rows[0]));
@@ -435,14 +449,17 @@ export function correctedMap(toFlat, correction) {
   // the correction on a lattice, for quick reading between its points
   const cols = Math.ceil((pageW - 1) / LATTICE_ALONG) + 1, rows = Math.ceil((pageH - 1) / LATTICE_DOWN) + 1;
   const dx = new Float32Array(cols * rows), dy = new Float32Array(cols * rows);
-  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { dx[r * cols + c] = correction.sideways(c * LATTICE_ALONG, r * LATTICE_DOWN); dy[r * cols + c] = correction.upDown(c * LATTICE_ALONG, r * LATTICE_DOWN); }
+  for (let c = 0; c < cols; c++) for (let r = 0; r < rows; r++) { dx[r * cols + c] = correction.sideways(c * LATTICE_ALONG, r * LATTICE_DOWN); dy[r * cols + c] = correction.upDown(c * LATTICE_ALONG, r * LATTICE_DOWN); }
+  const result = columnMap(pageW, pageH);
+  if (correctPlaces(toFlat, result, { dx, dy, cols, rows, along: LATTICE_ALONG, down: LATTICE_DOWN })) return result;
+  // the plain way, where the compiled routines can't be used: the same answer
   const moveAt = (x, y, out) => {
     let u = x / LATTICE_ALONG, v = y / LATTICE_DOWN; u = u < 0 ? 0 : u > cols - 1 ? cols - 1 : u; v = v < 0 ? 0 : v > rows - 1 ? rows - 1 : v;
     const c = Math.min(cols - 2, u | 0), r = Math.min(rows - 2, v | 0), a = u - c, b = v - r, i = r * cols + c;
     out[0] = (dx[i] * (1 - a) + dx[i + 1] * a) * (1 - b) + (dx[i + cols] * (1 - a) + dx[i + cols + 1] * a) * b;
     out[1] = (dy[i] * (1 - a) + dy[i + 1] * a) * (1 - b) + (dy[i + cols] * (1 - a) + dy[i + cols + 1] * a) * b;
   };
-  const result = columnMap(pageW, pageH), move = new Float32Array(2), upper = new Float32Array(2), lower = new Float32Array(2);
+  const move = new Float32Array(2), upper = new Float32Array(2), lower = new Float32Array(2);
   for (let row = 0; row < pageH; row++) for (let k = 0; k < result.cols; k++) {
     const x = result.columns[k];
     // the place p that moves onto (x, row): p + move(p) = (x, row), found by stepping toward it (the move changes slowly)

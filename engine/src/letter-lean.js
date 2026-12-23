@@ -33,6 +33,8 @@
  * upright along with the barlines. Plain JavaScript, no dependencies; safe in a worker.
  */
 
+import { strongSlopes } from './compiled-passes.js';
+
 const UPRIGHTISH = 25;         // degrees: an edge within this much of upright is a guide (crossbars, feet and tops are not)
 const STRONG = 0.3;            // an edge counts where it is at least this share as strong as the strongest edge in the stretch
 const FEWEST_EDGES = 40;       // a stretch needs at least this many edge pixels to say anything
@@ -54,41 +56,49 @@ export function leanIn(page, pageW, pageH, x0, x1, y0, y1) {
   x0 = Math.max(0, Math.floor(x0)); x1 = Math.min(pageW - 1, Math.ceil(x1)); y0 = Math.max(0, Math.floor(y0)); y1 = Math.min(pageH - 1, Math.ceil(y1));
   const w = x1 - x0 + 1, h = y1 - y0 + 1;
   if (w < 5 || h < 5) return null;
-  // softened a little (a blur of about one pixel, along then down), then the slope of the darkness both ways
-  const K = [0.054, 0.242, 0.4, 0.242, 0.054];
-  const along = new Float32Array(w * h), soft = new Float32Array(w * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let sum = 0;
-    for (let k = -2; k <= 2; k++) { const xx = Math.min(w - 1, Math.max(0, x + k)); sum += K[k + 2] * page[(y0 + y) * pageW + x0 + xx]; }
-    along[y * w + x] = sum;
-  }
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    let sum = 0;
-    for (let k = -2; k <= 2; k++) { const yy = Math.min(h - 1, Math.max(0, y + k)); sum += K[k + 2] * along[yy * w + x]; }
-    soft[y * w + x] = sum;
-  }
-  const angles = [], strengths = [];
+  // Only the strong edges have a say, so only they are looked at closely. (The squares are a quick first sieve, a hair
+  // wide so that nothing is lost to rounding; the strongest is then settled among the few that could be it.)
+  const sieve = STRONG * STRONG * (1 - 1e-9), found = strongSlopes(page, pageW, x0, y0, w, h, sieve) || slopesPlainly(page, pageW, x0, y0, w, h, sieve);
+  const { across, down, places, largest } = found;
   let strongest = 0;
-  const at = (x, y) => soft[y * w + x];
-  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-    const gx = at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x - 1, y) - at(x - 1, y + 1);
-    const gy = at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1) - at(x - 1, y - 1) - 2 * at(x, y - 1) - at(x + 1, y - 1);
-    const strength = Math.hypot(gx, gy);
-    if (strength > strongest) strongest = strength;
-    // the slope's direction, folded so that the two sides of one stroke agree: within 90 degrees of level
-    let angle = Math.atan2(gy, gx) * 180 / Math.PI;
-    angle = ((angle + 90) % 180 + 180) % 180 - 90;
-    if (Math.abs(angle) < UPRIGHTISH) { angles.push(angle); strengths.push(strength); }
-  }
+  for (const i of places) if (across[i] * across[i] + down[i] * down[i] >= largest * (1 - 1e-9)) strongest = Math.max(strongest, Math.hypot(across[i], down[i]));
   // the middle value of the strong edges' directions, each counting by its strength squared
   const kept = [];
-  for (let k = 0; k < angles.length; k++) if (strengths[k] > STRONG * strongest) kept.push([angles[k], strengths[k] * strengths[k]]);
+  for (const i of places) {
+    // the slope's direction, folded so that the two sides of one stroke agree: within 90 degrees of level
+    let angle = Math.atan2(down[i], across[i]) * 180 / Math.PI;
+    angle = ((angle + 90) % 180 + 180) % 180 - 90;
+    if (Math.abs(angle) >= UPRIGHTISH) continue;
+    const strength = Math.hypot(across[i], down[i]);
+    if (strength > STRONG * strongest) kept.push([angle, strength * strength]);
+  }
   if (kept.length < FEWEST_EDGES) return null;
   kept.sort((a, b) => a[0] - b[0]);
   let total = 0; for (const [, weight] of kept) total += weight;
   let sum = 0, middle = kept[kept.length - 1][0];
   for (const [angle, weight] of kept) { sum += weight; if (sum >= total / 2) { middle = angle; break; } }
   return { tan: Math.tan(middle * Math.PI / 180), edges: kept.length };
+}
+
+// The slope of the darkness in a box of the page, softened first (a blur of about one pixel, along then down), the plain way
+// (where the compiled routines can't be used: the same answer as strongSlopes, compiled-passes.js).
+function slopesPlainly(page, pageW, x0, y0, w, h, share) {
+  const K0 = 0.054, K1 = 0.242, K2 = 0.4, along = new Float32Array(w * h), soft = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0, o = (y0 + y) * pageW + x0; x < w; x++) {
+    along[y * w + x] = K0 * page[o + Math.max(0, x - 2)] + K1 * page[o + Math.max(0, x - 1)] + K2 * page[o + x] + K1 * page[o + Math.min(w - 1, x + 1)] + K0 * page[o + Math.min(w - 1, x + 2)];
+  }
+  for (let y = 0; y < h; y++) {
+    const up2 = Math.max(0, y - 2) * w, up1 = Math.max(0, y - 1) * w, here = y * w, down1 = Math.min(h - 1, y + 1) * w, down2 = Math.min(h - 1, y + 2) * w;
+    for (let x = 0; x < w; x++) soft[here + x] = K0 * along[up2 + x] + K1 * along[up1 + x] + K2 * along[here + x] + K1 * along[down1 + x] + K0 * along[down2 + x];
+  }
+  const across = new Float64Array(w * h), down = new Float64Array(w * h), places = []; let largest = 0;
+  for (let y = 1; y < h - 1; y++) for (let i = y * w + 1, last = y * w + w - 2; i <= last; i++) {
+    across[i] = soft[i + 1 - w] + 2 * soft[i + 1] + soft[i + 1 + w] - soft[i - 1 - w] - 2 * soft[i - 1] - soft[i - 1 + w];
+    down[i] = soft[i - 1 + w] + 2 * soft[i + w] + soft[i + 1 + w] - soft[i - 1 - w] - 2 * soft[i - w] - soft[i + 1 - w];
+    largest = Math.max(largest, across[i] * across[i] + down[i] * down[i]);
+  }
+  for (let i = 0; i < across.length; i++) { const square = across[i] * across[i] + down[i] * down[i]; if (square >= share * largest && square !== 0) places.push(i); }
+  return { across, down, places, largest };
 }
 
 /* The words of each line of words, with their lean, and which of them are italic. wordLines: from findWordLines

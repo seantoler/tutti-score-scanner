@@ -75,6 +75,7 @@ export function isWaiting(page) {
 }
 
 export function createCleaner(host) {
+  const HOST_MODEL = typeof host.flattenWith === 'function';   // the host runs the flattening model itself (the Android app)
   const listeners = new Set();
   const waiting = [];            // [{ pieceId, pageId }] in the order they came
   const pieces = new Map();      // the latest copy of each piece being cleaned
@@ -88,7 +89,7 @@ export function createCleaner(host) {
   let toldNoModel = false;       // the "model couldn't be loaded" message is shown once
   let gentleness = 0;            // how many screens (the camera) ask for gentle cleaning (one photo, one core)
   const workerThreads = [0, 0];  // the threads each lane's worker was started for (THREADS, or 1 when gentle)
-  const threadsNow = () => (gentleness ? 1 : THREADS);
+  const threadsNow = () => (gentleness && !HOST_MODEL ? 1 : THREADS);   // (where the host runs the model, the worker's own cores don't matter)
 
   // --- The workers ------------------------------------------------------------------
   // One worker for each lane. Lane 0's also draws previews and makes PDFs; lane 1's is started only
@@ -106,6 +107,14 @@ export function createCleaner(host) {
       if (!waiter) return;
       if (message.type === 'progress') {
         waiter.onProgress(message.fraction);
+        return;
+      }
+      if (message.type === 'flatten') {
+        // the flattening model, run by the host (host-contract.js, flattenWith)
+        host.flattenWith(message.input).then(
+          ({ answers: found, cores, powerSaver, heat }) => worker.postMessage({ type: 'flattened', job: message.job, answers: found, cores, phone: { powerSaver, heat } }),
+          (error) => worker.postMessage({ type: 'flattened', job: message.job, problem: String((error && error.message) || error) }),
+        );
         return;
       }
       answers.delete(message.job);
@@ -288,7 +297,7 @@ export function createCleaner(host) {
       failure = 'Its photo is missing.';
     } else {
       try {
-        answer = await ask({ type: 'clean', photo, otherWidths, onePass: ONE_PASS, threads: threadsNow() }, (fraction) => {
+        answer = await ask({ type: 'clean', photo, otherWidths, onePass: ONE_PASS, threads: threadsNow(), hostModel: HOST_MODEL }, (fraction) => {
           task.fraction = fraction;
           tell({ pieceId, progress: true });
         }, [], lane);
@@ -645,7 +654,8 @@ export function createCleaner(host) {
     // Finds every page still waiting (after the app was closed mid-way) and carries on.
     async start() {
       // Get the flattening model loaded now, so the first photo doesn't wait for it.
-      ask({ type: 'warm', threads: THREADS }).catch(() => {});
+      if (HOST_MODEL) host.flattenWith(null).catch(() => {});
+      else ask({ type: 'warm', threads: THREADS }).catch(() => {});
       const all = await host.library.list();
       let added = 0;
       for (const piece of all) added += queuePiece(piece);

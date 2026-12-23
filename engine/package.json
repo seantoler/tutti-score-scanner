@@ -5,6 +5,7 @@
   "main": "src/score-engine.js",
   "scripts": {
     "test": "node --test test/*.test.mjs",
+    "build:compiled": "node tools/build-compiled.mjs",
     "scan": "node --max-old-space-size=8000 tools/scan.mjs",
     "check": "node tools/check.mjs",
     "check:model": "node tools/check.mjs --model",

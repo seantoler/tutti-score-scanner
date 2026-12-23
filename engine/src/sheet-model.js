@@ -33,6 +33,7 @@
  */
 import { columnMap, columnMapAt, gridMapAt, gridMapRow } from './page-map.js';
 import { footCurve } from './foot-curve.js';
+import { marksInPhoto } from './compiled-passes.js';
 import { middleRow } from './word-lines.js';
 import { sightOf, meetingDirection, cameraView, USUAL_LENS } from './page-model.js';
 
@@ -402,7 +403,13 @@ export function photoAsFlat(toPhoto, flat) {
   const cols = Math.ceil((photoW - 1) / step) + 1, rows = Math.ceil((photoH - 1) / step) + 1;
   const px = new Float32Array(cols * rows), py = new Float32Array(cols * rows);
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { px[r * cols + c] = c * step; py[r * cols + c] = r * step; }
-  const same = { step, cols, rows, px, py, flatW: photoW, flatH: photoH, photoW, photoH };
+  const same = { step, cols, rows, px, py, flatW: photoW, flatH: photoH, photoW, photoH, same: true };
+  const carried = marksInPhoto(toPhoto, flat) || marksPlainly(toPhoto, flat);
+  return { toPhoto: same, flat: { w: photoW, h: photoH, ...carried, cutTop: 0, cutBot: photoH - 1 } };
+}
+// The flat picture's junk and clips in the photo, the plain way (where the compiled routines can't be used: the same answer).
+function marksPlainly(toPhoto, flat) {
+  const { photoW, photoH } = toPhoto;
   // each pixel of the flat picture, carried to the photo: reached (1), junk (2), a clip (4)
   const marks = new Uint8Array(photoW * photoH), xs = new Float32Array(flat.w), ys = new Float32Array(flat.w);
   for (let fy = Math.max(0, Math.ceil(flat.cutTop)); fy <= Math.min(flat.h - 1, Math.floor(flat.cutBot)); fy++) {
@@ -423,7 +430,7 @@ export function photoAsFlat(toPhoto, flat) {
     if (!m) for (let dy = -1; dy <= 1 && !m; dy++) for (let dx = -1; dx <= 1; dx++) { const yy = y + dy, xx = x + dx; if (yy >= 0 && xx >= 0 && yy < photoH && xx < photoW && marks[yy * photoW + xx]) { m = marks[yy * photoW + xx]; break; } }
     junk[i] = !(m & 1) || (m & 2) ? 1 : 0; clips[i] = m & 4 ? 1 : 0;
   }
-  return { toPhoto: same, flat: { w: photoW, h: photoH, junk, clips, cutTop: 0, cutBot: photoH - 1 } };
+  return { junk, clips };
 }
 
 /* ---------- the lines, carried onto the new page ---------- */

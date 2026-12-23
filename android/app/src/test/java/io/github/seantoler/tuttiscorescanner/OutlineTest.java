@@ -4,6 +4,7 @@ package io.github.seantoler.tuttiscorescanner;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -174,5 +175,19 @@ public class OutlineTest {
             assertEquals("the model's red elsewhere", -0.485f / 0.229f, model.get(3 * (56 * FrameReader.MODEL + 170)), 0.001f);
             if (first == null) first = reader.gray; else assertArrayEquals("turned " + turn, first, reader.gray);
         }
+    }
+
+    @Test
+    public void anOutlineThatCrossesItselfIsKnownForATangle() {
+        float[] page = new float[8 * PageOutline.POINTS];
+        float[][] corners = {{.2f, .2f}, {.8f, .22f}, {.78f, .9f}, {.18f, .88f}};
+        for (int s = 0; s < 4; s++) for (int p = 0; p < PageOutline.POINTS; p++) for (int c = 0; c < 2; c++) {
+            float t = p / (PageOutline.POINTS - 1f);
+            page[2 * (s * PageOutline.POINTS + p) + c] = corners[s][c] + t * (corners[(s + 1) % 4][c] - corners[s][c]);
+        }
+        assertFalse("a page", PageOutline.tangled(page));
+        // the left side swung in across the top one, as on Sean's screenshot
+        for (int p = 0; p < PageOutline.POINTS; p++) { page[2 * (3 * PageOutline.POINTS + p)] = .51f; page[2 * (3 * PageOutline.POINTS + p) + 1] = .88f - p * .034f; }
+        assertTrue("a tangle", PageOutline.tangled(page));
     }
 }

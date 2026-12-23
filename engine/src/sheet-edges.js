@@ -19,7 +19,7 @@
  * Plain JavaScript, no dependencies; safe in a worker.
  */
 
-import { gridMapRow, gridMapAt } from './page-map.js';
+import { gridMapAt } from './page-map.js';
 
 const SMALL = 4;            // the photo is looked at this many times smaller
 const DARK = 0.62;          // beyond an edge, the brightness falls below this share of the paper's...
@@ -271,15 +271,27 @@ export function beyondPaper(toPhoto, flat, edges, photo) {
     sides.push({ upright, outward, ends: edge.kind === 'fold' ? foldEnds(at, photo.h, outward) : cutEnds(at, photo, upright, outward) });
   }
   if (!sides.length) return;
-  const xs = new Float32Array(flat.w), ys = new Float32Array(flat.w);
-  for (let fy = 0; fy < flat.h; fy++) {
-    gridMapRow(toPhoto, fy, flat.w, xs, ys);
-    const o = fy * flat.w;
-    for (const { upright, outward, ends } of sides) {
-      const across = upright ? xs : ys, along = upright ? ys : xs, last = ends.length - 1;
-      for (let fx = 0; fx < flat.w; fx++) {
-        const a = Math.round(along[fx]), end = ends[a < 0 ? 0 : a > last ? last : a];
-        if ((across[fx] - end) * outward > 0) flat.junk[o + fx] = 1;
+  // Nearly all of the picture lies well inside the paper. The map runs evenly within each of its cells (step x step
+  // pixels), so a cell whose corners all lie inside every edge that passes it is inside all over, and is passed over.
+  const { step, cols, rows, px, py } = toPhoto, place = new Float32Array(2);
+  for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
+    const i = r * cols + c, corners = [i, i + 1, i + cols, i + cols + 1];
+    const crossed = sides.filter(({ upright, outward, ends }) => {
+      const across = upright ? px : py, along = upright ? py : px, last = ends.length - 1;
+      let farthest = -Infinity, from = Infinity, to = -Infinity;
+      for (const k of corners) { farthest = Math.max(farthest, across[k] * outward); from = Math.min(from, along[k]); to = Math.max(to, along[k]); }
+      from = Math.max(0, Math.min(last, Math.floor(from) - 1)); to = Math.max(0, Math.min(last, Math.ceil(to) + 1));
+      for (let a = from; a <= to; a++) if (farthest + 0.01 > ends[a] * outward) return true;   // (the hundredth: rounding)
+      return false;
+    });
+    if (!crossed.length) continue;
+    // (the last cells along and down also hold what little lies past them)
+    const x1 = c === cols - 2 ? flat.w : Math.min(flat.w, (c + 1) * step), y1 = r === rows - 2 ? flat.h : Math.min(flat.h, (r + 1) * step);
+    for (let fy = r * step; fy < y1; fy++) for (let fx = c * step; fx < x1; fx++) {
+      gridMapAt(toPhoto, fx, fy, place);
+      for (const { upright, outward, ends } of crossed) {
+        const a = Math.round(place[upright ? 1 : 0]), last = ends.length - 1, end = ends[a < 0 ? 0 : a > last ? last : a];
+        if ((place[upright ? 0 : 1] - end) * outward > 0) flat.junk[fy * flat.w + fx] = 1;
       }
     }
   }

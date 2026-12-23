@@ -8,9 +8,11 @@
  * Plain JavaScript, no dependencies; safe in a worker. Photos never leave the device.
  */
 import { gridMapAt, columnMapAt } from './page-map.js';
+import { drawInGray, grayAndColored } from './compiled-passes.js';
 
 // The photo in shades of grey (the same mix of red, green and blue the engine uses everywhere).
 export function grayOf(rgba, w, h) {
+  const quick = grayAndColored(rgba, w * h, false); if (quick) return quick.gray;
   const gray = new Uint8Array(w * h);
   for (let i = 0, p = 0; i < gray.length; i++, p += 4) gray[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
   return gray;
@@ -27,6 +29,8 @@ export function grayOf(rgba, w, h) {
  * filled as paper); 1 where a colored thing was erased.
  */
 export function drawOnce({ photo, toPhoto, toFlat, flat }) {
+  const drawn = drawInGray({ photo, toPhoto, toFlat, flat }); if (drawn) return drawn;
+  // the plain way, where the compiled routines can't be used: the same answer
   const { pageW, pageH } = toFlat;
   const { gray, w: photoW, h: photoH } = photo;
   const { w, h, junk, clips, cutTop, cutBot } = flat;

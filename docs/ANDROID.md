@@ -89,6 +89,8 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
   `PageCorners.kt` (the page-corner model, run by ONNX Runtime) and `OutlineView.kt` (the drawing); its
   arithmetic is plain Java in `android/app/src/main/java/` (`FrameReader`, `PageOutline`, `OutlineFollower`,
   tested by `OutlineTest.java`), so that it can be measured on a computer on frames from real clips.
+  The page-flattening model: `FlattenerPlugin.kt`, on four processor cores instead of the web view's one (the cleaning
+  worker asks for it through the host, `flattenWith`; where it fails, the model runs in the web view as before).
 - **Every test build is also used on an emulated Pixel 6** on GitHub (`tools/phone-test.mjs`): the
   keyboard on New piece, and taking photos. Its screens are beside the app on the Releases page
   (`emulated-phone-screens.jpg`). The emulator's camera is a cartoon and slow, so focus, sharpness and

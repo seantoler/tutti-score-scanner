@@ -9,7 +9,7 @@ const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mill
 // A stand-in for the cleaning worker. Every worker made is kept in `made`; `busy` counts photos being
 // cleaned across all of them, and `mostBusy` remembers the most at once.
 function standInWorkers() {
-  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: null, threadsAsked: [] };
+  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: null, threadsAsked: [], flattened: [], hostModel: null };
   class StandInWorker {
     constructor() { this.lane = state.made.length; state.made.push(this); this.ended = false; }
     postMessage(message) {
@@ -23,7 +23,11 @@ function standInWorkers() {
         return;
       }
       if (message.type === 'pdf') { state.pdfAsked = message; setTimeout(() => this.answer({ job: message.job, type: 'pdf', pdf: new Blob(['pdf']) }), 2); return; }
+      // (the host's answer to this worker's question about the flattening model)
+      if (message.type === 'flattened') { state.flattened.push(message); return; }
       if (message.type !== 'clean') return;
+      state.hostModel = message.hostModel;
+      if (message.hostModel) setTimeout(() => this.answer({ job: message.job, type: 'flatten', input: `picture ${message.job}` }), 1);
       state.threadsAsked.push({ worker: state.made.indexOf(this), threads: message.threads });
       state.busy += 1; state.mostBusy = Math.max(state.mostBusy, state.busy);
       // (asked for in a test: this worker breaks, as a phone's does when it runs out of memory)
@@ -89,7 +93,7 @@ function pieceOf(pageCount) {
 
 // Runs a piece's photos through a fresh cleaner. `address` is what follows the app's address ('' or '?two').
 let copy = 0;
-async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null, photosWhileCleaning = 0, noModel = false } = {}) {
+async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null, photosWhileCleaning = 0, noModel = false, flattenWith = null } = {}) {
   const { state, StandInWorker } = standInWorkers();
   state.breakNext = breakLane; state.withColor = withColor; state.noModel = noModel;
   globalThis.Worker = StandInWorker;
@@ -97,6 +101,7 @@ async function cleanPiece(pageCount, address, { breakLane = null, withColor = fa
   copy += 1;
   const { createCleaner } = await import(`../../app/scanner/cleaner.js?copy=${copy}`); // a fresh copy reads the address again
   const host = standInHost(pieceOf(pageCount));
+  if (flattenWith) host.flattenWith = flattenWith;
   const cleaner = createCleaner(host);
   const statusLines = [];
   cleaner.subscribe((status) => { const running = status.find((entry) => entry.kind === 'running'); if (running && running.position) statusLines.push(running.position); });
@@ -290,4 +295,24 @@ test('how long each page took is kept with it, for the test log', async () => {
     assert.equal(page.cleaning.cameraOpen, false);
     assert.ok(!Number.isNaN(Date.parse(page.cleaning.startedAt)));
   }
+});
+
+test('a host that runs the flattening model itself: the worker\'s questions reach it, and its answers (or its failure) go back to that page', async () => {
+  const asked = [];
+  const { state, piece } = await cleanPiece(3, '', { flattenWith: async (input) => {
+    asked.push(input);
+    if (input === 'picture 2') throw new Error('no memory');
+    return { answers: `answer to ${input}`, cores: 4 };
+  } });
+  assert.equal(asked[0], null, 'the model is loaded first, before there is a picture');
+  assert.equal(state.hostModel, true);
+  assert.deepEqual(state.flattened.map(({ job, answers, problem }) => ({ job, answers, problem })), [
+    { job: 1, answers: 'answer to picture 1', problem: undefined }, { job: 2, answers: undefined, problem: 'no memory' }, { job: 3, answers: 'answer to picture 3', problem: undefined },
+  ]);
+  assert.ok(piece.pages.every((page) => page.cleanKey));
+});
+
+test('without such a host, the worker is told to run the model itself', async () => {
+  const { state } = await cleanPiece(1, '');
+  assert.equal(state.hostModel, false);
 });

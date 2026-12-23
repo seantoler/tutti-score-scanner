@@ -220,6 +220,11 @@ async function about() {
   return { app: `Android app, version ${facts.version}`, device, testBuild: facts.id.endsWith('.test') };
 }
 
+// The page-flattening model, run by the phone itself (FlattenerPlugin.kt; host-contract.js, flattenWith).
+function flattenOnPhone(input) {
+  return input === null ? callPlugin('Flattener', 'warm') : callPlugin('Flattener', 'run', { input });
+}
+
 function pickPhotos({ camera } = {}) {
   return new Promise((resolve) => {
     const box = document.createElement('input');
@@ -323,7 +328,9 @@ async function openNativeCamera() {
   watcher.observe(view);
   window.addEventListener('scroll', follow, { passive: true });
   window.addEventListener('resize', follow);
-  const settle = setInterval(follow, 500); // a box moved by the page around it (the bar's words) is caught too
+  // A box moved by the page around it (the words below it) is caught too, at the next frame: looked at twice a second, the
+  // camera's picture stayed behind long enough to leave a white strip (Sean's screenshot, Dec 23, 2026).
+  let settle = requestAnimationFrame(function again() { follow(); if (!closed) settle = requestAnimationFrame(again); });
 
   // whenTaken is called once the picture is taken and the phone may move on to the next page; the
   // photo itself follows a moment later, once it is written.
@@ -354,7 +361,7 @@ async function openNativeCamera() {
     close() {
       closed = true;
       watcher.disconnect();
-      clearInterval(settle);
+      cancelAnimationFrame(settle);
       window.removeEventListener('scroll', follow);
       window.removeEventListener('resize', follow);
       document.documentElement.removeAttribute('data-native-camera');
@@ -901,6 +908,7 @@ export function makeStandaloneHost() {
     pickPhotos,
     // In the Android app, Take photos opens Google's scanner (pickPhotos) instead of the in-app camera.
     openCamera: inAndroidApp ? openNativeCamera : openCamera,
+    ...(inAndroidApp ? { flattenWith: flattenOnPhone } : {}),
     inAndroidApp,
     about,
     exportPdf,
