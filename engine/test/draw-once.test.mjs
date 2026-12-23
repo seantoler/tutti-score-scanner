@@ -99,12 +99,21 @@ test('with the photo handed on, the engine draws the page from it: same page, sa
   assert.equal(once.error, undefined, `the engine gave up: ${once.error}`);
   assert.equal(once.once, true); assert.equal(before.once, false);
   assert.equal(once.staves, before.staves); assert.equal(once.W, before.W); assert.equal(once.H, before.H);
-  // the same print in the same places: nearly every pixel is ink in both or paper in both
-  let differ = 0, ink = 0;
-  for (let i = 0; i < once.buf.length; i++) { const a = once.buf[i] < 128, b = before.buf[i] < 128; if (a || b) ink++; if (a !== b) differ++; }
+  // the same print in the same places: nearly every pixel of the sheet is ink in both or paper in both. (Above and
+  // below the sheet, whose edges are the photo's rows 191 and 3007, a strip of the dark table was drawn; drawn from the
+  // photo it is left out, as nothing past the paper is shown.)
+  const top = Math.round(191 * once.H / photo.height), foot = Math.round(3007 * once.H / photo.height);
+  let differ = 0, ink = 0, table = 0;
+  for (let y = 0; y < once.H; y++) for (let x = 0; x < once.W; x++) {
+    const a = once.buf[y * once.W + x] < 128, b = before.buf[y * once.W + x] < 128;
+    if (y < top || y > foot) { if (a) table++; continue; }
+    if (a || b) ink++;
+    if (a !== b) differ++;
+  }
+  assert.equal(table, 0, 'the table shows above or below the sheet');
   assert.ok(ink > 1000 && differ < 0.2 * ink, `${differ} of ${ink} ink pixels differ between the two ways of drawing`);
   // set on the 9 x 12 inch sheet without being redrawn: the sheet's pixels are the page's own
   const sheet = compose(once, 9 * DPI, 12 * DPI, 0);
-  const left = Math.round((9 * DPI - once.W) / 2), top = Math.round((12 * DPI - once.H) / 2);
-  for (const [x, y] of [[300, 400], [1200, 1700], [2000, 3000]]) assert.equal(sheet[(y + top) * 9 * DPI + x + left], once.buf[y * once.W + x]);
+  const left = Math.round((9 * DPI - once.W) / 2), above = Math.round((12 * DPI - once.H) / 2);
+  for (const [x, y] of [[300, 400], [1200, 1700], [2000, 3000]]) assert.equal(sheet[(y + above) * 9 * DPI + x + left], once.buf[y * once.W + x]);
 });

@@ -14,7 +14,7 @@ import { findWordLines } from './word-lines.js';
 import { letterLeans } from './letter-lean.js';
 import { cameraRespacing } from './page-model.js';
 import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './sheet-model.js';
-import { findSheetEdges, beyondFold, reachesPastPaper } from './sheet-edges.js';
+import { findSheetEdges, beyondPaper, reachesPastPaper } from './sheet-edges.js';
 import { dilateMask, maxPool, grayDilate, bgRow } from './pixel-passes.js';
 import { staffShape } from './staff-shape.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
@@ -792,9 +792,9 @@ function flattenPage(src, opt, log) {
           }
         }
         settleHeld(paperEdges);
-        // beyond the fold lies the facing page: the flat picture is marked as junk there, so that it is drawn as paper,
-        // whichever way the page is drawn (through the sheet or not)
-        if (paperEdges) for (const side of ['left', 'right']) if (paperEdges[side] && paperEdges[side].kind === 'fold') beyondFold(opt.source.map, { w, h, junk }, paperEdges[side].points, side === 'left' ? -1 : 1);
+        // past the paper lie the facing page (beyond the fold) and the table (beyond a cut edge): the flat picture is marked
+        // as junk there, so that it is drawn as paper, whichever way the page is drawn (through the sheet or not)
+        if (paperEdges) beyondPaper(opt.source.map, { w, h, junk }, paperEdges, photo);
         const fit = fitSheet(evidence, { frame, lens: opt.lens, pageW: OW }, log);
         const drawnOn = fit && sheetPage(fit, { toFlat, toPhoto: opt.source.map, edges: paperEdges });
         if (fit && !drawnOn) log('Curled sheet: the page could not be laid on it: left out');

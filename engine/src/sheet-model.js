@@ -32,6 +32,8 @@
  * than a flat sheet. Plain JavaScript, no dependencies; safe in a worker.
  */
 import { columnMap, columnMapAt, gridMapAt, gridMapRow } from './page-map.js';
+import { footCurve } from './foot-curve.js';
+import { middleRow } from './word-lines.js';
 import { sightOf, meetingDirection, cameraView, USUAL_LENS } from './page-model.js';
 
 const FILM_DIAGONAL = 43.27;     // mm: corner to corner of a frame of 35 mm film
@@ -459,31 +461,14 @@ export function carryLines(fromFirst, { found, wordLines = [], leans = [] }, spa
     return out;
   });
   const lines = wordLines.map(line => {
-    const readings = line.readings.map(reading => { const [x, y] = carried(reading.x, reading.y); return { x, y }; });
-    const feet = readings.map(reading => reading.y).sort((a, b) => a - b);
+    const moved = places => places.map(place => { const [x, y] = carried(place.x, place.y); return { x, y }; });
+    const readings = moved(line.readings), feet = moved(line.feet);
     const [left] = carried(line.left, line.row), [right] = carried(line.right, line.row);
-    const length = right - left, degree = length < 30 * space ? 1 : length < 60 * space ? 2 : 3;   // (as word-lines.js fits it)
-    const footAt = polynomialThrough(readings.map(r => r.x), readings.map(r => r.y), Math.min(degree, Math.max(1, readings.length - 2)), left, right) || (() => feet[feet.length >> 1]);
-    return { ...line, readings, row: feet[feet.length >> 1], left, right, footAt };
+    return { ...line, readings, feet, row: middleRow(feet), left, right, footAt: footCurve(feet, left, right, space) };   // (as word-lines.js follows it)
   });
   const words = leans.map(word => {
     const [x, bottom] = carried(word.x, word.bottom), [topX, top] = carried(word.x + word.tan * (word.bottom - word.top), word.top);
     return { ...word, x, bottom, top, tan: (topX - x) / Math.max(1e-6, bottom - top) };
   });
   return { uprights, staffReadings, staffEnds, wordLines: lines, leans: words };
-}
-
-// The polynomial of the given degree that best fits values at positions (least squares), measured across
-// [from, to]: value(position), or null.
-function polynomialThrough(positions, values, degree, from, to) {
-  const n = degree + 1, half = Math.max(1, (to - from) / 2), middle = (from + to) / 2;
-  if (positions.length < n) return null;
-  const a = Array.from({ length: n }, () => new Array(n).fill(0)), b = new Array(n).fill(0);
-  positions.forEach((position, k) => {
-    const t = (position - middle) / half, powers = [1]; for (let p = 1; p < n; p++) powers.push(powers[p - 1] * t);
-    for (let i = 0; i < n; i++) { b[i] += powers[i] * values[k]; for (let j = 0; j < n; j++) a[i][j] += powers[i] * powers[j]; }
-  });
-  const c = solveSquare(a, b);
-  if (!c) return null;
-  return position => { const t = (position - middle) / half; let value = 0; for (let p = n - 1; p >= 0; p--) value = value * t + c[p]; return value; };
 }

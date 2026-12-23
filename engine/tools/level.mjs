@@ -3,7 +3,12 @@
 // On a printed page every line of words and every staff line is level. This measures, on each page of a PDF,
 // how far each one rises or falls along its length (its highest point less its lowest, in pixels of a 9 x 12
 // inch page at 300 dpi): a tilt and a wobble both count. It reports, per page and for the whole PDF:
-//   words    lines of words (found as the engine finds them, engine/src/word-lines.js)
+//   words    lines of words (found as the engine finds them, engine/src/word-lines.js), by the gentle curve each
+//            line's letters sit on
+//   waves    the same lines, followed closely: the middle foot of the letters around each place (WAVE_REACH to
+//            each side). This sees a line that ripples along its length, which a gentle curve passes through.
+//            Round letters reach a little lower than others, so print that is perfectly level is not quite 0 here:
+//            compare with the publisher's PDF.
 //   staves   staff lines, and any other long thin rule across the page
 // each as the typical line and what 9 lines in 10 stay within; --worst N lists each page's N worst.
 // For any PDF: ours, another app's, or the publisher's own (whose lines should all come out near 0).
@@ -18,6 +23,7 @@ import path from 'node:path';
 import { findWordLines } from '../src/word-lines.js';
 
 const WIDTH = 2700, SPACE = 22;   // a page is measured 2700 px wide (9 inches at 300 dpi); a usual staff space there
+const WAVE_REACH = 4 * SPACE, WAVE_LETTERS = 7;   // px to each side; and at least this many letters there
 const INK = 160, LONG_RUN = 40, THIN = 8, LONG_LINE = 12 * SPACE;
 
 // The pages of a PDF, as gray pictures 2700 px wide: [{ page: Uint8Array, W, H }]
@@ -37,6 +43,19 @@ function rise(curve, from, to) {
   let low = Infinity, high = -Infinity;
   for (let x = from; x <= to; x += 4) { const y = curve(x); low = Math.min(low, y); high = Math.max(high, y); }
   return high - low;
+}
+
+// How far the letters' feet rise or fall along a line of words, followed closely: the middle foot of the letters
+// within WAVE_REACH of each letter. Null when no place on the line has enough letters around it.
+function waves(readings) {
+  let low = Infinity, high = -Infinity;
+  for (const { x } of readings) {
+    const feet = readings.filter(other => Math.abs(other.x - x) <= WAVE_REACH).map(other => other.y).sort((a, b) => a - b);
+    if (feet.length < WAVE_LETTERS) continue;
+    const middle = (feet[(feet.length - 1) >> 1] + feet[feet.length >> 1]) / 2;
+    low = Math.min(low, middle); high = Math.max(high, middle);
+  }
+  return high > -Infinity ? high - low : null;
 }
 
 // Long thin rules across the page (staff lines, mostly): runs of print at least LONG_RUN long, joined row to row
@@ -104,19 +123,20 @@ function summary(values) {
 const args = process.argv.slice(2), pdf = args[0];
 const name = args.includes('--name') ? args[args.indexOf('--name') + 1] : path.basename(pdf);
 const showWorst = args.includes('--worst') ? +args[args.indexOf('--worst') + 1] : 0;
-const all = { words: [], staves: [] };
+const all = { words: [], waves: [], staves: [] };
+const shown = ({ count, typical, most }) => `${String(count).padStart(3)}: ${typical.toFixed(1).padStart(4)} / ${most.toFixed(1).padStart(5)}`;
 console.log(`${name}: how far each line rises or falls along its length (px at 300 dpi), typical / 9 in 10 within`);
-console.log('  page   lines of words          staff lines');
+console.log('  page   lines of words       their waves          staff lines');
 pagesOf(pdf).forEach(({ page, W, H }, index) => {
-  const words = findWordLines(page, W, H, [], SPACE).map(line => ({ line, rise: rise(line.footAt, line.left, line.right) }));
+  const words = findWordLines(page, W, H, [], SPACE).map(line => ({ line, rise: rise(line.footAt, line.left, line.right), wave: waves(line.feet) }));
   const staves = longLines(page, W, H).map(line => ({ line, rise: rise(line.curve, line.left, line.right) }));
-  const w = summary(words.map(item => item.rise)), s = summary(staves.map(item => item.rise));
-  all.words.push(...words.map(item => item.rise)); all.staves.push(...staves.map(item => item.rise));
-  console.log(`  ${String(index + 1).padStart(4)}   ${String(w.count).padStart(3)}: ${w.typical.toFixed(1).padStart(4)} / ${w.most.toFixed(1).padStart(5)}     ${String(s.count).padStart(3)}: ${s.typical.toFixed(1).padStart(4)} / ${s.most.toFixed(1).padStart(5)}`);
+  const followed = words.map(item => item.wave).filter(wave => wave !== null);
+  const w = summary(words.map(item => item.rise)), v = summary(followed), s = summary(staves.map(item => item.rise));
+  all.words.push(...words.map(item => item.rise)); all.waves.push(...followed); all.staves.push(...staves.map(item => item.rise));
+  console.log(`  ${String(index + 1).padStart(4)}   ${shown(w)}     ${shown(v)}     ${shown(s)}`);
   if (showWorst) {
-    for (const item of words.sort((a, b) => b.rise - a.rise).slice(0, showWorst)) console.log(`         words at row ${Math.round(item.line.row)}, ${Math.round(item.line.left)}-${Math.round(item.line.right)}: ${item.rise.toFixed(1)}`);
+    for (const item of words.sort((a, b) => b.rise - a.rise).slice(0, showWorst)) console.log(`         words at row ${Math.round(item.line.row)}, ${Math.round(item.line.left)}-${Math.round(item.line.right)}: ${item.rise.toFixed(1)}${item.wave === null ? '' : `, waves ${item.wave.toFixed(1)}`}`);
     for (const item of staves.sort((a, b) => b.rise - a.rise).slice(0, showWorst)) console.log(`         line at row ${Math.round(item.line.row)}, ${Math.round(item.line.left)}-${Math.round(item.line.right)}: ${item.rise.toFixed(1)}`);
   }
 });
-const w = summary(all.words), s = summary(all.staves);
-console.log(`  all    ${String(w.count).padStart(3)}: ${w.typical.toFixed(1).padStart(4)} / ${w.most.toFixed(1).padStart(5)}     ${String(s.count).padStart(3)}: ${s.typical.toFixed(1).padStart(4)} / ${s.most.toFixed(1).padStart(5)}`);
+console.log(`  all    ${shown(summary(all.words))}     ${shown(summary(all.waves))}     ${shown(summary(all.staves))}`);
