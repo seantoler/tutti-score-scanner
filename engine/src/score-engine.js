@@ -741,7 +741,7 @@ function flattenPage(src, opt, log) {
       lines.wordLines = wordLines;
       // which way the letters of each word lean (letter-lean.js), so that the correction can stand them upright
       // (opt.leans: false leaves it out, for comparing)
-      const leans = opt.leans === false || !wordLines.length ? [] : letterLeans(v, OW, HT, wordLines, lines.staves, spacing * sy);
+      const leans = opt.leans === false || !wordLines.length ? [] : letterLeans(v, OW, HT, wordLines, lines.staves, spacing * sy, lines.uprights);
       // The page model, step 3 (Milestone 4, sheet-model.js): one curled sheet and one camera, fitted to every line
       // found, carried back to the photo. When it holds, the page is drawn straight from the photo through that sheet,
       // the lines already found are carried onto it, and the joint correction only tidies what the sheet could not

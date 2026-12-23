@@ -6,7 +6,10 @@
  * level is. Works, as find-lines.js does, on the first drawing of the page, where the paper is clean. It finds:
  *
  *   letters      small separate shapes of ink, about as tall as print is (not dots, dashes or rules; not pictures);
- *                anything that touches a staff is music, not words, and is left out.
+ *                anything that touches a staff is music, not words, and is left out. The large letters of a title are
+ *                chained only to each other: a brace or a piece of a picture as tall as they are does not join a line
+ *                of small print. (Until Dec 22, 2026 they were not read at all, and a title followed whatever stood
+ *                under it.)
  *   lines        letters that stand side by side with their feet at one height, chained left to right (a letter
  *                that hangs below the line, as g, p, y or a bracket do, is passed over).
  *   readings     for each line, where the foot of each letter that sits on the line is: its baseline, read along
@@ -19,7 +22,8 @@
 
 const INK = 140;               // a pixel darker than this is print (darker than for staff lines: light tints are left out)
 const SHORTEST = 0.3;          // staff spaces: a letter is at least this tall (a dot, a hyphen, a dash is not a letter)...
-const TALLEST = 4;             // ...and at most this tall (a picture, a brace, a stem is not)
+const TALLEST = 4;             // ...and at most this tall (a picture, a brace, a stem is not)...
+const TALLEST_TITLE = 8;       // ...but for the letters of a title, which are up to this tall (in songbooks, about 5.5)
 const WIDEST = 8;              // a shape at most this many times as wide as it is tall (letters run together into a word are)
 const FILLED = 0.08;           // at least this share of a letter's box is ink (a frame around words is not)
 const FEET_TOGETHER = 0.25;    // two letters stand on one line when their feet are this share of the taller one's height apart, or less
@@ -39,7 +43,8 @@ const STEEPEST = 0.05;         // a line of words leans at most this much anywhe
  * letter-lean.js. */
 export function findWordLines(page, pageW, pageH, staves, space) {
   const letters = lettersOn(page, pageW, pageH, staves, space);
-  return linesOf(letters, space);
+  const large = letter => letter.height > TALLEST * space;
+  return [...linesOf(letters.filter(letter => !large(letter)), space), ...linesOf(letters.filter(large), space)].sort((a, b) => a.row - b.row);
 }
 
 /* The letters: separate shapes of print (8-connected), with their boxes and where their feet are. */
@@ -83,7 +88,7 @@ function lettersOn(page, pageW, pageH, staves, space) {
   const letters = [];
   for (const [left, top, right, bottom, ink, musical] of shapes.values()) {
     const height = bottom - top + 1, width = right - left + 1;
-    if (musical || height < SHORTEST * space || height > TALLEST * space || width > WIDEST * height || ink < FILLED * width * height) continue;
+    if (musical || height < SHORTEST * space || height > TALLEST_TITLE * space || width > WIDEST * height || ink < FILLED * width * height) continue;
     // the foot, to a fraction of a pixel: in each column whose bottom row is print, where the ink stops, from how
     // much of the bottom row and the row below it the ink covers (against the darkest of the letter's print just
     // above: the soft edge of the foot); the middle of those columns
@@ -134,7 +139,7 @@ function linesOf(letters, space) {
     const line = fitLine(group, space);
     if (line) lines.push(line);
   }
-  return lines.sort((a, b) => a.row - b.row);
+  return lines;
 }
 
 /* One line of words: its letters' feet, fitted with a gentle curve (a straight line for a short line, a curve
