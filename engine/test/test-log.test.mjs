@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { testLog } from '../../app/scanner/test-log.js';
 
 const cleaning = (total, more = {}) => ({ startedAt: '2026-12-22T23:19:30.000Z', cameraOpen: true, total, read: 400, model: total - 3000, engine: 2400, preview: 200, threads: 1, usedModel: true, ...more });
-const taken = { at: '2026-12-22T23:19:24.900Z', ready: 101, kept: 190, width: 3072, height: 4080, focusWait: 30 };
+const taken = { at: '2026-12-22T23:19:24.900Z', ready: 101, kept: 190, width: 3072, height: 4080, focusWait: 30, looks: { perSecond: 27.6, milliseconds: 31.2, found: true } };
 
 test('each photo has its size, its shot and its cleaning; then all of them together', () => {
   const piece = { title: 'All to Us', pages: [
@@ -22,6 +22,7 @@ test('each photo has its size, its shot and its cleaning; then all of them toget
   assert.match(text, /Cleaning: 14\.2 s, begun while the camera was open/);
   assert.match(text, /flattening model 11\.2 s on 1 processor core, engine 2\.4 s/);
   assert.match(text, /begun 5\.1 s after the photo was taken/);
+  assert.match(text, /Outline: 27\.6 looks a second, 31 ms each\r\n/);
   assert.match(text, /Photo 2\.jpg \(page 2 and 3\): 4080 × 3072/);
   assert.match(text, /not with this app's camera/);
   assert.match(text, /All 2 photos: 35\.2 s of cleaning, 17\.6 s each on average \(14\.2 s to 21\.0 s\)/);

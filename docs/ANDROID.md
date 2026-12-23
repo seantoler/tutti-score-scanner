@@ -85,11 +85,15 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
 
 - **The app's native parts** are in `android/app/src/main/kotlin/`: `ScannerCameraPlugin.kt` (the
   camera; its top says what the page can ask of it), `LevelView.kt` (the level guide) and `Level.kt`
-  (its arithmetic, tested by `LevelTest.kt`).
+  (its arithmetic, tested by `LevelTest.kt`). The outline round the page: `PageLooker.kt` (frame by frame),
+  `PageCorners.kt` (the page-corner model, run by ONNX Runtime) and `OutlineView.kt` (the drawing); its
+  arithmetic is plain Java in `android/app/src/main/java/` (`FrameReader`, `PageOutline`, `OutlineFollower`,
+  tested by `OutlineTest.java`), so that it can be measured on a computer on frames from real clips.
 - **Every test build is also used on an emulated Pixel 6** on GitHub (`tools/phone-test.mjs`): the
   keyboard on New piece, and taking photos. Its screens are beside the app on the Releases page
   (`emulated-phone-screens.jpg`). The emulator's camera is a cartoon and slow, so focus, sharpness and
-  speed are judged on the Pixel. The test build says under the picture how long each photo took.
+  speed are judged on the Pixel. The test build says under the picture how long each photo took and how many times a second it
+  looks for the page.
 - `android/` is the Android project (committed); `native-www/` and
   `android/app/src/main/assets/public/` are copies made by `npm run android` (git-ignored).
 - The Capacitor command line needs Node.js 24 or newer.

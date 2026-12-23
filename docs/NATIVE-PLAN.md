@@ -91,7 +91,7 @@ Each phase ends only when its pass mark is measured and Sean has looked. A misse
 | 0. Clean up the code | Audit fixes, one PR each | Checkers at zero; A1–A3 fixed; engine byte-identical |
 | 1. Builds on GitHub (**done** Dec 22, 2026) | Signed app from every PR | Sean installs a GitHub-built app on the Pixel with no PC |
 | 2. Native camera (**done** Dec 22, 2026: ready again after 0.10 s on the Pixel 6, 3072 × 4080) | CameraX, level guide, tap to focus | Full-resolution photos; ready for the next photo within 0.5 s |
-| 3. Live outline | Model on the AI chip, native drawing; curved edges next | Follows the page at screen rate; settles within 0.3 s; within 1% of the hand-marked edge on 95 in 100 frames |
+| 3. Live outline (**being tried**, Dec 23, 2026: 89 in 100 frames within 1%, the mark is 95; the rest is for Sean to judge on the Pixel 6) | The page-corner model on the phone's processor, the page's edges followed from there, curl included; drawn natively | Follows the page at screen rate; settles within 0.3 s; within 1% of the hand-marked edge on 95 in 100 frames |
 | 4. Auto capture | Still, sharp, whole page | Fires hand-held on 9 in 10 tries; no blurred photos kept |
 | 5. Native files | Files and sharing, library moved from the old app | Library moved intact; a 100-page book shares on the Pixel |
 | 6. Faster cleaning | Flattening model run natively | Under 8 s a page on the Pixel 6; same pages (`check:model` numbers) |

@@ -297,7 +297,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
         if (camera && camera.testBuild && !closed) {
           const whole = performance.now() - pressed;
           const inSeconds = (milliseconds) => (milliseconds / 1000).toFixed(2);
-          tip.textContent = `Test build: ready again after ${inSeconds(readyAgain ?? whole)} s, kept after ${inSeconds(whole)} s${shot ? `, ${shot.width} × ${shot.height}` : ''}`;
+          tip.textContent = `Test build: ready again after ${inSeconds(readyAgain ?? whole)} s, kept after ${inSeconds(whole)} s${shot ? `, ${shot.width} × ${shot.height}` : ''}${shot && shot.looks ? `; outline: ${shot.looks.perSecond.toFixed(0)} looks a second, ${shot.looks.milliseconds.toFixed(0)} ms each` : ''}`;
         }
       });
       keeping = kept.catch(() => {});
