@@ -18,6 +18,9 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 22
+      # GitHub Pages stops at a link to a folder that isn't in the repository, and the website stays as it was (Dec 24, 2026).
+      - name: The website can be put together
+        run: tar --dereference --hard-dereference --exclude=.git --exclude=.github -cf /dev/null .
       - name: Install the checkers
         run: npm ci --ignore-scripts
       - name: Likely mistakes (ESLint)
