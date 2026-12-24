@@ -18,6 +18,9 @@ static inline int fewer(int a, int b) { return a < b ? a : b; }
 static inline int more(int a, int b) { return a > b ? a : b; }
 static inline float clamp(float value, float low, float high) { return value < low ? low : value > high ? high : value; }
 
+/** A distance given as a share of the picture's width or height, in pixels: a short number, as Java rounds it. */
+static inline float scaled(float share, float size) { return share * size; }
+
 /** To the nearest whole number, halves upward (Java's Math.round). */
 static inline int nearest(float value) { return (int) floor((double) value + 0.5); }
 

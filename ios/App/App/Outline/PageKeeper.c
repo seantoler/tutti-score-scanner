@@ -72,8 +72,8 @@ static int cut(const float *outline) {
 // How far a side goes out of the straight line between its corners, as a share of its length.
 static double bow(const PageKeeper *k, const float *outline, int side) {
     int a = 2 * side * SIDE, b = 2 * ((side + 1) % 4) * SIDE;
-    double x = outline[a] * k->width, y = outline[a + 1] * k->height, dx = outline[b] * k->width - x, dy = outline[b + 1] * k->height - y, farthest = 0;
-    for (int p = 0; p < SIDE; p++) farthest = most_of(farthest, fabs((outline[a + 2 * p] * k->width - x) * dy - (outline[a + 2 * p + 1] * k->height - y) * dx));
+    double x = scaled(outline[a], k->width), y = scaled(outline[a + 1], k->height), dx = scaled(outline[b], k->width) - x, dy = scaled(outline[b + 1], k->height) - y, farthest = 0;
+    for (int p = 0; p < SIDE; p++) farthest = most_of(farthest, fabs((scaled(outline[a + 2 * p], k->width) - x) * dy - (scaled(outline[a + 2 * p + 1], k->height) - y) * dx));
     return farthest / most_of(1, dx * dx + dy * dy);
 }
 
@@ -84,8 +84,8 @@ static float crooked(const PageKeeper *k, const float *outline) {
     for (int s = 0; s < 4; s++) {
         if (on_rim(outline, s)) continue;
         int here = 2 * s * SIDE, next = 2 * ((s + 1) % 4) * SIDE, last = 2 * ((s + 3) % 4) * SIDE;
-        double ax = (outline[next] - outline[here]) * k->width, ay = (outline[next + 1] - outline[here + 1]) * k->height;
-        double bx = (outline[last] - outline[here]) * k->width, by = (outline[last + 1] - outline[here + 1]) * k->height;
+        double ax = scaled(outline[next] - outline[here], k->width), ay = scaled(outline[next + 1] - outline[here + 1], k->height);
+        double bx = scaled(outline[last] - outline[here], k->width), by = scaled(outline[last + 1] - outline[here + 1], k->height);
         sum += fabs(ax * bx + ay * by) / most_of(1, hypot(ax, ay) * hypot(bx, by));
         count++;
     }
@@ -97,7 +97,7 @@ static float crooked(const PageKeeper *k, const float *outline) {
 // Whether a sheet of paper could look like that.
 static bool likely(const PageKeeper *k, const float *outline) {
     double x[4], y[4], length[4];
-    for (int s = 0; s < 4; s++) { x[s] = outline[2 * s * SIDE] * k->width; y[s] = outline[2 * s * SIDE + 1] * k->height; }
+    for (int s = 0; s < 4; s++) { x[s] = scaled(outline[2 * s * SIDE], k->width); y[s] = scaled(outline[2 * s * SIDE + 1], k->height); }
     for (int s = 0; s < 4; s++) {
         int next = (s + 1) % 4, last = (s + 3) % 4;
         length[s] = hypot(x[next] - x[s], y[next] - y[s]);
@@ -160,7 +160,7 @@ static void turned_like(const PageKeeper *k, const Reading *reading, const float
         double far = 0;
         for (int s = 0; s < 4; s++) {
             int a = 2 * ((s + turn) % 4) * SIDE, b = 2 * s * SIDE;
-            far += hypot((reading->at[a] - like[b]) * k->width, (reading->at[a + 1] - like[b + 1]) * k->height);
+            far += hypot(scaled(reading->at[a] - like[b], k->width), scaled(reading->at[a + 1] - like[b + 1], k->height));
         }
         if (far >= nearest_yet) continue;
         nearest_yet = far;
@@ -175,7 +175,7 @@ static void turned_like(const PageKeeper *k, const Reading *reading, const float
 // How far two outlines are apart where they differ most: the farthest corner, as a share of the picture's longer side.
 static float apart(const PageKeeper *k, const float *one, const float *two) {
     double farthest = 0;
-    for (int s = 0; s < 4; s++) farthest = most_of(farthest, hypot((one[2 * s * SIDE] - two[2 * s * SIDE]) * k->width, (one[2 * s * SIDE + 1] - two[2 * s * SIDE + 1]) * k->height));
+    for (int s = 0; s < 4; s++) farthest = most_of(farthest, hypot(scaled(one[2 * s * SIDE] - two[2 * s * SIDE], k->width), scaled(one[2 * s * SIDE + 1] - two[2 * s * SIDE + 1], k->height)));
     return (float) (farthest / k->longer);
 }
 

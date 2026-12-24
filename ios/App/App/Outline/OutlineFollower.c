@@ -27,7 +27,7 @@ OutlineFollower *outline_follower_new(int width, int height) {
 
 void outline_follower_free(OutlineFollower *follower) { free(follower); }
 
-static float far_off(const OutlineFollower *f, float x, float y) { return (float) hypot(x * f->width, y * f->height) / f->longer; }
+static float far_off(const OutlineFollower *f, float x, float y) { return (float) hypot(scaled(x, f->width), scaled(y, f->height)) / f->longer; }
 
 static float middle(const float *values, int count) {
     float sorted[ALL];

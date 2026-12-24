@@ -132,6 +132,15 @@ async function openTheCamera() {
   return opened;
 }
 
+// Taps the round button and waits until it has felt the touch. (On a slow emulated phone a touch can take longer to arrive than
+// a fixed wait allows. Dec 23, 2026: Done came first, and there was no fourth photo to keep. Dec 24: the second touch came
+// while the button was still busy with the first, which it rightly passes over, and the test missed a photo that was never taken.)
+async function pressTheShutter() {
+  await inPage(`globalThis.shutterPressed = false; document.querySelector('.scanner-shutter').addEventListener('click', () => { globalThis.shutterPressed = true; }, { capture: true, once: true })`);
+  await tap('.scanner-shutter');
+  return until(`globalThis.shutterPressed === true`);
+}
+
 async function tryTheCamera() {
   adb(`shell pm grant ${APP} android.permission.CAMERA`);
   await inPage(`document.querySelector('.scanner-bottom-bar .scanner-pill').click()`);
@@ -151,21 +160,18 @@ async function tryTheCamera() {
   console.log(`  gravity: ${/gravity[^\n]*/i.exec(adb('emu sensor get acceleration'))?.[0] || adb('emu sensor get acceleration').trim().split('\n')[0]}`);
 
   for (let number = 1; number <= 3; number += 1) {
-    await tap('.scanner-shutter');
-    await wait(120);
-    if (!await until(SHUTTER_READY)) break;
+    if (!await until(SHUTTER_READY) || !await pressTheShutter()) break;
   }
-  await until(`/kept after/.test(document.querySelector('.scanner-camera-tip').textContent) && /^3 pages/.test(document.querySelector('.scanner-camera-count').textContent)`, 60000);
+  const three = await until(`/kept after/.test(document.querySelector('.scanner-camera-tip').textContent) && /^3 pages/.test(document.querySelector('.scanner-camera-count').textContent)`, 60000);
+  check('three photos taken quickly are three pages', three);
   takePicture('three-photos');
   const said = await inPage(`document.querySelector('.scanner-camera-tip').textContent`);
   console.log(`  ${said}`);
   // (the emulated camera shows no page; that the looking runs at all, model and frames together, can only be seen here)
   check('the camera\'s frames are looked at for the page', Number(/outline: (\d+) looks a second/.exec(said)?.[1]) > 0);
-  // One more, and Done at once: as soon as the button has felt the touch. (On a slow emulated phone a touch can take longer
-  // to arrive than a fixed wait allows: Dec 23, 2026, Done came first, and there was no fourth photo to keep.)
-  await inPage(`document.querySelector('.scanner-shutter').addEventListener('click', () => { globalThis.fourthPressed = true; }, { capture: true, once: true })`);
-  await tap('.scanner-shutter');
-  check('the fourth photo\'s touch arrives', await until(`globalThis.fourthPressed === true`));
+  // One more, and Done at once: as soon as the button has felt the touch.
+  await until(SHUTTER_READY);
+  check('the fourth photo\'s touch arrives', await pressTheShutter());
   await inPage(`document.querySelector('.scanner-camera-done').click()`);
   // (the emulator writes a photo slowly: it is given a minute to arrive)
   let photos = [];

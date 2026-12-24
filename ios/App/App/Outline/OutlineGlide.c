@@ -48,7 +48,7 @@ static float typical(const OutlineGlide *g, const float *one, const float *other
     float far[ALL];
     for (int p = 0; p < ALL; p++) {
         float x = one[2 * p] - (other ? other[2 * p] : 0), y = one[2 * p + 1] - (other ? other[2 * p + 1] : 0);
-        far[p] = (float) hypot(x * g->width, y * g->height) / g->longer;
+        far[p] = (float) hypot(scaled(x, g->width), scaled(y, g->height)) / g->longer;
     }
     sort_floats(far, ALL);
     return far[ALL / 2];
@@ -89,8 +89,8 @@ static void motion(const OutlineGlide *g, const float *from, const float *to, fl
         double apart[ALL], sorted[ALL];
         for (int p = 0; p < ALL; p++) {
             float x = from[2 * p] - 0.5f, y = from[2 * p + 1] - 0.5f;
-            apart[p] = hypot((to[2 * p] - from[2 * p] - found[0] - found[1] * x - found[2] * y) * g->width,
-                (to[2 * p + 1] - from[2 * p + 1] - found[3] - found[4] * x - found[5] * y) * g->height) / g->longer;
+            apart[p] = hypot(scaled(to[2 * p] - from[2 * p] - found[0] - found[1] * x - found[2] * y, g->width),
+                scaled(to[2 * p + 1] - from[2 * p + 1] - found[3] - found[4] * x - found[5] * y, g->height)) / g->longer;
         }
         memcpy(sorted, apart, sizeof sorted);
         sort_doubles(sorted, ALL);

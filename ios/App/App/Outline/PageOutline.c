@@ -448,14 +448,14 @@ static void curve_along(const PageOutline *o, const double *x, const double *y, 
 // way, and stays a cubic.
 static void smooth(const PageOutline *o, float *side) {
     int width = o->width, height = o->height;
-    double ax = side[0] * width, ay = side[1] * height;
-    double ux = side[2 * POINTS - 2] * width - ax, uy = side[2 * POINTS - 1] * height - ay, length = hypot(ux, uy);
+    double ax = scaled(side[0], width), ay = scaled(side[1], height);
+    double ux = scaled(side[2 * POINTS - 2], width) - ax, uy = scaled(side[2 * POINTS - 1], height) - ay, length = hypot(ux, uy);
     if (length < 1) return;
     ux /= length;
     uy /= length;
     double along[POINTS], off[POINTS], curve[POINTS];
     for (int p = 0; p < POINTS; p++) {
-        double x = side[2 * p] * width - ax, y = side[2 * p + 1] * height - ay;
+        double x = scaled(side[2 * p], width) - ax, y = scaled(side[2 * p + 1], height) - ay;
         along[p] = 2 * (x * ux + y * uy) / length - 1;
         off[p] = y * ux - x * uy;
     }
@@ -490,7 +490,7 @@ static void meet(float *outline, int s) {
 // How far the middle of side s is from the middle of the one across from it, in pixels.
 static float across(const PageOutline *o, const float *outline, int s) {
     int one = 2 * (POINTS * s + POINTS / 2), other = one + 4 * POINTS;
-    return (float) hypot((outline[one] - outline[other]) * o->width, (outline[one + 1] - outline[other + 1]) * o->height);
+    return (float) hypot(scaled(outline[one] - outline[other], o->width), scaled(outline[one + 1] - outline[other + 1], o->height));
 }
 
 // Whether two sides across from each other lie so close together that no page would.
