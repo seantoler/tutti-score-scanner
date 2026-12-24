@@ -7,7 +7,7 @@ import globals from 'globals';
 
 export default [
   {
-    ignores: ['node_modules/**', 'engine/node_modules/**', 'native-www/**', 'android/**', 'out/**', 'app/vendor/**', 'test-photos/**', 'prototypes/**', 'app/css/**'],
+    ignores: ['node_modules/**', 'engine/node_modules/**', 'native-www/**', 'android/**', 'ios/**', 'out/**', 'app/vendor/**', 'test-photos/**', 'prototypes/**', 'app/css/**'],
   },
   js.configs.recommended,
   {

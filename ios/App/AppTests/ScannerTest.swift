@@ -1,0 +1,112 @@
+// ScannerTest.swift: uses the app on a pretend iPhone and iPad, as a person would, and keeps pictures of its screens.
+//
+// GitHub runs it on every pull request (.github/workflows/ios-build.yml). The pretend device's photo library holds one
+// made-up page (tools/made-up-photo.mjs). A pretend device has no camera, so the camera itself is tried by hand.
+//
+// Checked: the app opens; the keyboard types a title; a photo comes in from the photo library; its page is cleaned on the
+// device; and the Export menu's Send to an app, Save to Files and Print each open Apple's own screen.
+
+import XCTest
+
+final class ScannerTest: XCTestCase {
+    private let app = XCUIApplication()
+
+    override func setUp() { continueAfterFailure = false }
+
+    func testAPhotoBecomesAPDF() {
+        app.launch()
+        let page = app.webViews.firstMatch
+        find(page.links["New piece"], "the Library's New piece button", within: 60)
+        picture("Library")
+        page.links["New piece"].tap()
+
+        // --- The keyboard -----------------------------------------------------------------
+        let title = page.textFields["Title"]
+        find(title, "the title's box")
+        title.tap()
+        find(app.keyboards.firstMatch, "the keyboard")
+        title.typeText("Made-up piece")
+        XCTAssertEqual(title.value as? String, "Made-up piece")
+        picture("New piece, typing")
+        title.typeText("\n")
+
+        // --- A photo from the photo library -------------------------------------------------
+        find(page.buttons["Choose from gallery"], "Choose from gallery")
+        page.buttons["Choose from gallery"].tap()
+        find(app.buttons["Photo Library"], "the menu's Photo Library")
+        app.buttons["Photo Library"].tap()
+        let photo = app.images.matching(NSPredicate(format: "label CONTAINS[c] 'photo' OR identifier == 'PXGGridLayout-Info'")).firstMatch
+        find(photo, "a photo in the photo library", within: 60)
+        picture("Photo library")
+        photo.tap()
+        let add = app.buttons["Add"].exists ? app.buttons["Add"] : app.buttons["Done"]
+        find(add, "the photo library's Add button")
+        add.tap()
+
+        // --- Its page is cleaned on the device ------------------------------------------------
+        let export = page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Export'")).firstMatch
+        find(export, "the piece's Export button", within: 60)
+        picture("Being cleaned")
+        let started = Date()
+        let clean = page.links["Open page 1"]
+        find(clean, "page 1", within: 60)
+        let ready = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: export)
+        wait(for: [ready], timeout: 600)
+        print("MEASURED: page 1 was clean \(Int(Date().timeIntervalSince(started))) s after it was added")
+        picture("Clean")
+
+        // --- Out again, through Apple's own screens ---------------------------------------------
+        export.tap()
+        picture("Export menu")
+        choose("Send to an app", from: page)
+        let share = app.otherElements["ActivityListView"]
+        find(share, "Apple's Share menu", within: 60)
+        picture("Share menu")
+        close()
+
+        export.tap()
+        choose("Save to Files", from: page)
+        let save = app.buttons["Save"]
+        find(save, "the Files screen's Save button", within: 60)
+        picture("Save to Files")
+        app.buttons["Cancel"].firstMatch.tap()
+
+        export.tap()
+        choose("Print", from: page)
+        find(app.buttons["Print"], "Apple's print screen", within: 60)
+        picture("Print")
+    }
+
+    // MARK: - Helpers
+
+    // Waits for something to be on the screen. When it never comes, the test ends here, with a picture and a list of what is there.
+    private func find(_ element: XCUIElement, _ name: String, within seconds: TimeInterval = 20) {
+        if element.waitForExistence(timeout: seconds) { return print("FOUND: \(name)") }
+        picture("Without \(name)")
+        print("ON THE SCREEN:\n\(app.debugDescription)")
+        XCTFail("Never saw \(name).")
+    }
+
+    private func choose(_ words: String, from page: XCUIElement) {
+        let entry = page.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
+        find(entry, "the Export menu's \(words)")
+        entry.tap()
+    }
+
+    // Closes Apple's Share menu: its × where it has one, else a tap beside it.
+    private func close() {
+        let cross = app.buttons["Close"]
+        if cross.exists { cross.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap() }
+        XCTAssertTrue(app.otherElements["ActivityListView"].waitForNonExistence(timeout: 20), "The Share menu stayed open.")
+    }
+
+    private var pictures = 0
+
+    private func picture(_ name: String) {
+        pictures += 1
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "\(pictures) \(name)"
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+}

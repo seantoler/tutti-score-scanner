@@ -33,7 +33,7 @@
 //   pickPhotos({ camera }) → Promise of the chosen photos (File[]); camera true opens the camera
 //   exportPdf(blob, fileName, way) → Promise of 'shared', 'saved', 'downloaded', 'printing' or 'cancelled'
 //                        way 'share': the device's Share menu (forScore, OneDrive, email…);
-//                        way 'save': straight to the Downloads folder (or a Save dialog);
+//                        way 'save': straight to the Downloads folder (or a Save dialog, or Apple's Files);
 //                        way 'print': the print dialog. A host that can't do the way asked
 //                        does the nearest thing, and its answer says which.
 //   toast({ kind, text })     kind 'success' (fades after 5 s), 'info' or 'error' (stay until ×)
@@ -63,9 +63,12 @@
 //                        Without it, Take photos uses pickPhotos({ camera: true }), one photo at a time.
 //   saveFile(blob, fileName, way)  saves any file where the device keeps downloads; with way
 //                        'share' it may offer the Share menu instead where the device can share
-//                        such a file. → Promise of 'downloaded', 'shared' or 'cancelled'. Used only
+//                        such a file. → Promise of 'downloaded', 'saved', 'shared' or 'cancelled'. Used only
 //                        for handing over a piece's original photos, or its photos and PDF in one
 //                        .zip file, when testing (?originals).
+//   savesTo              'Files' where Save asks where in Apple's Files app a file should go (the iPhone and iPad
+//                        app); the Export menu then says Save to Files. Otherwise Save to Downloads.
+//   inNativeApp          true in the Android app and in the iPhone and iPad app: the entries for testing always show.
 //   about()              → Promise of { app, device, testBuild }: the app's name and version and the device's,
 //                        in words, for the test log (test-log.js); testBuild is true in a test build of a
 //                        native app, where each page's tile also says how long its cleaning took. Optional.

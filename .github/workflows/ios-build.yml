@@ -1,0 +1,101 @@
+# Builds the iPhone and iPad app on GitHub's Macs and uses it on a pretend iPhone and a pretend iPad (Dec 24, 2026;
+# docs/IPHONE.md). No Mac of our own is needed, and GitHub's are free for a public repository.
+#
+#   try-it       every pull request and every change to main: builds the app and runs ios/App/AppTests/ScannerTest.swift
+#   testflight   changes to main (and by hand: Actions › iPhone and iPad app › Run workflow): sends the app to TestFlight,
+#                where it is installed from. Only once the App Store Connect key is among the repository's secrets.
+name: iPhone and iPad app
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  try-it:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24   # (Capacitor's tools need Node 24 or newer)
+      - name: Install the app's packages
+        run: npm ci
+      - name: Put the web app into the Apple project
+        run: npm run ios
+      - name: Build the app and its test
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          xcodebuild -version
+          xcodebuild build-for-testing -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO ARCHS=arm64 2>&1 | tee build.log | grep -E "error|warning: .*App/App|BUILD|Resolved|: @|^\*\*" || { tail -60 build.log; exit 1; }
+      - name: Make a made-up photo
+        run: node tools/made-up-photo.mjs photo.png && sips -s format jpeg photo.png --out photo.jpg
+      - name: Use the app on a pretend iPhone and a pretend iPad
+        run: node tools/iphone-test.mjs photo.jpg iphone-test
+      - name: Keep the pictures of its screens
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: iphone-test
+          path: iphone-test
+
+  testflight:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: try-it
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}              # the whole text of the .p8 file
+      KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+      ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - name: See whether the keys are here
+        id: keys
+        run: |
+          if [ -n "$KEY" ] && [ -n "$KEY_ID" ] && [ -n "$ISSUER_ID" ] && [ -n "$TEAM_ID" ]; then echo "here=yes" >> "$GITHUB_OUTPUT"
+          else echo "The App Store Connect secrets aren't set yet, so nothing is sent (docs/IPHONE.md)."; fi
+      - name: Get the code
+        if: steps.keys.outputs.here
+        uses: actions/checkout@v7
+      - name: Install Node.js
+        if: steps.keys.outputs.here
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: Put the web app into the Apple project
+        if: steps.keys.outputs.here
+        run: npm ci && npm run ios
+      # The app is put together unsigned; Apple signs it as it is sent, with a certificate that it keeps itself.
+      - name: Build the app and send it to TestFlight
+        if: steps.keys.outputs.here
+        working-directory: ios/App
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -o pipefail
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.p8"
+          trap 'rm -f "$RUNNER_TEMP/key.p8"' EXIT
+          plutil -create xml1 export.plist
+          plutil -insert method -string app-store-connect export.plist
+          plutil -insert destination -string upload export.plist
+          plutil -insert signingStyle -string automatic export.plist
+          plutil -insert teamID -string "$TEAM_ID" export.plist
+          xcodebuild archive -project App.xcodeproj -scheme App -destination 'generic/platform=iOS' -archivePath App.xcarchive \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" CODE_SIGNING_ALLOWED=NO | tail -5
+          xcodebuild -exportArchive -archivePath App.xcarchive -exportPath sent -exportOptionsPlist export.plist -allowProvisioningUpdates \
+            -authenticationKeyPath "$RUNNER_TEMP/key.p8" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER_ID" | tail -30
