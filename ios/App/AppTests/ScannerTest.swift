@@ -38,9 +38,8 @@ final class ScannerTest: XCTestCase {
         let photos = app.images.matching(identifier: "PXGGridLayout-Info")
         find(photos.firstMatch, "the photo library", within: 60)
         print("PHOTOS: \(photos.allElementsBoundByIndex.map(\.label))")
-        // (a pretend device comes with photos of its own, years old: ours is the one from this year)
-        let year = Calendar.current.component(.year, from: Date())
-        let photo = photos.matching(NSPredicate(format: "label CONTAINS %@", String(year))).firstMatch
+        // (a pretend device comes with photos of its own, years old: ours is the one whose date names no year)
+        let photo = photos.matching(NSPredicate(format: "NOT label CONTAINS ', 20'")).firstMatch
         find(photo, "the made-up photo")
         picture("Photo library")
         photo.tap()
