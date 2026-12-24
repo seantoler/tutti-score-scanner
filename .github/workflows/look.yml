@@ -1,0 +1,17 @@
+# TEMPORARY: what is in Microsoft's ONNX Runtime package on NuGet, and is it signed by Microsoft?
+name: Look at the package
+on: { push: { branches: [iphone-camera] } }
+permissions: { contents: read }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - run: |
+          curl -sSfL -o ort.nupkg https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.28.0/microsoft.ml.onnxruntime.1.28.0.nupkg
+          ls -l ort.nupkg; sha256sum ort.nupkg; openssl dgst -sha512 -binary ort.nupkg | base64 -w0; echo
+          dotnet nuget verify --all ort.nupkg -v n 2>&1 | head -40 || true
+          unzip -l ort.nupkg | grep -iE "ios|osx|mac|include|LICENSE|ThirdParty" | head -40
+          unzip -q -o ort.nupkg 'runtimes/ios/*' -d x || true
+          find x -type f | head -40
+          for z in $(find x -name "*.zip"); do mkdir -p y; unzip -q -o $z -d y; done; find y x | grep -v "\.nupkg" | head -80; find y -type f -size +500k -exec ls -l {} \; ; find y -name onnxruntime -type f -exec file {} \; ; find y -name "Info.plist" | head -3 | xargs -I{} sh -c 'echo {}; head -c 1500 {}'; find y -name "module.modulemap" -exec cat {} \;
