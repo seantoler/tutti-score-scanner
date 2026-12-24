@@ -85,9 +85,10 @@ async function openTheApp() {
 }
 
 // Taps the middle of something on the page with a real touch.
-async function tap(selector) {
+async function tap(selector, holdFor = 0) {
   const [x, y, ratio] = await inPage(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2, devicePixelRatio]; })()`);
-  adb(`shell input tap ${Math.round(x * ratio)} ${Math.round(y * ratio)}`);
+  const place = `${Math.round(x * ratio)} ${Math.round(y * ratio)}`;
+  adb(holdFor ? `shell input swipe ${place} ${place} ${holdFor}` : `shell input tap ${place}`);
 }
 
 // --- The checks ------------------------------------------------------------------------
@@ -132,12 +133,13 @@ async function openTheCamera() {
   return opened;
 }
 
-// Taps the round button and waits until it has felt the touch. (On a slow emulated phone a touch can take longer to arrive than
-// a fixed wait allows. Dec 23, 2026: Done came first, and there was no fourth photo to keep. Dec 24: the second touch came
-// while the button was still busy with the first, which it rightly passes over, and the test missed a photo that was never taken.)
-async function pressTheShutter() {
-  await inPage(`globalThis.shutterPressed = false; document.querySelector('.scanner-shutter').addEventListener('click', () => { globalThis.shutterPressed = true; }, { capture: true, once: true })`);
-  await tap('.scanner-shutter');
+// Presses the round button and waits until the touch has come and gone. (On a slow emulated phone a touch can take longer to
+// arrive than a fixed wait allows. Dec 23, 2026: Done came first, and there was no fourth photo to keep. Dec 24: the second
+// touch came while the button was still busy with the first, which it rightly passes over. It waits for the touch, not for a
+// click: a touch held for half a second or more gets no click, on a slow emulator without anyone meaning it to be long.)
+async function pressTheShutter(holdFor = 0) {
+  await inPage(`globalThis.shutterPressed = false; document.querySelector('.scanner-shutter').addEventListener('pointerup', () => { globalThis.shutterPressed = true; }, { capture: true, once: true })`);
+  await tap('.scanner-shutter', holdFor);
   return until(`globalThis.shutterPressed === true`);
 }
 
@@ -159,11 +161,14 @@ async function tryTheCamera() {
   takePicture('camera-tilted');
   console.log(`  gravity: ${/gravity[^\n]*/i.exec(adb('emu sensor get acceleration'))?.[0] || adb('emu sensor get acceleration').trim().split('\n')[0]}`);
 
-  for (let number = 1; number <= 3; number += 1) {
-    if (!await until(SHUTTER_READY) || !await pressTheShutter()) break;
+  // The second is a slow press, held for more than a second: it is a photo like the others (app/scanner/when-lifted.js).
+  let arrived = 0;
+  for (const holdFor of [0, 1200, 0]) {
+    if (await until(SHUTTER_READY) && await pressTheShutter(holdFor)) arrived += 1;
   }
+  check('three touches on the round button arrive', arrived === 3, `${arrived} of 3`);
   const three = await until(`/kept after/.test(document.querySelector('.scanner-camera-tip').textContent) && /^3 pages/.test(document.querySelector('.scanner-camera-count').textContent)`, 60000);
-  check('three photos taken quickly are three pages', three);
+  check('three photos taken quickly, one with a long press, are three pages', three, await inPage(`document.querySelector('.scanner-camera-count').textContent`));
   takePicture('three-photos');
   const said = await inPage(`document.querySelector('.scanner-camera-tip').textContent`);
   console.log(`  ${said}`);

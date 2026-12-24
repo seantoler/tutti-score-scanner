@@ -1447,6 +1447,9 @@
   border-radius: var(--radius-pill);
   background: var(--color-surface);
   cursor: pointer;
+  user-select: none;                          /* a long hold is a press like any other (when-lifted.js) */
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .score-scanner .scanner-shutter-middle {

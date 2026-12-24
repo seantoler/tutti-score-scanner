@@ -102,9 +102,10 @@ final class ScannerTest: XCTestCase {
         picture("Camera")
         // (on the screen itself: on Dec 24, 2026, everything worked behind a page that covered the camera's picture)
         XCTAssertGreaterThan(outlinePixels(), 1000, "The outline round the page can't be seen.")
-        for _ in 1...3 {
+        // (the second is a slow press, held for more than a second: a photo like the others, app/scanner/when-lifted.js)
+        for hold in [0, 1.2, 0] {
             ready(shutter)
-            shutter.tap()
+            if hold > 0 { shutter.press(forDuration: hold) } else { shutter.tap() }
         }
         let kept = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '3 pages'")).firstMatch
         find(kept, "the count of 3 pages", within: 120)
