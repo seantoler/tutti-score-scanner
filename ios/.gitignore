@@ -16,3 +16,6 @@ build.log
 
 # (made by npm run ios; a link to a folder that only exists once the packages are installed stops GitHub Pages)
 App/CapApp-SPM/symlinks
+
+# (Microsoft's, fetched by tools/onnxruntime-apple.mjs)
+App/onnxruntime.xcframework

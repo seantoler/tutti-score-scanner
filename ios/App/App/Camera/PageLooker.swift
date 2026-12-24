@@ -1,11 +1,12 @@
 // PageLooker.swift: looks for the page in the camera's frames, one after another, as fast as the device can (the Android
 // app's PageLooker.kt): FrameReader makes the frame small and upright, PageCorners finds the corners, PageKeeper (with
-// PageOutline) follows the page's real edges, and OutlineFollower keeps the result calm (all but PageCorners in C: ../Outline/).
+// PageOutline) follows the page's real edges, and OutlineFollower keeps the result calm (all of them in C: ../Outline/).
 // A frame that comes while one is still being looked at is passed over, so the outline is never behind by more than one look.
 //
 // It runs on a queue of its own, off the screen's; only `show` hands the answer on. No frame is ever kept.
 
 import CoreVideo
+import Foundation
 import QuartzCore
 import os
 
@@ -33,7 +34,7 @@ final class PageLooker {
 
     private let show: (Look) -> Void
     private let reader = frame_reader_new()
-    private var model: PageCorners?
+    private var model: OpaquePointer?
     private var keeper: OpaquePointer?
     private var follower: OpaquePointer?
     private var size: (Int32, Int32) = (0, 0)
@@ -44,6 +45,7 @@ final class PageLooker {
     init(show: @escaping (Look) -> Void) { self.show = show }
 
     deinit {
+        page_corners_free(model)
         frame_reader_free(reader)
         page_keeper_free(keeper)
         outline_follower_free(follower)
@@ -64,15 +66,15 @@ final class PageLooker {
 
     private func see(_ frame: CVPixelBuffer, turn: Int, frameAt: Double) throws {
         let began = CACurrentMediaTime()
-        let corners = try model ?? PageCorners()
-        model = corners
+        if model == nil { model = try Self.readModel() }
+        guard let model else { return }
         guard CVPixelBufferLockBaseAddress(frame, .readOnly) == kCVReturnSuccess else { return }
         let read = CVPixelBufferGetBaseAddress(frame).map { pixels in
             frame_reader_read(reader, pixels.assumingMemoryBound(to: UInt8.self), Int32(CVPixelBufferGetBytesPerRow(frame)),
-                              Int32(CVPixelBufferGetWidth(frame)), Int32(CVPixelBufferGetHeight(frame)), Int32(turn), true, corners.picture)
+                              Int32(CVPixelBufferGetWidth(frame)), Int32(CVPixelBufferGetHeight(frame)), Int32(turn), true, page_corners_picture(model))
         }
         CVPixelBufferUnlockBaseAddress(frame, .readOnly)
-        guard read == true else { throw CocoaError(.fileReadCorruptFile) }
+        guard read == true else { throw CameraProblem("The camera's frames are too small.") }
         let wide = frame_reader_width(reader), high = frame_reader_height(reader)
         if size != (wide, high) {
             size = (wide, high)
@@ -81,12 +83,21 @@ final class PageLooker {
             keeper = page_keeper_new(wide, high)
             follower = outline_follower_new(wide, high)
         }
-        let found = try corners.look()
+        var corners = [Float](repeating: 0, count: 8), sure: Float = 0
+        guard page_corners_look(model, &corners, &sure) else { throw CameraProblem("The page-corner model couldn't look.") }
         var seen = [Float](repeating: 0, count: Int(OUTLINE_NUMBERS)), shown = seen
-        let corner: [Float]? = found.sure >= Self.sure ? found.corners : nil
-        let outline: [Float]? = page_keeper_next(keeper, frame_reader_gray(reader), corner, frameAt, &seen) ? seen : nil
+        let found: [Float]? = sure >= Self.sure ? corners : nil
+        let outline: [Float]? = page_keeper_next(keeper, frame_reader_gray(reader), found, frameAt, &seen) ? seen : nil
         let showing = outline_follower_next(follower, outline, frameAt, &shown)
         show(Look(outline: showing ? shown : nil, wide: Int(wide), high: Int(high), frameAt: frameAt, facts: count(from: began, found: showing)))
+    }
+
+    // The model's file is where `npm run ios` puts the web app's copy of it.
+    private static func readModel() throws -> OpaquePointer {
+        guard let file = Bundle.main.path(forResource: "public/app/models/page-corners", ofType: "ort") else { throw CameraProblem("The page-corner model isn't in the app.") }
+        var problem = [CChar](repeating: 0, count: 500)
+        guard let model = page_corners_new(file, &problem, Int32(problem.count)) else { throw CameraProblem(String(cString: problem)) }
+        return model
     }
 
     private func count(from began: Double, found: Bool) -> LookFacts {

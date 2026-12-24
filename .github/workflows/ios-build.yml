@@ -40,6 +40,8 @@ jobs:
         run: npm ci
       - name: Put the web app into the Apple project
         run: npm run ios
+      - name: Get what runs the page-corner model
+        run: node tools/onnxruntime-apple.mjs
       - name: Build the app and its test
         working-directory: ios/App
         run: |
@@ -88,7 +90,7 @@ jobs:
           node-version: 24
       - name: Put the web app into the Apple project
         if: steps.keys.outputs.here
-        run: npm ci && npm run ios
+        run: npm ci && npm run ios && node tools/onnxruntime-apple.mjs
       # The app is put together unsigned; Apple signs it as it is sent, with a certificate that it keeps itself.
       - name: Build the app and send it to TestFlight
         if: steps.keys.outputs.here
