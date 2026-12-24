@@ -73,7 +73,8 @@ final class ScannerTest: XCTestCase {
         let save = app.buttons["Save"]
         find(save, "the Files screen's Save button", within: 60)
         picture("Save to Files")
-        app.buttons["Cancel"].firstMatch.tap()
+        save.tap()
+        find(page.staticTexts.matching(NSPredicate(format: "label CONTAINS 'saved.'")).firstMatch, "the word that it was saved")
 
         export.tap()
         choose("Print", from: page)
