@@ -19,9 +19,14 @@ final class ScannerTest: XCTestCase {
         find(page.links["New piece"], "the Library's New piece button", within: 60)
         picture("Library")
         page.links["New piece"].tap()
+        let title = page.textFields["Title"]
+        // (a pretend device that is still starting can lose the very first tap; Dec 24, 2026, once in six runs)
+        if !title.waitForExistence(timeout: 10) {
+            print("MEASURED: the first tap on New piece was lost; tapping again")
+            page.links["New piece"].tap()
+        }
 
         // --- The keyboard -----------------------------------------------------------------
-        let title = page.textFields["Title"]
         find(title, "the title's box")
         title.tap()
         find(app.keyboards.firstMatch, "the keyboard")
