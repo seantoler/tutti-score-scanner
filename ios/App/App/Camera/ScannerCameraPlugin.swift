@@ -29,6 +29,7 @@ import AVFoundation
 import Capacitor
 import CoreMotion
 import UIKit
+import WebKit
 
 @objc(ScannerCameraPlugin)
 final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
@@ -138,8 +139,31 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
             if let share = camera.focalShare { level?.focalShare = share }
             self.feelHowItIsHeld()
             call.resolve(self.opened())
+            #if targetEnvironment(simulator)
+            self.experiment(page, box)
+            #endif
         })
     }
+
+    #if targetEnvironment(simulator)
+    private func experiment(_ page: WKWebView, _ box: UIView) {
+        guard let file = ProcessInfo.processInfo.environment["PRETEND_CAMERA"] else { return }
+        let out = file + ".layers.txt"
+        var said = ""
+        func say(_ words: String) { said += words + "\n"; try? said.write(toFile: out, atomically: true, encoding: .utf8) }
+        func later(_ seconds: Double, _ what: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: what) }
+        later(3) {
+            say("opaque \(page.isOpaque) ground \(String(describing: page.backgroundColor)) scroll \(String(describing: page.scrollView.backgroundColor)) under \(String(describing: page.underPageBackgroundColor)) box \(box.frame) \(box.isHidden) index \(String(describing: page.subviews.firstIndex(of: box))) of \(page.subviews.map { String(describing: type(of: $0)) })")
+            say(String(describing: page.perform(Selector(("recursiveDescription")))?.takeUnretainedValue() ?? "none" as AnyObject))
+            page.evaluateJavaScript("(() => { const v = document.querySelector('.scanner-camera-native'); const l = []; for (let e = v; e; e = e.parentElement) { const s = getComputedStyle(e); l.push(e.tagName + '.' + e.className + ' bg ' + s.backgroundColor + ' shadow ' + s.boxShadow + ' ' + JSON.stringify(e.getBoundingClientRect())); } return l.join('\\n'); })()") { answer, error in say("\(answer ?? "") \(String(describing: error))") }
+        }
+        later(8) { page.bringSubviewToFront(box); say("8 in front") }
+        later(14) { page.sendSubviewToBack(box); page.scrollView.isHidden = true; say("14 page hidden") }
+        later(20) { page.scrollView.isHidden = false; page.evaluateJavaScript("document.querySelector('.scanner-camera-view').style.boxShadow = 'none'; document.querySelector('.scanner-camera-frame').style.boxShadow = 'none'") { _, _ in say("20 no shadows") } }
+        later(26) { page.evaluateJavaScript("document.body.style.visibility = 'hidden'") { _, _ in say("26 body not drawn") } }
+        later(32) { page.isOpaque = true; page.isOpaque = false; page.backgroundColor = .clear; page.scrollView.backgroundColor = .clear; say("32 ground clear, set anew") }
+    }
+    #endif
 
     private func opened() -> [String: Any] {
         let size = camera?.photoSize ?? (width: 0, height: 0)
