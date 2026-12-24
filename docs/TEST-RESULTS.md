@@ -1708,3 +1708,27 @@ right end is misjudged. **Still to be mended.** cdc-ipad p. 4 is a page of words
 **Tried:** the first version took bare paper past a staff's end for a very soft line; one false reading there bent the end of a staff on cdc-ipad p. 2. Found by looking at each page that read worse. It has a test now.
 
 **Tests:** 4 new (200), and 3 new checks of the ruler on made-up pages.
+
+## The iPhone and iPad camera with the live outline (Dec 24, 2026)
+
+**The same outline as on Android.** The outline's five parts were carried over from Java into C (docs/IPHONE.md). Both got the same 4,846 frames of Sean's eight clips, and every answer of every step was compared: the small pictures, the page's edges, the calmed outline, and four moments between looks.
+
+| | Android's (Java) | iPhone's and iPad's (C) |
+| --- | --- | --- |
+| Numbers that differ | | 0 of 5,873,352 |
+| One look, without the model, on the test computer | 8.8 to 13.4 ms | 4.9 to 9.2 ms |
+
+So what was measured for Android holds here too (89 in 100 marked frames within 1%). GitHub repeats the comparison on 216 made-up frames on every push, together with the 47 settings by name.
+
+**On GitHub's pretend devices**, with a pretend camera that films a made-up page and moves like a hand:
+
+| | Looks a second | One look | Ready for the next photo | Photo kept |
+| --- | --- | --- | --- | --- |
+| iPhone 17 | 26 | 22 ms | 0.11 s | 0.67 s |
+| iPad | 28 | 20 ms | 0.10 s | 1.98 s |
+
+The pretend camera is not a camera: these times say that everything runs, not how fast a real iPhone or iPad is.
+
+**Found by looking at the pictures:** in the first version every check passed, and the camera's picture could not be seen: the web view gives its background color to a layer inside it, which lay over the camera. The test now counts the outline's own pixels on the screen (about 30,000 to 40,000).
+
+**Not measured yet:** anything that needs a real camera. docs/IPHONE.md lists what to try by hand.

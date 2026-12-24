@@ -53,31 +53,12 @@ jobs:
         run: node tools/made-up-photo.mjs photo.png && sips -s format jpeg photo.png --out photo.jpg
       - name: Use the app on the pretend ${{ matrix.device }}
         run: node tools/iphone-test.mjs ${{ matrix.device }} photo.jpg iphone-test
-      - name: Show them here (only while this is being made)
-        if: always()
-        run: |
-          for f in iphone-test/*.png; do sips -Z 1100 -s format jpeg -s formatOptions 60 "$f" --out s.jpg > /dev/null; echo "PICTURE iphone-test/${{ matrix.device }}/$(basename "$f")"; base64 -i s.jpg | fold -w 4000; echo "END"; done
       - name: Keep the pictures of its screens
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.device }}-test
           path: iphone-test
-
-  package:   # TEMPORARY: is the app put together for real devices?
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: npm ci && npm run ios && node tools/onnxruntime-apple.mjs
-      - working-directory: ios/App
-        run: |
-          set -o pipefail
-          xcodebuild archive -project App.xcodeproj -scheme App -destination 'generic/platform=iOS' -archivePath App.xcarchive CURRENT_PROJECT_VERSION=77 CODE_SIGNING_ALLOWED=NO 2>&1 | tee a.log | grep -E "error: |App/App/.*warning: |^\*\* "
-          A=App.xcarchive/Products/Applications/App.app; du -sh $A; ls -la $A/App; ls $A $A/Frameworks 2>/dev/null; nm $A/App | grep -c -i pretend || true
 
   testflight:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
