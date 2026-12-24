@@ -165,7 +165,11 @@ final class ScannerTest: XCTestCase {
         var pixels = [UInt8](repeating: 0, count: 4 * wide * high)
         CGContext(data: &pixels, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: 4 * wide, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
             .draw(screen, in: CGRect(x: 0, y: 0, width: wide, height: high))
-        let green = stride(from: 0, to: pixels.count, by: 4).filter { Int(pixels[$0 + 1]) > Int(pixels[$0]) + 80 && pixels[$0 + 1] > 150 }.count
+        var green = 0
+        for start in stride(from: 0, to: pixels.count, by: 4) {
+            let redPart = Int(pixels[start]), greenPart = Int(pixels[start + 1])
+            if greenPart > 150, greenPart > redPart + 80 { green += 1 }
+        }
         print("MEASURED: \(green) pixels of the outline on the screen")
         return green
     }
