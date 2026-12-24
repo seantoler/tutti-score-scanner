@@ -1642,3 +1642,16 @@ right. A hand over a page's edge can still bend that side for a moment (clips 2 
 outline still jumps: 14 of the 18 are there. *Not measured:* the Pixel 6 itself, where each look takes a little longer.
 
 **Tests:** 7 new, 2 that no longer apply taken out (`OutlineTest.java`).
+
+### Later that evening: a side stuck to the picture's rim
+
+Sean's third recording (44 seconds, with #84): "It feels really good", with a jump now and then at strange angles. One real slip in it: from 28 to 32 seconds, with the
+book at an angle, one side stood on the picture's rim although the page ended before it. `PageKeeper` looked inside the rim only for the page it already had, not for the
+model's reading; now it does for both. And table is now told from paper by a clear step on the way in, not by being darker: a facing page in shade was
+taken for table in 821 of the 981 looks where a side stood on the right rim, and each meant one more search for nothing.
+
+Replayed on the computer: right again after about 1.5 seconds instead of 4. Work for one frame 13.1 ms (12.8 with #84). Jumps on the second recording 19 (18), sudden changes
+of shape on the eight clips 121 (122). *A little worse:* 68 of the 75 marked frames are within 1% as read (69): clip 2 no. 44 is 1.9% off. *Not mended:* those first 1.5
+seconds, when a corner of the page is outside the picture: four sides can't show a page cut to five.
+
+**Tests:** 1 new, 1 longer (`OutlineTest.java`).
