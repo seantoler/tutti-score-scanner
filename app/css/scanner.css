@@ -1471,7 +1471,7 @@
   min-height: var(--scanner-bar-button);
 }
 
-/* The Android app's camera (standalone-host.js): Android draws the camera's picture behind
+/* The native apps' camera (standalone-host.js): the app draws the camera's picture behind
    the page, so while it is open (data-native-camera) the page is clear and its background
    is painted by the picture box's shadows instead: the page's own color all round the
    view, the camera ground in the view round the picture, and nothing over the picture. */
@@ -1495,7 +1495,7 @@
   box-shadow: 0 0 0 100vmax var(--scanner-camera-ground);
 }
 
-/* The outline round the page and the level guide are drawn by Android, which reads their looks here
+/* The outline round the page and the level guide are drawn by the native apps, which read their looks here
    (standalone-host.js, openNativeCamera): the outline's line, as in the browser; the crosses, the level
    cross, the dark edge. */
 .score-scanner .scanner-camera-native {

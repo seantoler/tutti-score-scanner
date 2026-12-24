@@ -51,6 +51,10 @@ jobs:
         run: node tools/made-up-photo.mjs photo.png && sips -s format jpeg photo.png --out photo.jpg
       - name: Use the app on the pretend ${{ matrix.device }}
         run: node tools/iphone-test.mjs ${{ matrix.device }} photo.jpg iphone-test
+      - name: Show them here (only while this is being made)
+        if: always()
+        run: |
+          for f in iphone-test/*.png; do sips -Z 1100 -s format jpeg -s formatOptions 60 "$f" --out s.jpg > /dev/null; echo "PICTURE iphone-test/${{ matrix.device }}/$(basename "$f")"; base64 -i s.jpg | fold -w 4000; echo "END"; done
       - name: Keep the pictures of its screens
         if: always()
         uses: actions/upload-artifact@v7

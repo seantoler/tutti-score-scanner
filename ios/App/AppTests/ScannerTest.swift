@@ -1,10 +1,12 @@
 // ScannerTest.swift: uses the app on a pretend iPhone and iPad, as a person would, and keeps pictures of its screens.
 //
 // GitHub runs it on every pull request (.github/workflows/ios-build.yml). The pretend device's photo library holds one
-// made-up page (tools/made-up-photo.mjs). A pretend device has no camera, so the camera itself is tried by hand.
+// made-up page (tools/made-up-photo.mjs). A pretend device has no camera, so one stands in that films the same page
+// (PretendCamera.swift); the camera itself is tried by hand.
 //
 // Checked: the app opens; the keyboard types a title; a photo comes in from the photo library; its page is cleaned on the
-// device; and the Export menu's Send to an app, Save to Files and Print each open Apple's own screen.
+// device; and the Export menu's Send to an app, Save to Files and Print each open Apple's own screen. On the camera screen:
+// the picture shows; the page in it is found and followed; photos taken quickly are all kept; it closes and opens again.
 
 import XCTest
 
@@ -14,17 +16,8 @@ final class ScannerTest: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 
     func testAPhotoBecomesAPDF() {
-        app.launch()
-        let page = app.webViews.firstMatch
-        find(page.links["New piece"], "the Library's New piece button", within: 60)
-        picture("Library")
-        page.links["New piece"].tap()
+        let page = openANewPiece()
         let title = page.textFields["Title"]
-        // (a pretend device that is still starting can lose the very first tap; Dec 24, 2026, once in six runs)
-        if !title.waitForExistence(timeout: 10) {
-            print("MEASURED: the first tap on New piece was lost; tapping again")
-            page.links["New piece"].tap()
-        }
 
         // --- The keyboard -----------------------------------------------------------------
         find(title, "the title's box")
@@ -87,7 +80,61 @@ final class ScannerTest: XCTestCase {
         picture("Print")
     }
 
+    func testTheCameraFollowsThePageAndKeepsEveryPhoto() {
+        part = "Camera "
+        app.launchEnvironment["PRETEND_CAMERA"] = ProcessInfo.processInfo.environment["PRETEND_CAMERA"]
+        let page = openANewPiece()
+        page.textFields["Title"].tap()
+        page.textFields["Title"].typeText("From the camera\n")
+        page.buttons["Take photos"].tap()
+        let shutter = page.buttons["Take a photo"]
+        find(shutter, "the camera screen's shutter", within: 60)
+        ready(shutter)
+        sleep(4)   // (the model is read in, and the outline finds the page)
+        picture("Camera")
+        for _ in 1...3 {
+            ready(shutter)
+            shutter.tap()
+        }
+        let kept = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '3 pages'")).firstMatch
+        find(kept, "the count of 3 pages", within: 120)
+        let said = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Test build: ready again'")).firstMatch
+        find(said, "the line about the last photo", within: 60)
+        print("MEASURED: \(said.label)")
+        XCTAssertTrue(said.label.contains("a page in view"), "The page in the picture was not found.")
+        picture("Camera, 3 photos")
+
+        page.buttons["Done"].tap()
+        find(page.links["Open page 3"], "page 3 on the piece's own screen", within: 60)
+        picture("Three pages from the camera")
+
+        // --- Closed, it can be opened again --------------------------------------------------------
+        choose("+ Add pages", from: page)
+        choose("Take photos", from: page)
+        find(shutter, "the camera screen again", within: 60)
+        ready(shutter)
+        sleep(2)
+        picture("Camera again")
+        page.buttons["Done"].tap()
+        find(page.links["Open page 3"], "the piece's own screen again", within: 60)
+    }
+
     // MARK: - Helpers
+
+    private func openANewPiece() -> XCUIElement {
+        app.launch()
+        let page = app.webViews.firstMatch
+        find(page.links["New piece"], "the Library's New piece button", within: 60)
+        picture("Library")
+        page.links["New piece"].tap()
+        // (a pretend device that is still starting can lose the very first tap; Dec 24, 2026, once in six runs)
+        if !page.textFields["Title"].waitForExistence(timeout: 10) {
+            print("MEASURED: the first tap on New piece was lost; tapping again")
+            page.links["New piece"].tap()
+        }
+        find(page.textFields["Title"], "the title's box")
+        return page
+    }
 
     // Waits for something to be on the screen. When it never comes, the test ends here, with a picture and a list of what is there.
     private func find(_ element: XCUIElement, _ name: String, within seconds: TimeInterval = 20) {
@@ -103,6 +150,11 @@ final class ScannerTest: XCTestCase {
         entry.tap()
     }
 
+    // Waits until the camera screen's shutter may be pressed.
+    private func ready(_ shutter: XCUIElement) {
+        wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: shutter)], timeout: 60)
+    }
+
     // Closes Apple's Share menu: its × where it has one, else a tap above it.
     private func close() {
         let cross = app.buttons["Close"]
@@ -110,12 +162,12 @@ final class ScannerTest: XCTestCase {
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForNonExistence(timeout: 20), "The Share menu stayed open.")
     }
 
-    private var pictures = 0
+    private var part = "", pictures = 0   // (the two tests' pictures lie in one folder)
 
     private func picture(_ name: String) {
         pictures += 1
         let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
-        shot.name = "\(pictures) \(name)"
+        shot.name = "\(part)\(pictures) \(name)"
         shot.lifetime = .keepAlways
         add(shot)
     }
