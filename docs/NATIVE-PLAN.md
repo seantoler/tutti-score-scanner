@@ -98,8 +98,8 @@ Each phase ends only when its pass mark is measured and Sean has looked. A misse
 | 7. Ready for others | Google Play closed test | 12 testers for 14 days; then iPhone and iPad, then Tutti Studio |
 
 **The order since Dec 24, 2026** (Sean: most of his music-teacher friends use iPhones, and twelve Android testers are hard to find): iPhone and iPad come before phases 4 to 7.
-1. The app running on iPhone and iPad, through TestFlight (**begun**, docs/IPHONE.md).
-2. The iPhone and iPad camera with the live outline.
+1. The app running on iPhone and iPad, through TestFlight (**built Dec 24**, pull request #88; waits for Sean's Apple keys; docs/IPHONE.md).
+2. The iPhone and iPad camera with the live outline (**built Dec 24**, pull request #89; not yet tried on a real device).
 3. Phase 4, auto capture, on both.
 4. Phases 5 and 6, files and faster cleaning, on both.
 5. Teacher friends try it through TestFlight. Google Play and Tutti Studio after that.
@@ -108,7 +108,7 @@ Each phase ends only when its pass mark is measured and Sean has looked. A misse
 
 **iPhone and iPad:**
 - Built on GitHub's Macs from the same code, with a Swift camera screen. The MacBook Air is only for looking into what goes wrong on a real iPhone and nowhere else.
-- Apple's own document finder (Vision's document segmentation) is measured first: it may do the outline with no model of ours.
+- The outline uses our own page-corner model, as on Android. (The plan was to measure Apple's own document finder first. It runs only on Apple's devices and would have to be measured on Sean's clips, which can't go on GitHub; and it gives four corners, while following the page's real edges is what the outline needs. It stays a choice for later, should our model be too slow on an iPhone.)
 - Testing goes through TestFlight.
 
 **Tutti Studio:** sign in once, and each finished piece uploads by itself. Settled now so this is easy later:

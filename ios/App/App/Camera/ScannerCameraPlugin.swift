@@ -142,7 +142,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func opened() -> [String: Any] {
-        let size = camera?.photoSize ?? (0, 0)
+        let size = camera?.photoSize ?? (width: 0, height: 0)
         return ["width": size.width, "height": size.height, "testBuild": TestBuild.isOne]
     }
 
