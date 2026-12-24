@@ -16,6 +16,9 @@
 
 const INK = 200;   // a pixel darker than this is ink (the page is white paper with dark print by now)
 export const READING_STEP = 8;   // a staff line is read every 8 pixels along its length
+const FOLLOWED = 3;             // staff spaces: a staff is followed this far from its rows, as far as the correction may move it (MOST, solve-page.js;
+                                // 1.2 until Dec 23, 2026: a staff that sagged farther was lost there, and its last inch left bent)
+const FOCUS_REACH = 16;         // places to either side (about 7 staff spaces): how far around a place its focus is judged
 
 /* page: Uint8Array, pageW x pageH, 255 = paper. staves: [{ rows: [5 rows, top line first], left, right }], the
  * staff lines' rows on the page and where the staff starts and ends, as the engine traced them (they are checked
@@ -471,7 +474,7 @@ function settleStaves(given, ink, pageW, pageH) {
  * notes hide that pattern the last value is kept. Returns shiftAt(x): how far the staff sits below its rows there. */
 function followStaff(staff, page, pageW, pageH) {
   const { rows, space } = staff, first = Math.max(2, Math.round(staff.left - 2 * space)), last = Math.min(pageW - 3, Math.round(staff.right + 2 * space));
-  const count = Math.max(1, Math.floor((last - first) / READING_STEP) + 1), shifts = new Float32Array(count), most = 1.2 * space;
+  const count = Math.max(1, Math.floor((last - first) / READING_STEP) + 1), shifts = new Float32Array(count), most = FOLLOWED * space;
   const darkAt = (x, y) => {   // the mean darkness of a small patch, 5 across and 3 down
     const row = Math.round(y); if (row < 1 || row >= pageH - 1) return 0;
     let sum = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -2; dx <= 2; dx++) sum += 255 - page[(row + dy) * pageW + x + dx];
@@ -518,6 +521,10 @@ function lineThickness(staff, ink, pageW, pageH) {
 // Where each staff line's ink really is along its length. A reading is kept only where the line is alone:
 // where a note, a clef, a slur or a barline touches or nears it the ink spreads wider, and where the line has
 // faded it is thinner; neither says where the line is.
+// How wide a line's ink is by itself also depends on how sharp the photo is there: toward the binding, or on a sheet
+// that rises, a stretch is often a little out of focus. (Until Dec 23, 2026 one width was taken for the whole length: a soft
+// stretch then gave no reading at all, and the bend in it was left in the page.) A note or a slur thickens one line; the
+// focus is the same for all five. So what is usual in a stretch is what most of the five say of it (focusAlong).
 function readStaffLines(page, pageW, pageH, staves) {
   const readings = [], STEP = READING_STEP;
   staves.forEach((staff, staffNumber) => {
@@ -525,6 +532,7 @@ function readStaffLines(page, pageW, pageH, staves) {
     // where each line is meant to be: the five evenly spaced rows that fit the staff best
     const middle = (staff.rows[0] + staff.rows[1] + staff.rows[2] + staff.rows[3] + staff.rows[4]) / 5;
     const gap = (2 * (staff.rows[4] - staff.rows[0]) + (staff.rows[3] - staff.rows[1])) / 10;
+    const lines = [];
     for (let number = 0; number < 5; number++) {
       const row = staff.rows[number], meant = middle + (number - 2) * gap;
       const line = [];
@@ -541,12 +549,37 @@ function readStaffLines(page, pageW, pageH, staves) {
         line.push({ x, y: top + center, row: meant, spread: Math.sqrt(spread / total), thick });
       }
       const seen = line.filter(Boolean); if (seen.length < 20) continue;
-      const usualSpread = percentile(seen.map(r => r.spread), 0.3), usualThick = percentile(seen.map(r => r.thick), 0.3);
-      const alone = line.map(r => !!r && r.spread >= 0.7 * usualSpread && r.spread <= 1.2 * usualSpread && Math.abs(r.thick - usualThick) <= 1);
+      lines.push({ number, line, usualSpread: percentile(seen.map(r => r.spread), 0.3), usualThick: percentile(seen.map(r => r.thick), 0.3) });
+    }
+    const focus = focusAlong(lines);
+    for (const { number, line, usualSpread, usualThick } of lines) {
+      const alone = line.map((r, k) => {
+        if (!r) return false;
+        const spread = usualSpread * focus[k].wider, thick = usualThick + focus[k].thicker;
+        return r.spread >= 0.7 * usualSpread && r.spread <= 1.2 * spread && r.thick >= usualThick - 1 && r.thick <= thick + 1;
+      });
       for (let k = 1; k < line.length - 1; k++) if (alone[k] && alone[k - 1] && alone[k + 1]) readings.push({ x: line[k].x, y: line[k].y, row: line[k].row, staff: staffNumber, line: number });
     }
   });
   return readings;
+}
+
+/* How soft the photo is along a staff: for each place, how many times wider than usual, and how many pixels thicker, the
+ * staff's lines are around there (within FOCUS_REACH places to either side), by the middle one of its lines. Never less than usual. */
+function focusAlong(lines) {
+  const count = Math.max(0, ...lines.map(({ line }) => line.length)), focus = [];
+  for (let k = 0; k < count; k++) {
+    const wider = [], thicker = [];
+    for (const { line, usualSpread, usualThick } of lines) {
+      // (only places with a line's ink in them say anything of the focus: past a staff's end, or where the staff was lost from
+      // sight, bare paper reads as very wide and very faint, which is no soft line)
+      const near = line.slice(Math.max(0, k - FOCUS_REACH), k + FOCUS_REACH + 1).filter(r => r && r.thick >= usualThick - 1); if (near.length <= FOCUS_REACH) continue;
+      wider.push(percentile(near.map(r => r.spread), 0.3) / usualSpread); thicker.push(percentile(near.map(r => r.thick), 0.3) - usualThick);
+    }
+    // (fewer than three lines to ask: nothing is known of the focus)
+    focus.push(wider.length < 3 ? { wider: 1, thicker: 0 } : { wider: Math.max(1, median(wider)), thicker: Math.max(0, median(thicker)) });
+  }
+  return focus;
 }
 
 function median(values) { return percentile(values, 0.5); }

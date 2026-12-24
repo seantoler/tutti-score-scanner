@@ -1676,3 +1676,35 @@ in the PDFs of `npm run check`, not in the numbers).
 
 **Checks:** `npm run check` 10 of 10, `check:model` 12 of 12; on their 22 PDFs nothing got lighter, and all that got darker lies along staff lines. `check:ruler` 22 of 25, the same three
 misses as this morning. **Tests:** 2 new (196).
+
+## Dec 23, 2026 (late): two bent staves, one bent far, and a ruler that read a tie
+
+**The bends.** Into the Woods (Dec 15) p. 5: the start of one staff stood 1.4 px low; I Know Things Now (Dec 16) p. 2: a step of 2 px within one staff. In both it was
+not one line but all five together. The joint correction had no reading there at all: on p. 5 the staff's first one came 1058 px in. The photo is a little out of focus in those places, so all five lines are about
+a third wider, and `readStaffLines` took "wider than usual" for "a note lies on it".
+
+**What is done** (`engine/src/find-lines.js`). A note or a slur thickens one line; a soft photo softens all five. So what is usual is now asked place by place, of what most of the five lines say
+(`focusAlong`), counting only places that have a line's ink in them.
+
+**A staff that sags far.** Seen on the way: a staff was followed no farther than 1.2 staff spaces from its rows, and one that sagged more was lost there, its last inch left bent (piano1 p. 6: 7 px). It is now followed for 3
+staff spaces, as far as the correction may move it.
+
+**The ruler** (`engine/tools/ruler.py`) picks the five most evenly spaced long lines for a staff. On I Know Things Now (Dec 16) p. 5 a long tie with the staff's upper four lines was a little more even than the staff. The five must now also keep
+their distance all along, which a tie does not.
+
+| 15 sets, 80 pages, both measured with the mended ruler | before | now |
+| --- | --- | --- |
+| Into the Woods p. 5, wobble (the bar is 5%) | 9.5% | 2.2% |
+| I Know Things Now p. 2 | 9.7% | 2.0% |
+| Pages over 5% | 11 | 7 |
+| Off the publishers' PDFs, typical / 95 in 100 (mean of the sets) | 4.3 / 15.8 px | 4.3 / 15.9 px |
+
+`check:ruler` **24 of 25, no new miss**; the one is a known misreading (Getting to Know You p. 2: a slur's top lies on a staff line, and the ruler takes the middle of the two; the page is straight). `npm run check` 10 of 10,
+`check:model` 12 of 12.
+
+*Of the 7 pages over 5%, two are really bent, as before today:* cdc-ipad p. 1 (36%) and dec22-songs p. 1 (8%, was 6%), each in the last inch of one staff. On the first the lines are lost where they drop steeply; on the second the staff's
+right end is misjudged. **Still to be mended.** cdc-ipad p. 4 is a page of words and no staves. The other four, 6 to 24%, were looked at: a slur, a picture's corner, notes (misreadings of the ruler), and the first inch of one staff on cdc-ipad p. 5 (1.6 px, was 5).
+
+**Tried:** the first version took bare paper past a staff's end for a very soft line; one false reading there bent the end of a staff on cdc-ipad p. 2. Found by looking at each page that read worse. It has a test now.
+
+**Tests:** 4 new (200), and 3 new checks of the ruler on made-up pages.

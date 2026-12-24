@@ -340,3 +340,55 @@ test('on a page already drawn nearly straight, a barline misread into a slur is 
   assert.ok(tidy.stats.uprightsSetAside >= 1, 'the misread line was used');
   assert.ok(tidy.stats.largestSideways < 3, `the print was moved ${tidy.stats.largestSideways.toFixed(1)} px after the misread line`);
 });
+
+// A staff that rises by 5 px at its left end, that end out of focus (each column smeared up and down), its first line with
+// notes on it there.
+function softEnd({ notes = false } = {}) {
+  const made = blankPage(), rows = [0, 1, 2, 3, 4].map(line => 600 + line * SPACE), rise = x => (x < 560 ? 5 * ((560 - x) / 400) ** 2 : 0);
+  for (const row of rows) made.level(x => row - rise(x), LEFT, RIGHT);
+  for (const bar of [LEFT, 1020, RIGHT - THICK]) made.upright(() => bar, 600 - rise(bar), 600 + 4 * SPACE + THICK - 1);
+  if (notes) for (let x = 200; x < 540; x += 26) for (let y = 596; y < 607; y++) for (let c = x; c < x + 18; c++) made.page[Math.round(y - rise(c)) * WIDTH + c] = 0;
+  for (let x = LEFT - 20; x < 600; x++) {
+    const column = Array.from({ length: 140 }, (_, k) => made.page[(570 + k) * WIDTH + x]);
+    for (let k = 3; k < 137; k++) made.page[(570 + k) * WIDTH + x] = Math.round((column[k - 3] + 2 * column[k - 2] + 3 * column[k - 1] + 4 * column[k] + 3 * column[k + 1] + 2 * column[k + 2] + column[k + 3]) / 16);
+  }
+  return { page: made.page, staff: { rows: rows.map(row => row + THICK / 2 - 0.5), left: LEFT, right: RIGHT } };
+}
+
+test('a stretch of a staff that is out of focus is read too, and its bend comes out', () => {
+  const { page, staff } = softEnd(), { staffReadings } = findLines(page, WIDTH, HEIGHT, given([staff]));
+  const soft = staffReadings.filter(reading => reading.x < 560);
+  for (let line = 0; line < 5; line++) assert.ok(soft.filter(reading => reading.line === line).length > 25, `line ${line}: ${soft.filter(reading => reading.line === line).length} readings in the soft stretch`);
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, [], staffReadings);
+  for (const x of [200, 260, 340, 450]) {
+    const rise = 5 * ((560 - x) / 400) ** 2, moved = correction.upDown(x, staff.rows[2] - rise);
+    assert.ok(Math.abs(moved - rise) < 0.4, `at ${x}: moved ${moved.toFixed(2)} px, printed ${rise.toFixed(2)} px too high`);
+  }
+});
+
+test('notes on one line are not taken for a soft photo: that line is not read there', () => {
+  const { page, staff } = softEnd({ notes: true }), { staffReadings } = findLines(page, WIDTH, HEIGHT, given([staff]));
+  const within = line => staffReadings.filter(reading => reading.line === line && reading.x > 210 && reading.x < 530).length;
+  assert.equal(within(0), 0);
+  assert.ok(within(2) > 25);
+});
+
+test('bare paper past the end of a staff is not taken for a soft photo', () => {
+  // the staff's lines stop 200 px before the end that was handed in; beyond it only specks, as where a staff was lost from sight
+  const made = blankPage(), rows = [0, 1, 2, 3, 4].map(line => 600 + line * SPACE);
+  for (const row of rows) made.level(() => row, LEFT, RIGHT - 200);
+  for (let x = RIGHT - 190; x < RIGHT; x++) for (let y = 590; y < 680; y++) if ((x * 7919 + y * 104729 + x * y * 31) % 97 < 8) made.page[y * WIDTH + x] = 60;
+  const { staffReadings } = findLines(made.page, WIDTH, HEIGHT, [{ rows: rows.map(row => row + THICK / 2 - 0.5), left: LEFT, right: RIGHT }]);
+  assert.ok(staffReadings.length > 500);
+  assert.equal(staffReadings.filter(reading => reading.x > RIGHT - 195).length, 0);
+});
+
+test('a staff is followed as far as the correction may move it: two staff spaces, and more', () => {
+  const made = blankPage(), rows = [0, 1, 2, 3, 4].map(line => 600 + line * SPACE), droop = x => (x > 700 ? 2.4 * SPACE * ((x - 700) / (RIGHT - 700)) ** 2 : 0);
+  for (const row of rows) made.level(x => row + droop(x), LEFT, RIGHT);
+  const { staffReadings } = findLines(made.page, WIDTH, HEIGHT, [{ rows: rows.map(row => row + THICK / 2 - 0.5), left: LEFT, right: RIGHT }]);
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, [], staffReadings);
+  // (the staff as a whole may come to lie a pixel higher or lower; what counts is that it is level)
+  const lies = [300, 700, 1000, 1200, 1400].map(x => droop(x) + correction.upDown(x, rows[2] + THICK / 2 - 0.5 + droop(x)));
+  assert.ok(Math.max(...lies) - Math.min(...lies) < 0.5, `the staff's middle line lies at ${lies.map(at => at.toFixed(1))}`);
+});

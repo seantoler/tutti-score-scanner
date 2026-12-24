@@ -154,6 +154,19 @@ check('something across one piece of a barline (a slur): upright lines found', n
 check('something across one piece of a barline (a slur): worst jog, pixels', numbers['jog'][1], 0, 1.0)
 check('something across one piece of a barline (a slur): worst tilt, degrees', numbers['tilt'][1], 0, 0.1)
 
+# A long tie one space above a staff whose fourth line sits a little low (1.5 px), as on a real page: the tie with the staff's upper
+# four lines is no staff.
+def tied(page, top=1500):
+    line = page[top + 3 * SPACE - 3:top + 3 * SPACE + THICK + 5].copy()
+    page[top + 3 * SPACE - 3:top + 3 * SPACE + THICK + 5] = cv2.warpAffine(line, np.float32([[1, 0, 0], [0, 1, 1.5]]), (WIDTH, line.shape[0]), borderValue=255)
+    along = np.arange(700, 1900); rise = 14 * (1 - ((along - 1300) / 600.0) ** 2)
+    cv2.polylines(page, [np.stack([along, np.round(top - 8 - rise)], axis=1).astype(np.int32)], False, 0, 3, cv2.LINE_AA)
+    return page
+with_tie = ruler.measure_page(tied(clean_page()))
+check('a tie over a staff: staves found', len(with_tie['staves']), 9, 9)
+check('a tie over a staff: where that staff begins (its own top line)', min((abs(ruler.staff_row(staff, 0, 1300) - 1501), ruler.staff_row(staff, 0, 1300)) for staff in with_tie['staves'])[1], 1500, 1502)
+check('a tie over a staff: worst wobble, percent', ruler.summary(with_tie)['wobble'][1], 0, 2.0)
+
 alone = ruler.summary(ruler.measure_page(single_staves()))
 check('staves that stand alone: staves found', alone['staves'], 6, 6)
 check('staves that stand alone: barlines counted (not the two stems, not the pencil stroke)', alone['lines'], 24, 24)
