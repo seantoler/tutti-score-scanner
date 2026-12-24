@@ -116,6 +116,8 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         self.box = box
         // Inside the web view, under the page itself, which is clear while the camera is open.
         page.insertSubview(box, at: 0)
+        // (all of it: the web view gives its own color to a layer inside it that lies over the camera's picture)
+        page.backgroundColor = .clear
         page.scrollView.backgroundColor = .clear
         put(call)
         UIApplication.shared.isIdleTimerDisabled = true   // (the screen stays on)
@@ -319,6 +321,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         facts = nil
         photoTurn = 0
         UIApplication.shared.isIdleTimerDisabled = false
+        bridge?.webView?.backgroundColor = UIColor(named: "Ground")
         bridge?.webView?.scrollView.backgroundColor = UIColor(named: "Ground")
     }
 }

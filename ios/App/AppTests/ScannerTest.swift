@@ -92,6 +92,8 @@ final class ScannerTest: XCTestCase {
         ready(shutter)
         sleep(4)   // (the model is read in, and the outline finds the page)
         picture("Camera")
+        // (on the screen itself: on Dec 24, 2026, everything worked behind a page that covered the camera's picture)
+        XCTAssertGreaterThan(outlinePixels(), 1000, "The outline round the page can't be seen.")
         for _ in 1...3 {
             ready(shutter)
             shutter.tap()
@@ -115,6 +117,7 @@ final class ScannerTest: XCTestCase {
         ready(shutter)
         sleep(2)
         picture("Camera again")
+        XCTAssertGreaterThan(outlinePixels(), 1000, "The outline can't be seen when the camera is opened again.")
         page.buttons["Done"].tap()
         find(page.links["Open page 3"], "the piece's own screen again", within: 60)
     }
@@ -153,6 +156,18 @@ final class ScannerTest: XCTestCase {
     // Waits until the camera screen's shutter may be pressed.
     private func ready(_ shutter: XCUIElement) {
         wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: shutter)], timeout: 60)
+    }
+
+    // How many pixels of the screen have the outline's clear green (scanner.css, --scanner-outline); nothing else on it does.
+    private func outlinePixels() -> Int {
+        guard let screen = XCUIScreen.main.screenshot().image.cgImage else { return 0 }
+        let wide = screen.width, high = screen.height
+        var pixels = [UInt8](repeating: 0, count: 4 * wide * high)
+        CGContext(data: &pixels, width: wide, height: high, bitsPerComponent: 8, bytesPerRow: 4 * wide, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)?
+            .draw(screen, in: CGRect(x: 0, y: 0, width: wide, height: high))
+        let green = stride(from: 0, to: pixels.count, by: 4).filter { Int(pixels[$0 + 1]) > Int(pixels[$0]) + 80 && pixels[$0 + 1] > 150 }.count
+        print("MEASURED: \(green) pixels of the outline on the screen")
+        return green
     }
 
     // Closes Apple's Share menu: its × where it has one, else a tap above it.
