@@ -37,7 +37,6 @@ final class ScannerTest: XCTestCase {
         app.buttons["Photo Library"].tap()
         let photos = app.images.matching(identifier: "PXGGridLayout-Info")
         find(photos.firstMatch, "the photo library", within: 60)
-        print("PHOTOS: \(photos.allElementsBoundByIndex.map(\.label))")
         // (a pretend device comes with photos of its own, years old: ours is the one whose date names no year)
         let photo = photos.matching(NSPredicate(format: "NOT label CONTAINS ', 20'")).firstMatch
         find(photo, "the made-up photo")
@@ -78,7 +77,7 @@ final class ScannerTest: XCTestCase {
 
         export.tap()
         choose("Print", from: page)
-        find(app.buttons["Print"], "Apple's print screen", within: 60)
+        find(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'No Printer Selected'")).firstMatch, "Apple's print screen", within: 60)
         picture("Print")
     }
 
@@ -98,10 +97,10 @@ final class ScannerTest: XCTestCase {
         entry.tap()
     }
 
-    // Closes Apple's Share menu: its × where it has one, else a tap beside it.
+    // Closes Apple's Share menu: its × where it has one, else a tap above it.
     private func close() {
         let cross = app.buttons["Close"]
-        if cross.exists { cross.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)).tap() }
+        if cross.exists { cross.tap() } else { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)).tap() }
         XCTAssertTrue(app.otherElements["ActivityListView"].waitForNonExistence(timeout: 20), "The Share menu stayed open.")
     }
 

@@ -21,6 +21,10 @@ concurrency:
 
 jobs:
   try-it:
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -30,8 +34,8 @@ jobs:
         uses: actions/setup-node@v7
         with:
           node-version: 24   # (Capacitor's tools need Node 24 or newer)
-      - name: Start a pretend iPhone and a pretend iPad
-        run: node tools/iphone-test.mjs start
+      - name: Start a pretend ${{ matrix.device }}
+        run: node tools/iphone-test.mjs ${{ matrix.device }} start
       - name: Install the app's packages
         run: npm ci
       - name: Put the web app into the Apple project
@@ -45,17 +49,17 @@ jobs:
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO ARCHS=arm64 2>&1 | tee build.log | grep -E " error: |App/App/.*warning: |^\*\* " || { tail -60 build.log; exit 1; }
       - name: Make a made-up photo
         run: node tools/made-up-photo.mjs photo.png && sips -s format jpeg photo.png --out photo.jpg
-      - name: Use the app on a pretend iPhone and a pretend iPad
-        run: node tools/iphone-test.mjs photo.jpg iphone-test
+      - name: Use the app on the pretend ${{ matrix.device }}
+        run: node tools/iphone-test.mjs ${{ matrix.device }} photo.jpg iphone-test
       - name: Show them here (only while this is being made)
         if: always()
         run: |
-          for f in iphone-test/*/*.png; do sips -Z 900 -s format jpeg -s formatOptions 50 "$f" --out s.jpg > /dev/null; echo "PICTURE $f"; base64 -i s.jpg | fold -w 4000; echo "END"; done
+          for f in iphone-test/*.png; do sips -Z 900 -s format jpeg -s formatOptions 50 "$f" --out s.jpg > /dev/null; echo "PICTURE $f"; base64 -i s.jpg | fold -w 4000; echo "END"; done
       - name: Keep the pictures of its screens
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: iphone-test
+          name: ${{ matrix.device }}-test
           path: iphone-test
 
   testflight:
