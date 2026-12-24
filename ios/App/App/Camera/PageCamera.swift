@@ -58,11 +58,14 @@ final class DeviceCamera: NSObject, PageCamera {
     /// A tapped spot is kept in focus this many seconds; then the camera follows the picture again.
     private static let focusKept = 4.0
 
+    // Starting and stopping takes a while, so it is done off the screen's thread; on one queue for every camera screen, so that
+    // one opened again quickly starts after the last one has stopped.
+    private static let work = DispatchQueue(label: "camera")
+
     private let device: AVCaptureDevice
     private let session = AVCaptureSession()
     private let photos = AVCapturePhotoOutput()
     private let small = AVCaptureVideoDataOutput()
-    private let work = DispatchQueue(label: "camera")                              // (starting and stopping takes a while)
     private let looking = DispatchQueue(label: "page looking", qos: .userInitiated)
     private let preview: AVCaptureVideoPreviewLayer
     private var frames: FrameTaker?          // set before the frames start, on the looking queue after that
@@ -96,9 +99,9 @@ final class DeviceCamera: NSObject, PageCamera {
         looking.sync { self.frames = frames }
         // The system stops a camera now and then (a call, another app's camera) and starts it again by itself; after an error it doesn't.
         restarting = NotificationCenter.default.addObserver(forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil) { [weak self] _ in
-            self?.work.async { if let self, !self.session.isRunning { self.session.startRunning() } }
+            Self.work.async { [weak self] in if let self, !self.session.isRunning { self.session.startRunning() } }
         }
-        work.async { [self] in
+        Self.work.async { [self] in
             do {
                 try setUp()
                 chooseSize()
@@ -223,7 +226,7 @@ final class DeviceCamera: NSObject, PageCamera {
         restarting = nil
         focusTap += 1
         looking.async { self.frames = nil }
-        work.async { self.session.stopRunning() }
+        Self.work.async { self.session.stopRunning() }
     }
 }
 
