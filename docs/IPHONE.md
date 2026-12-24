@@ -17,6 +17,7 @@ In `app/js/standalone-host.js`, `inAppleApp`:
 ## What GitHub does (`.github/workflows/ios-build.yml`)
 
 - **Every pull request:** builds the app, then uses it on a pretend iPhone and a pretend iPad (`tools/iphone-test.mjs`, `ios/App/AppTests/ScannerTest.swift`): typing a title, bringing in a made-up photo, cleaning it, and opening each of the Export menu's ways out. Pretend devices have no camera, so the camera is tried by hand.
+  When a check stops after 15 minutes as "cancelled", GitHub had no free Mac (it happens when they are busy). Nothing is wrong with the app: open the check and choose Re-run failed jobs.
 - **Every change to main:** sends the app to TestFlight, once the four secrets below exist. Until then it says so and sends nothing.
 
 ## Setting up TestFlight (Sean, once)
