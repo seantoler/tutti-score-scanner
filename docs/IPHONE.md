@@ -18,7 +18,7 @@ In `app/js/standalone-host.js`, `inAppleApp`:
 
 - **Every pull request:** builds the app, then uses it on a pretend iPhone and a pretend iPad (`tools/iphone-test.mjs`, `ios/App/AppTests/ScannerTest.swift`): typing a title, bringing in a made-up photo, cleaning it, and opening each of the Export menu's ways out. Pretend devices have no camera, so a pretend one films the same made-up page (`PretendCamera.swift`): the test opens the camera screen, sees that the page is found, takes three photos quickly, closes it and opens it again. The real camera is tried by hand.
   When a check stops after 15 minutes as "cancelled", GitHub had no free Mac (it happens when they are busy). Nothing is wrong with the app: open the check and choose Re-run failed jobs.
-- **Every change to main:** sends the app to TestFlight, once the four secrets below exist. Until then it says so and sends nothing.
+- **Every change to main:** sends the app to TestFlight (it was tried in its pull request), once the four secrets below exist. Until then it says so and sends nothing.
 
 ## The camera and the live outline
 

@@ -1,7 +1,7 @@
 # Builds the iPhone and iPad app on GitHub's Macs and uses it on a pretend iPhone and a pretend iPad (Dec 24, 2026;
 # docs/IPHONE.md). No Mac of our own is needed, and GitHub's are free for a public repository.
 #
-#   try-it       every pull request and every change to main: builds the app and runs ios/App/AppTests/ScannerTest.swift
+#   try-it       every pull request: builds the app and runs ios/App/AppTests/ScannerTest.swift
 #   testflight   changes to main (and by hand: Actions › iPhone and iPad app › Run workflow): sends the app to TestFlight,
 #                where it is installed from. Only once the App Store Connect key is among the repository's secrets.
 name: iPhone and iPad app
@@ -21,6 +21,7 @@ concurrency:
 
 jobs:
   try-it:
+    if: github.event_name == 'pull_request'   # (what comes to main has been tried there, and GitHub's Macs are scarce)
     strategy:
       fail-fast: false
       matrix:
@@ -62,7 +63,6 @@ jobs:
 
   testflight:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: try-it
     runs-on: macos-26
     timeout-minutes: 45
     env:

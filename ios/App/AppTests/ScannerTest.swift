@@ -40,9 +40,17 @@ final class ScannerTest: XCTestCase {
         find(photo, "the made-up photo")
         picture("Photo library")
         // (tapped by its place: the photo library is a screen of Apple's, and says of its photos that they can't be touched)
-        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let middle = photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.tap()
         let add = app.buttons["Add"].exists ? app.buttons["Add"] : app.buttons["Done"]
         find(add, "the photo library's Add button")
+        // (it can be pressed once a photo is chosen; an overloaded pretend iPad lost that touch on Dec 24, 2026)
+        let chosen = NSPredicate(format: "isEnabled == true")
+        if XCTWaiter().wait(for: [expectation(for: chosen, evaluatedWith: add)], timeout: 10) != .completed {
+            print("MEASURED: the touch on the photo was lost; touching it again")
+            middle.tap()
+        }
+        wait(for: [expectation(for: chosen, evaluatedWith: add)], timeout: 20)
         add.tap()
 
         // --- Its page is cleaned on the device ------------------------------------------------
