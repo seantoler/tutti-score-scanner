@@ -26,7 +26,7 @@ final class ScannerTest: XCTestCase {
         title.tap()
         find(app.keyboards.firstMatch, "the keyboard")
         title.typeText("Made-up piece")
-        XCTAssertEqual(title.value as? String, "Made-up piece")
+        wait(for: [expectation(for: NSPredicate(format: "value == 'Made-up piece'"), evaluatedWith: title)], timeout: 30)
         picture("New piece, typing")
         title.typeText("\n")
 
@@ -35,8 +35,13 @@ final class ScannerTest: XCTestCase {
         page.buttons["Choose from gallery"].tap()
         find(app.buttons["Photo Library"], "the menu's Photo Library")
         app.buttons["Photo Library"].tap()
-        let photo = app.images.matching(NSPredicate(format: "label CONTAINS[c] 'photo' OR identifier == 'PXGGridLayout-Info'")).firstMatch
-        find(photo, "a photo in the photo library", within: 60)
+        let photos = app.images.matching(identifier: "PXGGridLayout-Info")
+        find(photos.firstMatch, "the photo library", within: 60)
+        print("PHOTOS: \(photos.allElementsBoundByIndex.map(\.label))")
+        // (a pretend device comes with photos of its own, years old: ours is the one from this year)
+        let year = Calendar.current.component(.year, from: Date())
+        let photo = photos.matching(NSPredicate(format: "label CONTAINS %@", String(year))).firstMatch
+        find(photo, "the made-up photo")
         picture("Photo library")
         photo.tap()
         let add = app.buttons["Add"].exists ? app.buttons["Add"] : app.buttons["Done"]
