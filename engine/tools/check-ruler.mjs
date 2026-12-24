@@ -51,6 +51,9 @@ const sets = [
       // Dec 17, 2026. One barline of the top system stands 2.1 px to the side in the vocal staff (the bar is 2);
       // the same in Sean's own run of these photos in the browser. Cause not yet looked into.
       { page: 3, key: 'jog', upTo: 2.6 },
+      // Dec 23, 2026. A misreading: a slur's top lies along the fourth line of the lowest staff and the two are one stroke,
+      // 1 px thicker, for about 25 px; the ruler takes its middle for the line's. The line itself is straight.
+      { page: 2, key: 'wobble', upTo: 6.5 },
     ],
   },
 ];

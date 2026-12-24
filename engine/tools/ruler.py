@@ -155,33 +155,38 @@ def find_staves(dark, ink):
         return float(np.interp(column, [p[0] for p in track], [p[1] for p in track]))
 
     # Five lines, evenly spaced, make a staff. Other long marks are traced too (a tie lying along a line, a beam),
-    # so every way of picking five evenly spaced lines is tried and the most even ones are taken first.
+    # so every way of picking five evenly spaced lines is tried and the most even ones are taken first: even from line
+    # to line, and keeping their distance all along. (Dec 23, 2026: a tie above a staff, with the staff's upper four
+    # lines, was a little more even at the middle than the staff itself, and its curve was read as a bend of 2.7 px.)
     def gap_between(upper, lower):
-        """How far the lower traced line lies under the upper one, measured where both were traced; None if they share too little."""
+        """How far the lower traced line lies under the upper one, measured where both were traced, and how much that
+        changes along the way (middle of the differences); None if they share too little."""
         left, right = max(upper[0][0], lower[0][0]), min(upper[-1][0], lower[-1][0])
         if right - left < 0.3 * min(upper[-1][0] - upper[0][0], lower[-1][0] - lower[0][0]): return None
         columns = np.linspace(left, right, 7)
-        return float(np.median([row_at(lower, c) - row_at(upper, c) for c in columns]))
+        apart = np.array([row_at(lower, c) - row_at(upper, c) for c in columns])
+        return float(np.median(apart)), float(np.median(np.abs(apart - np.median(apart))))
     heights = [float(np.median([p[1] for p in track])) for track in tracks]
     candidates = []
     for top in range(len(tracks)):
         for second in range(len(tracks)):
             if not 8 <= heights[second] - heights[top] <= 45: continue
-            gap = gap_between(tracks[top], tracks[second])
-            if gap is None or not 8 <= gap <= 45: continue
-            chosen, depths = [top, second], [0.0, gap]
+            found = gap_between(tracks[top], tracks[second])
+            if found is None or not 8 <= found[0] <= 45: continue
+            gap = found[0]
+            chosen, depths, unsteady = [top, second], [0.0, gap], [found[1]]
             for step in (2, 3, 4):
                 expected = depths[-1] + depths[-1] / (step - 1)        # one more gap of the size seen so far
                 near = []
                 for k in range(len(tracks)):
                     if k in chosen or abs(heights[k] - heights[top] - expected) > 0.5 * gap: continue
                     below = gap_between(tracks[top], tracks[k])
-                    if below is not None: near.append((abs(below - expected), k, below))
+                    if below is not None: near.append((abs(below[0] - expected), k, *below))
                 if not near or min(near)[0] > max(2.5, 0.15 * gap): break
-                chosen.append(min(near)[1]); depths.append(min(near)[2])
+                chosen.append(min(near)[1]); depths.append(min(near)[2]); unsteady.append(min(near)[3])
             if len(chosen) < 5: continue
             four = np.diff(depths)
-            if four.max() - four.min() <= 0.25 * np.median(four): candidates.append((float(four.max() - four.min()), chosen))
+            if four.max() - four.min() <= 0.25 * np.median(four): candidates.append((float(four.max() - four.min()) + max(unsteady), chosen))
     staves, used, picked = [], set(), []
     for error, chosen in sorted(candidates):
         if not used.intersection(chosen): picked.append(chosen); used.update(chosen)
