@@ -20,6 +20,7 @@ Turns phone photos of printed sheet music into flat, clean, printable PDFs, enti
 | `docs/DESIGN.md` | The Tutti look and its rules, copied from Tutti Studio |
 | `docs/HOSTING.md` | How the app gets onto GitHub Pages |
 | `docs/ANDROID.md` | The Android app: setting up the PC and the Pixel, building |
+| `docs/IPHONE.md` | The iPhone and iPad app: how GitHub builds it, TestFlight |
 | `docs/MODULE.md` | How one scanner runs on its own, inside Tutti Studio, and in Android and iOS apps |
 | `tools/` | `sync-design.mjs` (copies Tutti Studio's design system), `serve.mjs` (shows the app on this computer) |
 | `test-photos/` | Where your local test photos go (ignored by git) |

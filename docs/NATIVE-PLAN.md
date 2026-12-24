@@ -97,10 +97,17 @@ Each phase ends only when its pass mark is measured and Sean has looked. A misse
 | 6. Faster cleaning (**being tried**, Dec 23, 2026; begun ahead of phases 4 and 5 at Sean's asking) | Flattening model run natively; the engine's heaviest work compiled | Under 8 s a page on the Pixel 6; same pages (`check:model` numbers) |
 | 7. Ready for others | Google Play closed test | 12 testers for 14 days; then iPhone and iPad, then Tutti Studio |
 
-## Later: iPhone and iPad, and Tutti Studio
+**The order since Dec 24, 2026** (Sean: most of his music-teacher friends use iPhones, and twelve Android testers are hard to find): iPhone and iPad come before phases 4 to 7.
+1. The app running on iPhone and iPad, through TestFlight (**begun**, docs/IPHONE.md).
+2. The iPhone and iPad camera with the live outline.
+3. Phase 4, auto capture, on both.
+4. Phases 5 and 6, files and faster cleaning, on both.
+5. Teacher friends try it through TestFlight. Google Play and Tutti Studio after that.
+
+## iPhone and iPad, and Tutti Studio
 
 **iPhone and iPad:**
-- Built on the MacBook Air with Xcode from the same code, with a Swift camera screen.
+- Built on GitHub's Macs from the same code, with a Swift camera screen. The MacBook Air is only for looking into what goes wrong on a real iPhone and nowhere else.
 - Apple's own document finder (Vision's document segmentation) is measured first: it may do the outline with no model of ours.
 - Testing goes through TestFlight.
 
