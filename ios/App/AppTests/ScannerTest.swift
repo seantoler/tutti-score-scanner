@@ -90,8 +90,8 @@ final class ScannerTest: XCTestCase {
         let shutter = page.buttons["Take a photo"]
         find(shutter, "the camera screen's shutter", within: 60)
         ready(shutter)
-        for k in 0..<13 { sleep(3); picture("Experiment \(3 * (k + 1))") }
-        return
+        sleep(4)   // (the model is read in, and the outline finds the page)
+        picture("Camera")
         for _ in 1...3 {
             ready(shutter)
             shutter.tap()

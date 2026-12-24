@@ -56,7 +56,6 @@ jobs:
       - name: Show them here (only while this is being made)
         if: always()
         run: |
-          cat photo.jpg.layers.txt || true
           for f in iphone-test/*.png; do sips -Z 1100 -s format jpeg -s formatOptions 60 "$f" --out s.jpg > /dev/null; echo "PICTURE iphone-test/${{ matrix.device }}/$(basename "$f")"; base64 -i s.jpg | fold -w 4000; echo "END"; done
       - name: Keep the pictures of its screens
         if: always()

@@ -32,7 +32,7 @@ run('xcrun', 'simctl', 'bootstatus', device.udid, '-b');
 run('xcrun', 'simctl', 'addmedia', device.udid, photo);
 const result = path.resolve('test.xcresult');
 const test = spawnSync('xcodebuild', ['test-without-building', '-project', 'ios/App/App.xcodeproj', '-scheme', 'App',
-  '-derivedDataPath', 'ios/App/build', '-destination', `id=${device.udid}`, '-resultBundlePath', result, '-only-testing:AppTests/ScannerTest/testTheCameraFollowsThePageAndKeepsEveryPhoto'],
+  '-derivedDataPath', 'ios/App/build', '-destination', `id=${device.udid}`, '-resultBundlePath', result],
 // (xcodebuild hands what is called TEST_RUNNER_… on to the test: the picture that the pretend camera films)
 { encoding: 'utf8', maxBuffer: 1e9, env: { ...process.env, TEST_RUNNER_PRETEND_CAMERA: path.resolve(photo) } });
 const said = `${test.stdout}${test.stderr}`;
