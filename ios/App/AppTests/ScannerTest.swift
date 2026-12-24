@@ -42,20 +42,21 @@ final class ScannerTest: XCTestCase {
         let photo = photos.matching(NSPredicate(format: "NOT label CONTAINS ', 20'")).firstMatch
         find(photo, "the made-up photo")
         picture("Photo library")
-        photo.tap()
+        // (tapped by its place: the photo library is a screen of Apple's, and says of its photos that they can't be touched)
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let add = app.buttons["Add"].exists ? app.buttons["Add"] : app.buttons["Done"]
         find(add, "the photo library's Add button")
         add.tap()
 
         // --- Its page is cleaned on the device ------------------------------------------------
-        let export = page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Export'")).firstMatch
+        // (a button that opens a menu is not among iOS's plain buttons)
+        let export = page.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Export'")).firstMatch
         find(export, "the piece's Export button", within: 60)
         picture("Being cleaned")
         let started = Date()
-        let clean = page.links["Open page 1"]
-        find(clean, "page 1", within: 60)
-        let ready = expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: export)
-        wait(for: [ready], timeout: 600)
+        find(page.links["Open page 1"], "page 1", within: 60)
+        // (while it waits or is cleaned, the page is called "Page 1, waiting" or "Page 1, cleaning")
+        XCTAssertTrue(page.otherElements["Page 1"].waitForExistence(timeout: 600), "Page 1 was never clean.")
         print("MEASURED: page 1 was clean \(Int(Date().timeIntervalSince(started))) s after it was added")
         picture("Clean")
 
