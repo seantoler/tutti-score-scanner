@@ -27,7 +27,7 @@ async function start() {
 
 // The app works offline once opened: service-worker.js keeps its files.
 // Browsers allow this only on https or on this computer (localhost).
-// Not inside the Android app: its files are already on the phone, and a service worker there
+// Not inside the native apps: their files are already on the phone, and a service worker there
 // would sit between the app and those files.
 const inNativeApp = Boolean(window.Capacitor && typeof window.Capacitor.isNativePlatform === 'function' && window.Capacitor.isNativePlatform());
 if ('serviceWorker' in navigator && !inNativeApp) {

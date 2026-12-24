@@ -139,7 +139,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     return entry;
   }
   const sendEntry = exportEntry(icon('share'), 'Send to an app…', 'forScore, OneDrive, Drive, email');
-  const saveEntry = exportEntry(icon('download'), 'Save to Downloads');
+  const saveEntry = exportEntry(icon('download'), host.savesTo === 'Files' ? 'Save to Files' : 'Save to Downloads');
   const printEntry = exportEntry(icon('print'), 'Print');
   const colorEntry = exportEntry(element('span', 'scanner-export-check'), 'Color', 'Printed color and soft shading kept. Best on a tablet.');
   const blackEntry = exportEntry(element('span', 'scanner-export-check'), 'Black and white, 600 dpi', 'The crispest print. A larger file.');
@@ -151,17 +151,18 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   for (const entry of [colorEntry, blackEntry]) { const row = element('li'); row.append(entry); exportKinds.append(row); }
   const kindsHeading = element('p', 'scanner-export-heading', 'Pages');
   exportMenu.append(exportWays, element('hr', 'scanner-export-line'), kindsHeading, exportKinds);
-  // For testing only (add ?originals to the app's address, and always in the Android app while it
-  // is being tried out, Sean, Dec 14, 2026): the photos as they were taken, so a page that came
+  // For testing only (add ?originals to the app's address, and always in the native apps while they
+  // are being tried out, Sean, Dec 14, 2026): the photos as they were taken, so a page that came
   // out badly can be looked into. Not part of the designed menu.
   const wantsOriginals = typeof host.saveFile === 'function'
-    && (host.inAndroidApp || new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('originals'));
+    && (host.inNativeApp || new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('originals'));
   if (wantsOriginals) {
     const originalsEntry = exportEntry(icon('download'), 'Save the photos', 'For testing: every photo of this piece, to Downloads.');
     originalsEntry.setAttribute('role', 'menuitem');
     const row = element('li');
     row.append(originalsEntry);
-    exportWays.append(row);
+    // (where a file is saved through a question of where to put it, one question a photo is too many: the .zip below does)
+    if (host.savesTo !== 'Files') exportWays.append(row);
     originalsEntry.addEventListener('click', async () => {
       exportMenu.hidePopover();
       const keys = [...new Set((piece.pages || []).map((page) => page.photoKey).filter(Boolean))];

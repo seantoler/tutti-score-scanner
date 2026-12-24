@@ -11,8 +11,8 @@
 //   - toasts and the question dialog drawn with Tutti Studio's own markup and
 //     classes (templates/_toast.html and the shared question dialog), so they
 //     look and behave as Tutti's do.
-// The Android and iOS apps will get their own host later; Tutti Studio will
-// have its own too (docs/MODULE.md).
+// The Android app and the iPhone and iPad app use this host too, with a few answers of
+// their own ("Inside the native apps", below); Tutti Studio will have its own (docs/MODULE.md).
 
 const DATABASE_NAME = 'tutti-score-scanner';
 const DATABASE_VERSION = 1;
@@ -140,36 +140,39 @@ export async function askToKeepStorage() {
 
 // --- Photos ------------------------------------------------------------------
 
-// --- Inside the Android app ---------------------------------------------------------
+// --- Inside the native apps ---------------------------------------------------------
 //
 // When the scanner runs inside the Android app (Capacitor, android/), Take photos opens the
 // app's own camera screen with the phone's native camera behind it (ScannerCameraPlugin.kt,
 // Android's CameraX): its real autofocus and full-resolution photos, entirely on the phone.
 // (Google's ML Kit scanner was tried first and dropped, Sean, Dec 14, 2026: its photos were
 // about a third of the camera's resolution, and its Auto filter bleached fingers to white.)
+// Inside the iPhone and iPad app (ios/, Dec 24, 2026) the camera is still the web view's own, as in Safari;
+// files leave it through Apple's own screens (HandOverPlugin.swift).
 // In a browser, window.Capacitor is missing and none of this runs.
 
 const capacitor = typeof window !== 'undefined' ? window.Capacitor : undefined;
-const inAndroidApp = Boolean(capacitor && typeof capacitor.isNativePlatform === 'function' && capacitor.isNativePlatform()
-  && typeof capacitor.getPlatform === 'function' && capacitor.getPlatform() === 'android'
-  && typeof capacitor.nativePromise === 'function');
+const inNativeApp = Boolean(capacitor && typeof capacitor.isNativePlatform === 'function' && capacitor.isNativePlatform()
+  && typeof capacitor.getPlatform === 'function' && typeof capacitor.nativePromise === 'function');
+const inAndroidApp = inNativeApp && capacitor.getPlatform() === 'android';
+const inAppleApp = inNativeApp && capacitor.getPlatform() === 'ios';
 
-// Asks one of the Android app's plugins to do something. The app has no build step, so it never
-// loads Capacitor's own JavaScript package; Capacitor's bridge, which the Android app puts in
+// Asks one of the native app's plugins to do something. The app has no build step, so it never
+// loads Capacitor's own JavaScript package; Capacitor's bridge, which the native app puts in
 // every page, takes the call straight to the plugin (nativePromise).
 function callPlugin(plugin, method, options = {}) {
   return capacitor.nativePromise(plugin, method, options);
 }
 
-const nativeFiles = inAndroidApp ? {
+const nativeFiles = inNativeApp ? {
   writeFile: (options) => callPlugin('Filesystem', 'writeFile', options),
   stat: (options) => callPlugin('Filesystem', 'stat', options),
 } : null;
-const nativeShare = inAndroidApp ? { share: (options) => callPlugin('Share', 'share', options) } : null;
+const nativeShare = inNativeApp ? { share: (options) => callPlugin('Share', 'share', options) } : null;
 
-// The Android app's web view has no Share menu, downloads or printing of its own, so a file
-// leaving the app is written to the app's cache and handed to Android's Share menu, where
-// Drive, Files ("Save to this device"), forScore, MobileSheets or a printer app can take it.
+// A native app's web view has no Share menu, downloads or printing of its own, so a file
+// leaving the app is written to the app's cache and handed to the device's Share menu, where
+// Drive, Files, forScore, MobileSheets or a printer app can take it.
 function asBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -179,11 +182,15 @@ function asBase64(blob) {
   });
 }
 
-async function shareFromAndroidApp(blob, name) {
-  const data = await asBase64(blob);
-  const written = await nativeFiles.writeFile({ path: name, data, directory: 'CACHE' });
+async function writeToCache(blob, name) {
+  const written = await nativeFiles.writeFile({ path: name, data: await asBase64(blob), directory: 'CACHE' });
+  return written.uri;
+}
+
+async function shareFromApp(blob, name) {
+  const uri = await writeToCache(blob, name);
   try {
-    await nativeShare.share({ title: name, files: [written.uri], dialogTitle: name });
+    await nativeShare.share({ title: name, files: [uri], dialogTitle: name });
     return 'shared';
   } catch (error) {
     if (/cancel/i.test(String((error && error.message) || error))) return 'cancelled';
@@ -210,13 +217,25 @@ async function saveToAndroidDownloads(blob, name) {
   throw new Error('Too many files with this name in Downloads.');
 }
 
+// The iPhone and iPad app's Save to Files and Print: Apple's own screens for each (HandOverPlugin.swift).
+async function saveToAppleFiles(blob, name) {
+  const { saved } = await callPlugin('HandOver', 'save', { uri: await writeToCache(blob, name) });
+  return saved ? 'saved' : 'cancelled';
+}
+
+async function printFromAppleApp(blob, name) {
+  const { printed } = await callPlugin('HandOver', 'print', { uri: await writeToCache(blob, name) });
+  return printed ? 'printing' : 'cancelled';
+}
+
 // The app and the device in words, for the test log (host-contract.js). The device's own line about itself is
 // what every browser sends to every site; here it only goes into a file that the person saves.
 async function about() {
   const cores = navigator.hardwareConcurrency ? `; ${navigator.hardwareConcurrency} processor cores` : '';
   const device = `${navigator.userAgent}${cores}`;
-  if (!inAndroidApp) return { app: 'web app', device, testBuild: false };
+  if (!inNativeApp) return { app: 'web app', device, testBuild: false };
   const facts = await callPlugin('App', 'getInfo');
+  if (inAppleApp) return { app: `iPhone and iPad app, version ${facts.version} (${facts.build})`, device, ...(await callPlugin('HandOver', 'about')) };
   return { app: `Android app, version ${facts.version}`, device, testBuild: facts.id.endsWith('.test') };
 }
 
@@ -380,7 +399,8 @@ async function openCamera() {
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } },
     });
   } catch (error) {
-    return { problem: error && error.name === 'NotAllowedError' ? 'refused' : 'unavailable' };
+    const allowIn = inAppleApp ? 'the Settings app, under Tutti Score Scanner,' : undefined;
+    return { problem: error && error.name === 'NotAllowedError' ? 'refused' : 'unavailable', allowIn };
   }
   const track = stream.getVideoTracks()[0];
   const view = document.createElement('video');
@@ -540,8 +560,9 @@ function printPdf(blob) {
 // Saves any file to the Downloads folder (used for the original photos, when testing). With
 // way 'share', the Share menu is tried first where the browser lets this kind of file through
 // it (Safari on an iPad or iPhone does for a .zip; Chrome on Android does not): from there the
-// file goes to Files, Drive or AirDrop in one step. Returns 'shared', 'cancelled' or 'downloaded'.
+// file goes to Files, Drive or AirDrop in one step. Returns 'shared', 'cancelled', 'saved' or 'downloaded'.
 async function saveFile(blob, name, way = 'save') {
+  if (inAppleApp) return way === 'share' ? shareFromApp(blob, name) : saveToAppleFiles(blob, name);
   if (inAndroidApp) return saveToAndroidDownloads(blob, name);
   if (way === 'share' && navigator.canShare) {
     const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
@@ -562,7 +583,8 @@ async function exportPdf(blob, fileName, way = 'share') {
   const name = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
   // In the Android app Save to Downloads writes the file there; Send to an app… and Print
   // open Android's Share menu (its printer apps, or Drive's Print, take it from there).
-  if (inAndroidApp) return way === 'save' ? saveToAndroidDownloads(blob, name) : shareFromAndroidApp(blob, name);
+  if (inAndroidApp) return way === 'save' ? saveToAndroidDownloads(blob, name) : shareFromApp(blob, name);
+  if (inAppleApp) return { save: saveToAppleFiles, print: printFromAppleApp, share: shareFromApp }[way](blob, name);
   if (way === 'print') return printPdf(blob);
   if (way === 'save') return downloadPdf(blob, name);
 
@@ -906,10 +928,10 @@ export function makeStandaloneHost() {
     library,
     files,
     pickPhotos,
-    // In the Android app, Take photos opens Google's scanner (pickPhotos) instead of the in-app camera.
     openCamera: inAndroidApp ? openNativeCamera : openCamera,
     ...(inAndroidApp ? { flattenWith: flattenOnPhone } : {}),
-    inAndroidApp,
+    inNativeApp,
+    savesTo: inAppleApp ? 'Files' : 'Downloads',
     about,
     exportPdf,
     saveFile,

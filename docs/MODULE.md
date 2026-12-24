@@ -46,7 +46,9 @@ Tutti Studio's rules allow this without changing the module (its CLAUDE.md: no f
 
 The theme needs nothing: the module's colors follow Studio's `#theme-marker`, the same element the stand-alone app uses.
 
-## 3. Android and iOS apps (later)
+## 3. Android and iOS apps
+
+Both exist now: docs/ANDROID.md and docs/IPHONE.md. They use the stand-alone host with a few answers of their own, instead of the `native-host.js` planned below.
 
 The plan is to wrap the same web app with **Capacitor**, which puts a web app inside a real Android or iOS app (installable from the Play Store and the App Store) and lets it call the phone's own features. Nothing in `app/scanner/` or `engine/` changes. What gets added:
 
