@@ -21,6 +21,8 @@
  *   - a stroke's darkest middle, where it gets lighter to both sides before it gets darker again: a staff line close to a
  *     beam is no rim of the beam.
  *
+ * And a staff line is never cut short: where the rim of a beam it runs into lies over it, it stays (keepLine).
+ *
  * Ink is only ever taken away here, never added, and nothing is sharpened: sharpening was tried and makes the edges of
  * letters crumble (docs/TEST-RESULTS.md, Dec 23).
  *
@@ -30,6 +32,7 @@
 import { trimmedStrokes } from './compiled-passes.js';
 
 const INK = 200;          // a lighter shade than this is paper: score-engine.js makes it white at the end, so it isn't looked at
+const DARK = 128;         // this dark or darker, a pixel is seen as ink
 const REACH = 6;          // pixels looked at to either side, across and down...
 const REACH_SLANTED = 4;  // ...and along the diagonals (each step there is longer)
 const NEAR = 3;           // pixels to either side in which a thin stroke must go on
@@ -38,10 +41,17 @@ const LEAST_SPREAD = 144; // (levels) edges fainter than this turn from black to
 const STEPS = 64;         // the curve from black to white is kept in this many steps for each unit of its slope...
 const FAR = 6 * STEPS;    // ...as far as 6 units either way, where it is as good as black or white
 
+const STRETCH = 16;       // a staff line's course is read off in stretches of this many pixels...
+const ENOUGH = 6;         // ...each from at least this many places where the line stands clear
+const TOGETHER = 12;      // pixels (1 mm): places where the line is gone, no farther apart than this, are one
+const SHORTEST = 6;       // columns: a shorter gap is left as it is
+const OFF_COURSE = 1.5;   // pixels: a stretch farther than this from the ones around it has read something else (a slur beside the line)
+
 /* levels: each pixel against its paper (0 to 1020). page: the shades the tone curve gave. w x h both.
  * line, paper: how dark this page's staff lines came out, and its paper; hasLines: false where there were none to measure.
+ * rows: the row each staff line lies on, to a few pixels; spacing: how far apart they are (both may be left out).
  * Returns the page with its strokes trimmed: a new Uint8Array. */
-export function trimStrokes(levels, page, w, h, { line, paper, hasLines }) {
+export function trimStrokes(levels, page, w, h, { line, paper, hasLines, rows = [], spacing = 0 }) {
   line = Math.round(line); paper = Math.round(paper);
   const blackest = darkest(levels, w, h), halfway = (blackest + paper) >> 1;
   const sure = hasLines ? Math.min(line, halfway) : halfway;
@@ -51,8 +61,76 @@ export function trimStrokes(levels, page, w, h, { line, paper, hasLines }) {
   };
   const curve = new Uint8Array(2 * FAR + 1);
   for (let k = -FAR; k <= FAR; k++) curve[k + FAR] = Math.round(255 / (1 + Math.exp(-k / STEPS)));
-  return trimmedStrokes(levels, page, w, h, settings, curve) || trimPlainly(levels, page, w, h, settings, curve);
+  const out = trimmedStrokes(levels, page, w, h, settings, curve) || trimPlainly(levels, page, w, h, settings, curve);
+  if (hasLines) for (const row of rows) keepLine(levels, page, out, w, h, row, spacing, settings);
+  return out;
 }
+
+// One staff line kept whole. Where it runs into a slanted beam at a small angle, the beam's blurred rim lies over it: there
+// is no lighter place between the two, so the rim is trimmed and the line with it, up to 2 mm short of the beam. But a staff
+// line doesn't stop: its course is read off where it stands clear, and between those places what was ink on it stays ink.
+function keepLine(levels, page, out, w, h, row, spacing, { least, light }) {
+  const reach = Math.max(2, Math.round(spacing / 4)), beside = 3, from = Math.round(row) - reach, to = Math.round(row) + reach;
+  if (from < 2 * beside || to >= h - 2 * beside) return;
+  const stretches = Math.floor(w / STRETCH), course = new Array(stretches).fill(null), thick = [];
+  for (let s = 0; s < stretches; s++) {
+    const places = [];
+    for (let x = s * STRETCH; x < (s + 1) * STRETCH; x++) {
+      let y = from; for (let q = from + 1; q <= to; q++) if (levels[q * w + x] < levels[y * w + x]) y = q;
+      const here = levels[y * w + x], above = levels[(y - beside) * w + x], below = levels[(y + beside) * w + x];
+      if (here > light || above - here < least || below - here < least) continue;   // (no line, or not clear on both sides)
+      // to a part of a pixel, by the weight of the ink around the darkest one
+      let ink = 0, sum = 0, dark = 0;
+      for (let q = y - 2; q <= y + 2; q++) { const much = Math.max(0, light - levels[q * w + x]); ink += much; sum += much * q; if (out[q * w + x] < DARK) dark++; }
+      places.push(ink ? sum / ink : y); if (dark) thick.push(dark);
+    }
+    if (places.length >= ENOUGH) course[s] = middle(places);
+  }
+  const clear = course.map((at, s) => {
+    if (at === null) return null;
+    const around = []; for (let k = Math.max(0, s - 4); k <= Math.min(stretches - 1, s + 4); k++) if (k !== s && course[k] !== null) around.push(course[k]);
+    return around.length && Math.abs(at - middle(around)) > OFF_COURSE ? null : at;
+  });
+  if (!thick.length) return;
+  // the row it runs on at each column between two clear places, and the columns where it is gone
+  const run = new Float64Array(w).fill(NaN); let last = -1;
+  for (let s = 0; s < stretches; s++) if (clear[s] !== null) {
+    const x1 = (s + 0.5) * STRETCH, x0 = (last + 0.5) * STRETCH;
+    if (last >= 0) for (let x = x0; x < x1; x++) run[x] = clear[last] + (x - x0) / (x1 - x0) * (clear[s] - clear[last]);
+    last = s;
+  }
+  const gone = x => { const y = Math.round(run[x]); return out[(y - 1) * w + x] >= DARK && out[y * w + x] >= DARK && out[(y + 1) * w + x] >= DARK; };
+  // whole stretches at a time: column by column, a line that grazes a beam's edge would come and go, and leave the beam a comb
+  const most = middle(thick), half = (most - 1) / 2;
+  const ink = (x, y) => out[y * w + x] < DARK, topAt = x => Math.round(run[x] - half);
+  // is the line partly inside something here (ink goes on past one of its edges), and partly missing?
+  const sticksOut = x => {
+    if (Number.isNaN(run[x])) return false;
+    const top = topAt(x), foot = top + most - 1; if (!ink(x, top - 1) && !ink(x, foot + 1)) return false;
+    let some = false, missing = false; for (let y = top; y <= foot; y++) if (ink(x, y)) some = true; else missing = true;
+    return some && missing;
+  };
+  const restore = x => {
+    let top = topAt(x), foot = top + most - 1;
+    // where it touches the beam, or all but one pixel, no pale seam is left between the two
+    if (ink(x, top - 2)) top -= 2; else if (ink(x, top - 1)) top--;
+    if (ink(x, foot + 2)) foot += 2; else if (ink(x, foot + 1)) foot++;
+    for (let y = top; y <= foot; y++) { const o = y * w + x; if (page[o] <= INK && page[o] < out[o]) out[o] = page[o]; }
+  };
+  for (let x = 0; x < w; x++) {
+    if (Number.isNaN(run[x]) || !gone(x)) continue;
+    const start = x; let end = x, columns = 0;
+    for (; x < w && x - end <= TOGETHER && !Number.isNaN(run[x]); x++) if (gone(x)) { end = x; columns++; }
+    x = end;
+    if (columns < SHORTEST) continue;
+    for (let c = start; c <= end; c++) restore(c);
+    // and on into the beam at both ends, until its own edge has come down past the line: no step is left there
+    for (let c = start - 1; c >= 0 && sticksOut(c); c--) restore(c);
+    for (let c = end + 1; c < w && sticksOut(c); c++) restore(c);
+  }
+}
+
+function middle(values) { return [...values].sort((a, b) => a - b)[values.length >> 1]; }
 
 // How dark the page's blackest print is: one pixel in a hundred is darker.
 function darkest(levels, w, h) {

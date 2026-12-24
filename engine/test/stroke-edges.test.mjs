@@ -70,3 +70,26 @@ test('ink is only ever taken away, and the compiled way gives the same page', ()
     assert.deepEqual(quick, plain);
   }
 });
+
+// A staff line a little paler than the page's others, through the whole picture, and a slanted beam that starts just above it; along the first part
+// the beam's blurred lower edge lies over the line.
+const lineUnderBeam = () => drawn((x, y) => (x >= 40 && x < 130 && y >= 61 - x / 14 && y < 75 - x / 14 ? BLACK : y >= 73 && y < 76 ? 440 : PAPER), 2);
+const broken = page => { let n = 0; for (let x = 12; x < W - 5; x++) if (![72, 73, 74, 75].some(y => ink(page, x, y))) n++; return n; };
+
+test('a staff line runs on right into a slanted beam', () => {
+  const { levels, page } = lineUnderBeam(), known = { line: LINE, paper: PAPER, hasLines: true };
+  assert.equal(broken(page), 0, 'the page as it was: whole');
+  assert.ok(broken(trimStrokes(levels, page, W, H, known)) >= 5, 'without knowing where the line runs: broken');
+  assert.equal(broken(trimStrokes(levels, page, W, H, { ...known, rows: [74], spacing: 18 })), 0, 'and with it: whole');
+});
+
+test('keeping staff lines whole draws nothing that was not there, and changes nothing where a line stands clear', () => {
+  const { levels, page } = lineUnderBeam(), known = { line: LINE, paper: PAPER, hasLines: true };
+  // (row 100 has no line: a wrong row does no harm)
+  const plain = trimStrokes(levels, page, W, H, known), kept = trimStrokes(levels, page, W, H, { ...known, rows: [74, 100], spacing: 18 });
+  for (let i = 0; i < kept.length; i++) {
+    assert.ok(kept[i] >= page[i], 'never darker than the page it came from');
+    const y = Math.floor(i / W); if (kept[i] !== plain[i]) assert.ok(Math.abs(y - 74) <= 4, `changed at row ${y}, away from the line`);
+  }
+  for (let x = 135; x < W - 5; x++) for (let y = 68; y < 80; y++) assert.equal(kept[y * W + x], plain[y * W + x]);
+});
