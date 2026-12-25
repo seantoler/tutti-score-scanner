@@ -32,6 +32,11 @@
 // Tapping the picture focuses the camera there, where the camera can
 // (host.openCamera's focusAt); a ring shows the spot.
 //
+// On a wide screen (an iPad, a phone on its side) the round button stands at the side of the picture, under the
+// thumb that holds the device, with Done and the last page in the same column (Doop frame 7f, Sean, Dec 25, 2026:
+// "holding down the page by myself while holding an iPad is nearly impossible"). ⇄ moves the column to the other
+// side; the choice is kept (remembered.js).
+//
 // Retake (Doop frame 7c; #/piece/<id>/camera?retake=<page id>, from the viewer's ⋯): one
 // photo of one page. The lower left shows the page being replaced ("Page 3 / to replace"),
 // Cancel takes Done's place, and once the photo is kept the viewer opens on that page. The
@@ -133,6 +138,26 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   const tip = element('p', 'muted scanner-camera-tip', retakeId
     ? 'The new photo replaces the old one once it is cleaned.'
     : 'Fit the whole page in the picture. Fingers on the edges are fine.');
+  // Which side the round button stands on, on a wide screen.
+  let buttonSide = 'right';
+  const side = element('div', 'scanner-camera-side');
+  const sideButton = button('outlined', '');
+  const sideWords = element('p', 'muted scanner-camera-side-words', '');
+  side.append(sideButton, sideWords);
+  function showSide() {
+    const other = buttonSide === 'right' ? 'left' : 'right';
+    root.dataset.buttonSide = buttonSide;
+    sideButton.textContent = other === 'left' ? '⇄ Left' : '⇄ Right';
+    sideWords.textContent = `Moves the round button to the ${other}`;
+    sideButton.setAttribute('aria-label', sideWords.textContent);
+  }
+  showSide();
+  recall(host, 'cameraButtonSide', buttonSide).then((kept) => {
+    if (signal.aborted || (kept !== 'left' && kept !== 'right')) return;
+    buttonSide = kept;
+    showSide();
+  });
+
   // Auto sits beside the tip, under the picture, not over it (Sean, Dec 20, 2026: over the picture's
   // corner it hid part of the page; Doop frame 7d).
   const tipRow = element('div', 'scanner-camera-tip-row');
@@ -164,7 +189,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     shutter.setAttribute('aria-label', 'Take the new photo');
   }
   bar.append(last, shutter, done);
-  root.append(view, tipRow, bar);
+  root.append(view, tipRow, side, bar);
 
   // While the camera is open, photos are cleaned gently (cleaner.js, gently): one at a time, the model
   // on one core, so the camera keeps the rest of the phone.
@@ -298,7 +323,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
         if (camera && camera.testBuild && !closed) {
           const whole = performance.now() - pressed;
           const inSeconds = (milliseconds) => (milliseconds / 1000).toFixed(2);
-          tip.textContent = `Test build: ready again after ${inSeconds(readyAgain ?? whole)} s, kept after ${inSeconds(whole)} s${shot ? `, ${shot.width} × ${shot.height}` : ''}${shot && shot.looks ? `; outline: ${shot.looks.perSecond.toFixed(0)} looks a second, ${shot.looks.milliseconds.toFixed(0)} ms each, ${shot.looks.found ? 'a page' : 'no page'} in view` : ''}`;
+          tip.textContent = `Test build: ready again after ${inSeconds(readyAgain ?? whole)} s, kept after ${inSeconds(whole)} s${shot ? `, ${shot.width} × ${shot.height}` : ''}${shot && shot.looks ? `; outline: ${shot.looks.perSecond.toFixed(0)} looks a second, ${shot.looks.milliseconds.toFixed(0)} ms each, ${shot.looks.found ? 'a page' : 'no page'} in view${shot.looks.turned === undefined ? '' : `; screen turned ${90 * shot.looks.turned}°`}` : ''}`;
         }
       });
       keeping = kept.catch(() => {});
@@ -478,6 +503,12 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     remember(host, 'cameraAuto', autoCapture);
   }, { signal });
 
+  sideButton.addEventListener('click', () => {
+    buttonSide = buttonSide === 'right' ? 'left' : 'right';
+    showSide();
+    remember(host, 'cameraButtonSide', buttonSide);
+  }, { signal });
+
   // Tapping the picture focuses there; the ring shows where for a moment.
   frame.addEventListener('pointerdown', (event) => {
     if (!camera || !camera.focusAt || !camera.canFocusAt || event.target === auto) return;
@@ -514,7 +545,10 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       view.replaceChildren(frame);
       // The frame takes the picture's own shape once the camera says what it is.
       const shape = () => {
-        if (camera.view.videoWidth) frame.style.aspectRatio = `${camera.view.videoWidth} / ${camera.view.videoHeight}`;
+        const { videoWidth, videoHeight } = camera.view;
+        if (!videoWidth) return;
+        frame.style.aspectRatio = `${videoWidth} / ${videoHeight}`;
+        frame.dataset.shape = videoWidth > videoHeight ? 'wide' : 'tall';
       };
       camera.view.addEventListener('loadedmetadata', shape, { signal });
       camera.view.addEventListener('resize', shape, { signal });

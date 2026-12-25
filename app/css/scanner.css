@@ -42,11 +42,12 @@
   --scanner-ghost-grow: 1.06;                 /* ...and is drawn a little larger */
   --scanner-ghost-ring: 3px;                  /* the felt ring round it */
   --scanner-viewer-arrow-icon: 1.25rem;       /* the ‹ › in the viewer: 20px */
-  --scanner-viewer-settle: 0.22s;             /* how long a page takes to finish sliding in */
   --scanner-camera-ground: #5b4a3a;            /* behind the camera's picture where it doesn't fill the view (Doop --color-photo-ground) */
   --scanner-shutter: 4.75rem;                 /* the round button that takes a photo: 76px (Doop frame 7) */
   --scanner-shutter-ring: 0.1875rem;          /* its ring: 3px */
   --scanner-shutter-gap: 0.3125rem;           /* between the ring and the filled middle: 5px */
+  --scanner-camera-side: 7.75rem;             /* the column with the round button beside the picture, on a wide screen: 124px (Doop frame 7f) */
+  --scanner-camera-last-wide: 4.5rem;         /* the last page taken, in that column: 72px wide */
   --scanner-camera-last: 3rem;                /* the last page taken, at the bar's left: 48px wide */
   --scanner-camera-flash: 0.35;               /* how far the view dims for a moment as a photo is taken */
   --scanner-camera-replaced: 0.55;            /* how faded the page being retaken is at the lower left (Doop frame 7c) */
@@ -912,51 +913,52 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  /* Up and down and pinching stay the browser's; sideways is the slide's. */
-  touch-action: pan-y pinch-zoom;
 }
 
-/* The page before, this page and the page after, side by side; the track slides. */
-.score-scanner .scanner-viewer-track {
+/* The pages side by side in a strip the device scrolls itself, coming to rest on a page. */
+.score-scanner .scanner-viewer-strip {
   position: relative;
   flex: 1;
   min-height: 0;
+  display: flex;
+  gap: var(--space);
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
 }
 
-.score-scanner .scanner-viewer-track-settling {
-  transition: transform var(--scanner-viewer-settle) ease-out;
+.score-scanner .scanner-viewer-strip::-webkit-scrollbar {
+  display: none;
 }
 
-.score-scanner .scanner-viewer-slot {
-  position: absolute;
-  inset: var(--space-small) 0;
+.score-scanner .scanner-viewer-strip[data-zoomed] {
+  overflow-x: hidden;
+}
+
+.score-scanner .scanner-viewer-place {
+  flex: 0 0 100%;
+  min-width: 0;
   display: flex;
   align-items: center;
   justify-content: center;
+  margin: var(--space-small) 0;
+  container-type: size;
+  scroll-snap-align: start;
 }
 
-.score-scanner .scanner-viewer-slot-before {
-  transform: translateX(calc(-100% - var(--space)));
-}
-
-.score-scanner .scanner-viewer-slot-after {
-  transform: translateX(calc(100% + var(--space)));
-}
-
-/* The page as large as it fits, white paper in both themes. */
+/* The page as large as it fits (--page-shape: its width over its height, set by viewer.js), white paper in both themes. */
 .score-scanner .scanner-viewer-picture {
   display: block;
-  max-width: 100%;
-  max-height: 100%;
-  min-height: 0;
-  object-fit: contain;
+  width: min(100cqw, calc(100cqh * var(--page-shape, 0.75)));
+  height: auto;
   background: var(--scanner-page-paper);
   box-shadow: var(--scanner-page-shadow);
   user-select: none;
   -webkit-touch-callout: none;
 }
 
-.score-scanner .scanner-viewer-picture[hidden],
 .score-scanner .scanner-viewer-picture:not([src]) {
   visibility: hidden;
 }
@@ -1474,6 +1476,114 @@
   min-height: var(--scanner-bar-button);
 }
 
+/* ⇄: only where the round button stands at the side. */
+.score-scanner .scanner-camera-side {
+  display: none;
+}
+
+/* A wide screen (Doop frame 7f): the picture, and beside it one column: Auto and ⇄ at the top, the round button
+   halfway down where the thumb is, the last page and Done at the foot. The rows between them share what is left. */
+@media (min-width: 48rem) {
+  .score-scanner .scanner-camera {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) var(--scanner-camera-side);
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "view switch"
+      "view side"
+      "view ."
+      "view last"
+      "tip done";
+    justify-items: center;
+    column-gap: var(--space);
+    row-gap: var(--space-small);
+  }
+
+  .score-scanner .scanner-camera[data-button-side="left"] {
+    grid-template-columns: var(--scanner-camera-side) minmax(0, 1fr);
+    grid-template-areas:
+      "switch view"
+      "side view"
+      ". view"
+      "last view"
+      "done tip";
+  }
+
+  .score-scanner .scanner-camera-tip-row,
+  .score-scanner .scanner-camera-bar {
+    display: contents;
+  }
+
+  .score-scanner .scanner-camera-view {
+    grid-area: view;
+    justify-self: stretch;
+    align-self: stretch;
+  }
+
+  .score-scanner .scanner-camera-tip,
+  .score-scanner .scanner-camera-tip-row:has(.scanner-camera-auto:not([hidden])) .scanner-camera-tip {
+    grid-area: tip;
+    align-self: center;
+    text-align: center;
+  }
+
+  .score-scanner .scanner-camera-auto {
+    grid-area: switch;
+  }
+
+  .score-scanner .scanner-camera-side {
+    grid-area: side;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-small);
+  }
+
+  .score-scanner .scanner-camera-side-words {
+    margin: 0;
+    font-size: var(--text-small);
+    line-height: 1.3;
+    text-align: center;
+  }
+
+  .score-scanner .scanner-shutter {
+    grid-column: 2;
+    grid-row: 1 / -1;
+    align-self: center;
+  }
+
+  .score-scanner .scanner-camera[data-button-side="left"] .scanner-shutter {
+    grid-column: 1;
+  }
+
+  .score-scanner .scanner-camera-last {
+    grid-area: last;
+    justify-self: center;
+    flex-direction: column;
+  }
+
+  .score-scanner .scanner-camera-last-page {
+    width: var(--scanner-camera-last-wide);
+  }
+
+  .score-scanner .scanner-camera-last-words {
+    align-items: center;
+  }
+
+  .score-scanner .scanner-camera-done {
+    grid-area: done;
+    justify-self: center;
+  }
+}
+
+/* A phone on its side is wide but low: the column keeps only what the thumb needs. */
+@media (min-width: 48rem) and (max-height: 38rem) {
+  .score-scanner .scanner-camera-side-words,
+  .score-scanner .scanner-camera-last-page {
+    display: none;
+  }
+}
+
 /* The native apps' camera (standalone-host.js): the app draws the camera's picture behind
    the page, so while it is open (data-native-camera) the page is clear and its background
    is painted by the picture box's shadows instead: the page's own color all round the
@@ -1529,9 +1639,13 @@
   width: min(100cqw, 75cqh);
 }
 
+/* On its side the picture is 4:3. */
+.score-scanner .scanner-camera-frame[data-shape="wide"]:has(.scanner-camera-native) {
+  width: min(100cqw, calc(100cqh * 4 / 3));
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .score-scanner .scanner-camera-view,
-  .score-scanner .scanner-viewer-track-settling {
+  .score-scanner .scanner-camera-view {
     transition: none;
   }
 
@@ -1568,6 +1682,11 @@
 /* On its own the scanner has the page to itself: all of it, in the middle (as a module it keeps to
    Settings' column, above). On an iPad the narrower column stood at the left with a wide gap at the right. */
 .standalone-page .score-scanner {
+  max-width: none;
+}
+
+/* The camera takes the whole width of a wide window: a tablet on its side needs it for a large picture. */
+.standalone-page:has(.scanner-camera) {
   max-width: none;
 }
 

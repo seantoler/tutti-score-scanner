@@ -78,7 +78,7 @@ The engine's own phase (3: one engine, both tunings, the automated check, speed 
 Sean, Dec 11: a separate Edit pages screen felt unnecessary; the two things that matter are putting pages in order and looking at a page large. So:
 
 - **Viewer** (`#/piece/<id>/view/<n>`, `screens/viewer.js`, Doop frame 4b, a draft built at Sean's word): tapping a page opens it as large as the screen allows. Cleaned shows the page as in the PDF (first its small preview, then a sharper 1350 × 1800 copy drawn by the cleaning worker); Photo shows the photo turned upright. Swipe, the ‹ › buttons or the arrow keys move between pages; Done goes back. Pinch to zoom is the browser's own.
-- **Putting pages in order** (Doop frame 3h, a draft): on the piece's page, Reorder beside "Pages", or holding a page for about half a second, starts it. Pages are dragged to their places (the page under the finger lifts; an empty dashed box shows where it will land) or moved with the arrow keys; each move is saved at once; Done ends it. Offered once no page is being cleaned.
+- **Putting pages in order** (Doop frame 3h, a draft): on the piece's page, Reorder beside "Pages", or holding a page for about half a second, starts it. Pages are dragged to their places (the page under the finger lifts; an empty dashed box shows where it will land) or moved with the arrow keys; each move is saved at once; Done, in Reorder’s own place (since Dec 25, 2026), ends it. Offered once no page is being cleaned.
 - Frames 5, 5b and 5c (the separate Edit pages screen) are retired. Turn, Touch up and Retake are still to come, in the viewer.
 - Tested in a phone-sized Chrome: three photos imported and cleaned, page 2 opened, swiped to 3, back to 2, the Photo tab upright; a page held and dragged to the end, another moved with the arrow keys, the order kept after reloading. A finger's hold and drag needs the Pixel 6.
 
@@ -260,3 +260,11 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 - The camera's picture had a thin white line at its right and foot on the Pixel; its box is rounded outward now.
 - Seen on the way: inside the Android app the flattening model has one processor core, not four, because the heading that lets a web page use more (docs above, `service-worker.js`) isn't given there. Phase 6 (the model run by Android itself) is the answer; the log will show the before and after.
 - Checked in Chrome: one photo of a loose page and one of an open book cleaned, saved, and the log read back. Tests: `engine/test/test-log.test.mjs`.
+
+## The camera on a wide screen, and pages that scroll as the device does (Dec 25, 2026)
+
+- **The round button at the side** (Doop frame 7f, approved by Sean). On a screen at least 768 px wide (an iPad; a phone on its side) the round button, Auto, the last page and Done stand in one column beside the picture. ⇄ moves the column to the other side, and the choice is kept (`remembered.js`). A phone held upright is as before. The camera screen also takes a wide window's whole width.
+- **On its side the picture is whole.** The native apps' picture box was always 3:4, so on an iPad on its side both ends of the picture were cut off, and Sean took his Primer photos from much too far away. The box is now 4:3 there (`standalone-host.js`).
+- **Turned end over end.** That leaves the screen as large as it was, and the iPad app only looked at which way it stood when its size changed: the picture stayed on its head, and the level guide ran backwards. It now looks ten times a second (`CameraBox`). Tested on GitHub's pretend iPhone and iPad by turning them.
+- **Done while putting pages in order** is where Reorder was, beside the pages, no longer at the foot of the screen.
+- **The viewer's pages** lie in a strip that the phone or tablet scrolls itself (CSS scroll snapping): it glides on and slows down as everything else on that device does, and always rests on a page. Our own sliding is gone. A page no longer grows as its sharper copy arrives. Tested with real swipes on the emulated Pixel and on the pretend iPhone and iPad.

@@ -129,6 +129,52 @@ final class ScannerTest: XCTestCase {
         XCTAssertGreaterThan(outlinePixels(), 1000, "The outline can't be seen when the camera is opened again.")
         page.buttons["Done"].tap()
         find(page.links["Open page 3"], "the piece's own screen again", within: 60)
+
+        // --- The viewer: a swipe turns the page (Apple's own scrolling, app/scanner/screens/viewer.js) --------------
+        page.links["Open page 1"].tap()
+        find(page.staticTexts["Page 1 of 3"], "the viewer's page number", within: 60)
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
+        find(page.staticTexts.matching(NSPredicate(format: "label == 'Page 2 of 3' OR label == 'Page 3 of 3'")).firstMatch, "the next page after a swipe", within: 20)
+        picture("Viewer after a swipe")
+    }
+
+    // A device turned on its side, and then end over end, which leaves the screen as large as it was: the camera's picture must
+    // be the right way up each time (on Dec 25, 2026 it stayed on its head, and the level guide ran backwards).
+    func testTheCameraFollowsTheDeviceAsItTurns() {
+        part = "Turning "
+        app.launchEnvironment["PRETEND_CAMERA"] = ProcessInfo.processInfo.environment["PRETEND_CAMERA"]
+        defer { XCUIDevice.shared.orientation = .portrait }
+        XCUIDevice.shared.orientation = .portrait
+        let page = openANewPiece()
+        page.textFields["Title"].tap()
+        page.textFields["Title"].typeText("Turned\n")
+        page.buttons["Take photos"].tap()
+        let shutter = page.buttons["Take a photo"]
+        find(shutter, "the camera screen's shutter", within: 60)
+        var stood = [Int]()
+        for (name, orientation) in [("On its left side", UIDeviceOrientation.landscapeLeft), ("End over end", .landscapeRight), ("Upright again", .portrait)] {
+            XCUIDevice.shared.orientation = orientation
+            sleep(3)
+            ready(shutter)
+            shutter.tap()
+            stood.append(turned(in: page, after: stood.count + 1))
+            picture(name)
+        }
+        print("MEASURED: the screen stood at \(stood)")
+        XCTAssertEqual(Set(stood.prefix(2)), [90, 270], "The camera didn't notice the device being turned end over end.")
+        XCTAssertEqual(stood.last, 0, "The camera didn't notice the device being upright again.")
+    }
+
+    // How the camera says the screen stood at the last photo (a test build's line under the picture), once that many are kept.
+    private func turned(in page: XCUIElement, after photos: Int) -> Int {
+        find(page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", photos == 1 ? "1 page" : "\(photos) pages")).firstMatch, "the count of \(photos)", within: 60)
+        let line = page.staticTexts.matching(NSPredicate(format: "label CONTAINS 'screen turned'")).firstMatch
+        find(line, "the line about the last photo", within: 60)
+        sleep(2)
+        let words = line.label
+        print("MEASURED: \(words)")
+        guard let start = words.range(of: "screen turned ")?.upperBound, let end = words[start...].firstIndex(of: "°") else { return -1 }
+        return Int(words[start..<end]) ?? -1
     }
 
     // MARK: - Helpers

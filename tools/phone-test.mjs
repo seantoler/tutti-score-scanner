@@ -12,6 +12,7 @@
 //   - the camera (ScannerCameraPlugin.kt): it opens; photos taken as fast as the button allows are all kept, in
 //     order, upright; one taken just before Done is kept too; the page is looked for in its frames (the page-corner
 //     model runs); the camera opens again afterwards;
+//   - the viewer: a swipe turns the page and the strip comes to rest on one (the phone's own scrolling, viewer.js);
 //   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
 //     mirror image.
 
@@ -197,6 +198,33 @@ async function tryTheCamera() {
   await inPage(`document.querySelector('.scanner-camera-done').click()`);
 }
 
+// The piece's pages, large: a slow swipe goes to the next page, a quick one glides on, and the strip always comes to rest on
+// a page. (The pages may still be cleaning: their photos are shown then, and swiping works the same.)
+async function tryTheViewer() {
+  await wait(1500);
+  await inPage(`location.hash = location.hash.replace(/\\/(camera|view).*$/, '') + '/view/1'`);
+  check('the viewer opens', await until(`Boolean(document.querySelector('.scanner-viewer-place'))`, 30000));
+  await wait(1500);
+  const [width, height] = await inPage('[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]');
+  const swipe = async (from, to, time) => {
+    adb(`shell input swipe ${Math.round(from * width)} ${Math.round(height / 2)} ${Math.round(to * width)} ${Math.round(height / 2)} ${time}`);
+    await wait(2500);
+    return inPage(`(() => {
+      const strip = document.querySelector('.scanner-viewer-strip'), places = [...document.querySelectorAll('.scanner-viewer-place')];
+      const page = 1 + places.findIndex((place) => Math.abs(place.offsetLeft - strip.scrollLeft) < 2);
+      return { page, told: document.querySelector('.scanner-viewer-count').textContent, address: location.hash.split('/').pop() };
+    })()`);
+  };
+  const agree = ({ page, told, address }) => page > 0 && told.startsWith(`Page ${page} of`) && Number(address) === page;
+  const slow = await swipe(0.85, 0.2, 500);
+  check('a swipe turns to the next page', slow.page === 2 && agree(slow), JSON.stringify(slow));
+  const quick = await swipe(0.85, 0.2, 90);
+  check('a quick swipe glides on and rests on a page', quick.page > 2 && agree(quick), JSON.stringify(quick));
+  const back = await swipe(0.2, 0.85, 500);
+  check('and back again', back.page < quick.page && back.page > 0 && agree(back), JSON.stringify(back));
+  takePicture('viewer');
+}
+
 // The flattening model, asked once as the cleaning worker asks it (a made-up picture: a bright page on a dark table), and the
 // same picture and its mirror image shown to the web view's own copy of the model: the answers must agree.
 const FLATTEN = `(async () => {
@@ -237,6 +265,7 @@ await openTheApp();
 await wait(3000);
 await tryTheKeyboard();
 await tryTheCamera();
+await tryTheViewer();
 await tryTheFlattener();
 socket.close();
 try { console.log(adb('logcat -d -s ScannerCamera:* AndroidRuntime:E Capacitor/Console:E')); } catch { /* (no log) */ }
