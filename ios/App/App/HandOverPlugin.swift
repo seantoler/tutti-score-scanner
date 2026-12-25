@@ -65,11 +65,7 @@ final class HandOverPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
 
     /// Whether this is a test build: one from Xcode or from TestFlight, not from the App Store.
     @objc func about(_ call: CAPPluginCall) {
-        #if DEBUG
-        call.resolve(["testBuild": true])
-        #else
-        call.resolve(["testBuild": Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"])
-        #endif
+        call.resolve(["testBuild": TestBuild.isOne])
     }
 
     // The file a call names, as the Filesystem plugin named it when it was written.
@@ -79,5 +75,16 @@ final class HandOverPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
             return nil
         }
         return file
+    }
+}
+
+/// Whether this is a test build: one from Xcode or from TestFlight, not from the App Store.
+enum TestBuild {
+    static var isOne: Bool {
+        #if DEBUG || targetEnvironment(simulator)
+        return true
+        #else
+        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+        #endif
     }
 }

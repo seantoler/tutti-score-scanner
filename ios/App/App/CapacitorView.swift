@@ -13,6 +13,7 @@ final class ScannerViewController: CAPBridgeViewController {
     // The app's own native parts. (Capacitor finds the ones from its packages by itself.)
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(HandOverPlugin())
+        bridge?.registerPluginInstance(ScannerCameraPlugin())
         // The page's own ground, light and dark, so nothing white shows before the scanner is drawn.
         webView?.isOpaque = false
         webView?.backgroundColor = UIColor(named: "Ground")

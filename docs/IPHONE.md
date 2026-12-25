@@ -9,16 +9,35 @@ It is built by GitHub's Macs, so no Mac of our own is needed. It gets onto an iP
 In `app/js/standalone-host.js`, `inAppleApp`:
 
 - **Export**: Send to an app… opens Apple's Share menu, Save to Files asks where in Files the PDF should go (iCloud Drive, On My iPad, OneDrive), and Print opens Apple's print screen. The last two are the app's own Swift (`ios/App/App/HandOverPlugin.swift`).
-- **The camera** is the web view's own for now, as in Safari. The native camera with the live outline is the next step.
+- **The camera** is the app's own (`ios/App/App/Camera/`), as on Android: Apple's camera behind the page, the live outline round the page, the two crosses of the level guide, tap to focus, and full photos of up to 17 megapixels. How it works is told below.
 - **Cleaning** runs in the web view, as in Safari. Running the flattening model natively, as on Android, comes later.
 - **The library** is the app's own, apart from the one in Safari. It is still kept in the web view's database; it moves to the device's own files in a later step. Until then, treat the library in a test version as something that could be lost, and export what matters.
 - It needs iOS or iPadOS 16.4 or newer.
 
 ## What GitHub does (`.github/workflows/ios-build.yml`)
 
-- **Every pull request:** builds the app, then uses it on a pretend iPhone and a pretend iPad (`tools/iphone-test.mjs`, `ios/App/AppTests/ScannerTest.swift`): typing a title, bringing in a made-up photo, cleaning it, and opening each of the Export menu's ways out. Pretend devices have no camera, so the camera is tried by hand.
+- **Every pull request:** builds the app, then uses it on a pretend iPhone and a pretend iPad (`tools/iphone-test.mjs`, `ios/App/AppTests/ScannerTest.swift`): typing a title, bringing in a made-up photo, cleaning it, and opening each of the Export menu's ways out. Pretend devices have no camera, so a pretend one films the same made-up page (`PretendCamera.swift`): the test opens the camera screen, sees that the page is found, takes three photos quickly, closes it and opens it again. The real camera is tried by hand.
   When a check stops after 15 minutes as "cancelled", GitHub had no free Mac (it happens when they are busy). Nothing is wrong with the app: open the check and choose Re-run failed jobs.
-- **Every change to main:** sends the app to TestFlight, once the four secrets below exist. Until then it says so and sends nothing.
+- **Every change to main:** sends the app to TestFlight (it was tried in its pull request), once the four secrets below exist. Until then it says so and sends nothing.
+
+## The camera and the live outline
+
+The web page's camera screen is the same as on Android and asks the same things of the app (`ScannerCameraPlugin.swift` lists them).
+
+| File (`ios/App/App/`) | What it does |
+| --- | --- |
+| `Camera/ScannerCameraPlugin.swift` | Answers the page; lays the camera's picture, the outline and the level guide behind it |
+| `Camera/PageCamera.swift` | The iPhone's or iPad's camera: photos, focus, small frames |
+| `Camera/PretendCamera.swift` | Stands in for it on GitHub's pretend devices; never in the real app |
+| `Camera/PageLooker.swift` | Looks for the page in one frame after another |
+| `Camera/PageCorners.c` | The page-corner model |
+| `Camera/OutlineView.swift`, `LevelView.swift` | Draw the outline and the crosses |
+| `Outline/*.c` | Follow the page's edges, keep the outline calm, and glide it between looks |
+
+- **The outline is the Android app's, carried over into C.** Swift can call C as it is, and C can be tried on any computer. `node tools/outline-same.mjs` gives both the same frames and compares every answer; GitHub runs it on every push. On 4,846 frames of Sean's own clips not one number differed (Dec 24, 2026). Change both or neither.
+- **ONNX Runtime**, which runs the page-corner model, is Microsoft's own file from NuGet, the same version as on Android. `node tools/onnxruntime-apple.mjs` fetches it when the app is built and takes only the exact file that was checked. Microsoft's Swift package and its place on GitHub went away in November 2026.
+
+**To try by hand on a real device:** does the outline keep to the page, also held sideways? Do the crosses meet when the device lies flat above the page? Does a tap focus there? Are photos the right way up, taken upright, sideways and flat? After a photo, a test version says under the picture how quickly it was ready and how many looks a second the outline manages.
 
 ## Setting up TestFlight (Sean, once)
 
@@ -49,6 +68,6 @@ Everything here is done in a web browser, on any computer. **Never paste the key
 
 ## Working on it
 
-- `npm run ios` puts the web app into the Apple project (needs Node 24; works on Linux and Windows too).
+- `npm run ios` puts the web app into the Apple project (needs Node 24; works on Linux and Windows too). `node tools/onnxruntime-apple.mjs` fetches what runs the page-corner model; the app can't be built without it.
 - With a Mac: open `ios/App/App.xcodeproj` in Xcode 26 or newer. That is only needed for looking into something that goes wrong on a real iPhone and nowhere else.
 - The version people see is `MARKETING_VERSION` in the project; the build number is GitHub's run number.

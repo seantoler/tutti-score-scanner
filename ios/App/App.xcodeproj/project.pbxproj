@@ -20,6 +20,24 @@
 		7A5C0001000000000000A001 /* HandOverPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0001000000000000B001 /* HandOverPlugin.swift */; };
 		7A5C0001000000000000A002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7A5C0001000000000000B002 /* PrivacyInfo.xcprivacy */; };
 		7A5C0001000000000000A003 /* ScannerTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0001000000000000B003 /* ScannerTest.swift */; };
+		7A5C0002000000000000A001 /* FrameReader.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000000B001 /* FrameReader.c */; };
+		7A5C0002000000000002A001 /* OutlineFollower.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000002B001 /* OutlineFollower.c */; };
+		7A5C0002000000000003A001 /* OutlineGlide.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000003B001 /* OutlineGlide.c */; };
+		7A5C0002000000000005A001 /* PageKeeper.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000005B001 /* PageKeeper.c */; };
+		7A5C0002000000000006A001 /* PageOutline.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000006B001 /* PageOutline.c */; };
+		7A5C0002000000000007A001 /* Level.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000007B001 /* Level.swift */; };
+		7A5C0002000000000007A002 /* Level.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000007B001 /* Level.swift */; };
+		7A5C0002000000000008A001 /* LevelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000008B001 /* LevelView.swift */; };
+		7A5C0002000000000009A001 /* OutlineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000009B001 /* OutlineView.swift */; };
+		7A5C000200000000000AA001 /* PageCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000AB001 /* PageCamera.swift */; };
+		7A5C000200000000000BA001 /* PageCorners.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000BB001 /* PageCorners.c */; };
+		7A5C000200000000000CA001 /* PageLooker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000CB001 /* PageLooker.swift */; };
+		7A5C000200000000000DA001 /* PhotoTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000DB001 /* PhotoTurn.swift */; };
+		7A5C000200000000000DA002 /* PhotoTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000DB001 /* PhotoTurn.swift */; };
+		7A5C000200000000000EA001 /* PretendCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000EB001 /* PretendCamera.swift */; };
+		7A5C000200000000000FA001 /* ScannerCameraPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000FB001 /* ScannerCameraPlugin.swift */; };
+		7A5C0003000000000000A001 /* CameraNumbersTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0003000000000000B001 /* CameraNumbersTest.swift */; };
+		7A5C0003000000000000A002 /* onnxruntime.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7A5C0003000000000000B003 /* onnxruntime.xcframework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -48,6 +66,26 @@
 		7A5C0001000000000000B002 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; lastKnownFileType = text.xml; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		7A5C0001000000000000B003 /* ScannerTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerTest.swift; sourceTree = "<group>"; };
 		7A5C0001000000000000B004 /* AppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		7A5C0002000000000000B001 /* FrameReader.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = FrameReader.c; sourceTree = "<group>"; };
+		7A5C0002000000000001B001 /* Outline.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Outline.h; sourceTree = "<group>"; };
+		7A5C0002000000000002B001 /* OutlineFollower.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = OutlineFollower.c; sourceTree = "<group>"; };
+		7A5C0002000000000003B001 /* OutlineGlide.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = OutlineGlide.c; sourceTree = "<group>"; };
+		7A5C0002000000000004B001 /* OutlineNumbers.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = OutlineNumbers.h; sourceTree = "<group>"; };
+		7A5C0002000000000005B001 /* PageKeeper.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PageKeeper.c; sourceTree = "<group>"; };
+		7A5C0002000000000006B001 /* PageOutline.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PageOutline.c; sourceTree = "<group>"; };
+		7A5C0002000000000007B001 /* Level.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Level.swift; sourceTree = "<group>"; };
+		7A5C0002000000000008B001 /* LevelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelView.swift; sourceTree = "<group>"; };
+		7A5C0002000000000009B001 /* OutlineView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OutlineView.swift; sourceTree = "<group>"; };
+		7A5C000200000000000AB001 /* PageCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageCamera.swift; sourceTree = "<group>"; };
+		7A5C000200000000000BB001 /* PageCorners.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PageCorners.c; sourceTree = "<group>"; };
+		7A5C000200000000000CB001 /* PageLooker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageLooker.swift; sourceTree = "<group>"; };
+		7A5C000200000000000DB001 /* PhotoTurn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoTurn.swift; sourceTree = "<group>"; };
+		7A5C000200000000000EB001 /* PretendCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PretendCamera.swift; sourceTree = "<group>"; };
+		7A5C000200000000000FB001 /* ScannerCameraPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerCameraPlugin.swift; sourceTree = "<group>"; };
+		7A5C0003000000000000B001 /* CameraNumbersTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraNumbersTest.swift; sourceTree = "<group>"; };
+		7A5C0003000000000000B002 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
+		7A5C0003000000000000B003 /* onnxruntime.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = onnxruntime.xcframework; sourceTree = "<group>"; };
+		7A5C0003000000000000B004 /* PageCorners.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PageCorners.h; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -56,6 +94,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D22ABE92AF431CB00220026 /* CapApp-SPM in Frameworks */,
+				7A5C0003000000000000A002 /* onnxruntime.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -74,6 +113,7 @@
 			children = (
 				504EC3061FED79650016851F /* App */,
 				7A5C0001000000000000E001 /* AppTests */,
+				7A5C0003000000000000B003 /* onnxruntime.xcframework */,
 				504EC3051FED79650016851F /* Products */,
 			);
 			sourceTree = "<group>";
@@ -96,6 +136,9 @@
 				504EC3071FED79650016851F /* AppDelegate.swift */,
 				9575E848302683D5004C1ED7 /* SceneDelegate.swift */,
 				7A5C0001000000000000B001 /* HandOverPlugin.swift */,
+				7A5C0003000000000000B002 /* App-Bridging-Header.h */,
+				7A5C0003000000000000E002 /* Camera */,
+				7A5C0003000000000000E001 /* Outline */,
 				7A5C0001000000000000B002 /* PrivacyInfo.xcprivacy */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -110,8 +153,40 @@
 			isa = PBXGroup;
 			children = (
 				7A5C0001000000000000B003 /* ScannerTest.swift */,
+				7A5C0003000000000000B001 /* CameraNumbersTest.swift */,
 			);
 			path = AppTests;
+			sourceTree = "<group>";
+		};
+		7A5C0003000000000000E001 /* Outline */ = {
+			isa = PBXGroup;
+			children = (
+				7A5C0002000000000000B001 /* FrameReader.c */,
+				7A5C0002000000000001B001 /* Outline.h */,
+				7A5C0002000000000002B001 /* OutlineFollower.c */,
+				7A5C0002000000000003B001 /* OutlineGlide.c */,
+				7A5C0002000000000004B001 /* OutlineNumbers.h */,
+				7A5C0002000000000005B001 /* PageKeeper.c */,
+				7A5C0002000000000006B001 /* PageOutline.c */,
+			);
+			path = Outline;
+			sourceTree = "<group>";
+		};
+		7A5C0003000000000000E002 /* Camera */ = {
+			isa = PBXGroup;
+			children = (
+				7A5C0002000000000007B001 /* Level.swift */,
+				7A5C0002000000000008B001 /* LevelView.swift */,
+				7A5C0002000000000009B001 /* OutlineView.swift */,
+				7A5C000200000000000AB001 /* PageCamera.swift */,
+				7A5C000200000000000BB001 /* PageCorners.c */,
+				7A5C0003000000000000B004 /* PageCorners.h */,
+				7A5C000200000000000CB001 /* PageLooker.swift */,
+				7A5C000200000000000DB001 /* PhotoTurn.swift */,
+				7A5C000200000000000EB001 /* PretendCamera.swift */,
+				7A5C000200000000000FB001 /* ScannerCameraPlugin.swift */,
+			);
+			path = Camera;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -223,6 +298,20 @@
 				9575E847302683C1004C1ED7 /* CapacitorView.swift in Sources */,
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
 				7A5C0001000000000000A001 /* HandOverPlugin.swift in Sources */,
+				7A5C0002000000000000A001 /* FrameReader.c in Sources */,
+				7A5C0002000000000002A001 /* OutlineFollower.c in Sources */,
+				7A5C0002000000000003A001 /* OutlineGlide.c in Sources */,
+				7A5C0002000000000005A001 /* PageKeeper.c in Sources */,
+				7A5C0002000000000006A001 /* PageOutline.c in Sources */,
+				7A5C0002000000000007A001 /* Level.swift in Sources */,
+				7A5C0002000000000008A001 /* LevelView.swift in Sources */,
+				7A5C0002000000000009A001 /* OutlineView.swift in Sources */,
+				7A5C000200000000000AA001 /* PageCamera.swift in Sources */,
+				7A5C000200000000000BA001 /* PageCorners.c in Sources */,
+				7A5C000200000000000CA001 /* PageLooker.swift in Sources */,
+				7A5C000200000000000DA001 /* PhotoTurn.swift in Sources */,
+				7A5C000200000000000EA001 /* PretendCamera.swift in Sources */,
+				7A5C000200000000000FA001 /* ScannerCameraPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -231,6 +320,9 @@
 			buildActionMask = 2147483647;
 			files = (
 				7A5C0001000000000000A003 /* ScannerTest.swift in Sources */,
+				7A5C0003000000000000A001 /* CameraNumbersTest.swift in Sources */,
+				7A5C0002000000000007A002 /* Level.swift in Sources */,
+				7A5C000200000000000DA002 /* PhotoTurn.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -376,6 +468,13 @@
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.seantoler.tuttiscorescanner;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+					"-framework",
+					CoreML,
+				);
+				SWIFT_OBJC_BRIDGING_HEADER = "App/App-Bridging-Header.h";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
 				SWIFT_VERSION = 5.0;
@@ -397,6 +496,13 @@
 				);
 				MARKETING_VERSION = 1.0;
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.seantoler.tuttiscorescanner;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-lc++",
+					"-framework",
+					CoreML,
+				);
+				SWIFT_OBJC_BRIDGING_HEADER = "App/App-Bridging-Header.h";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "";
 				SWIFT_VERSION = 5.0;

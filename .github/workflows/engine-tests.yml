@@ -7,6 +7,9 @@ on:
   push:
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -25,6 +28,21 @@ jobs:
       # only what comes with Node. (sharp is needed only by the photo tools.)
       - name: Run the tests
         run: npm test
+
+  # The camera's outline is written twice: in Java for Android, in C for iPhone and iPad. Both get the same made-up
+  # frames, and every answer must be the same (tools/outline-same.mjs).
+  outline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+      - name: Install Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Compare the two outlines
+        run: node tools/outline-same.mjs
 
   # The ruler (engine/tools/ruler.py) measures how straight finished pages are. Its own check draws made-up
   # pages with known faults and makes sure the ruler reads them back, so the measuring stays honest.

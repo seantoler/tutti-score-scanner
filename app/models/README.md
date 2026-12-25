@@ -17,7 +17,7 @@ another site, and photos never leave the device.
 # The page-corner model (Dec 22, 2026)
 
 `page-corners.ort` finds the four corners of the page in the camera's small picture, for the camera screen's
-outline. The Android app always uses it (`PageCorners.kt`); the web app only when `?pagemodel` is added to its address
+outline. The Android app (`PageCorners.kt`) and the iPhone and iPad app (`PageCorners.c`) always use it; the web app only when `?pagemodel` is added to its address
 (a trial).
 
 - **What:** DocCornerNet LEAN, the corner model of the scanic project (npm package `scanic-ml` 0.2.0, the file
@@ -25,5 +25,5 @@ outline. The Android app always uses it (`PageCorners.kt`); the web app only whe
   https://github.com/mapo80/DocCornerNet-CoordClass.
 - **License:** MIT, in `LICENSE-MIT-page-corners.txt` beside this note.
 - Runs with the same saved ONNX Runtime Web as the flattening model (`app/vendor/onnxruntime/`), on one core, in its
-  own worker (`app/scanner/page-corner-worker.js`); in the Android app with ONNX Runtime for Android (MIT). Nothing leaves
-  the device.
+  own worker (`app/scanner/page-corner-worker.js`); in the Android app with ONNX Runtime for Android (MIT); in the
+  iPhone and iPad app with Microsoft's ONNX Runtime from NuGet (MIT; `PageCorners.c`). Nothing leaves the device.

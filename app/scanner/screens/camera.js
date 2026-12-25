@@ -45,6 +45,7 @@ import { element, button, countOf } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 import { recall, remember } from '../remembered.js';
+import { whenLifted } from '../when-lifted.js';
 import { findPage, steadyLook, pageMoved, pageFromCorners, evenedCorners, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
 
 // Auto capture's choice. It is kept from one visit to the next (Sean, Dec 20, 2026: it came back on every
@@ -297,7 +298,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
         if (camera && camera.testBuild && !closed) {
           const whole = performance.now() - pressed;
           const inSeconds = (milliseconds) => (milliseconds / 1000).toFixed(2);
-          tip.textContent = `Test build: ready again after ${inSeconds(readyAgain ?? whole)} s, kept after ${inSeconds(whole)} s${shot ? `, ${shot.width} × ${shot.height}` : ''}${shot && shot.looks ? `; outline: ${shot.looks.perSecond.toFixed(0)} looks a second, ${shot.looks.milliseconds.toFixed(0)} ms each` : ''}`;
+          tip.textContent = `Test build: ready again after ${inSeconds(readyAgain ?? whole)} s, kept after ${inSeconds(whole)} s${shot ? `, ${shot.width} × ${shot.height}` : ''}${shot && shot.looks ? `; outline: ${shot.looks.perSecond.toFixed(0)} looks a second, ${shot.looks.milliseconds.toFixed(0)} ms each, ${shot.looks.found ? 'a page' : 'no page'} in view` : ''}`;
         }
       });
       keeping = kept.catch(() => {});
@@ -496,7 +497,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   }, { signal });
   ring.addEventListener('animationend', () => { ring.hidden = true; }, { signal });
 
-  shutter.addEventListener('click', takePhoto, { signal });
+  whenLifted(shutter, takePhoto, { signal });
   done.addEventListener('click', () => goTo(retakeId ? retakeAddress() : `/piece/${encodeURIComponent(pieceId)}`, null, { replace: Boolean(retakeId) }), { signal });
 
   // --- Opening the camera -------------------------------------------------------------

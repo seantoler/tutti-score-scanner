@@ -147,8 +147,8 @@ export async function askToKeepStorage() {
 // Android's CameraX): its real autofocus and full-resolution photos, entirely on the phone.
 // (Google's ML Kit scanner was tried first and dropped, Sean, Dec 14, 2026: its photos were
 // about a third of the camera's resolution, and its Auto filter bleached fingers to white.)
-// Inside the iPhone and iPad app (ios/, Dec 24, 2026) the camera is still the web view's own, as in Safari;
-// files leave it through Apple's own screens (HandOverPlugin.swift).
+// Inside the iPhone and iPad app (ios/, Dec 24, 2026) the camera is the app's own too (ScannerCameraPlugin.swift, which
+// answers as Android's does); files leave it through Apple's own screens (HandOverPlugin.swift).
 // In a browser, window.Capacitor is missing and none of this runs.
 
 const capacitor = typeof window !== 'undefined' ? window.Capacitor : undefined;
@@ -301,7 +301,7 @@ function colorParts(color) {
 async function openNativeCamera() {
   try {
     const permission = await callCamera('requestPermissions');
-    if (permission.camera !== 'granted') return { problem: 'refused', allowIn: 'Android’s settings for Tutti Score Scanner' };
+    if (permission.camera !== 'granted') return { problem: 'refused', allowIn: inAppleApp ? 'the Settings app, under Tutti Score Scanner,' : 'Android’s settings for Tutti Score Scanner' };
   } catch {
     return { problem: 'unavailable' };
   }
@@ -399,8 +399,7 @@ async function openCamera() {
       video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } },
     });
   } catch (error) {
-    const allowIn = inAppleApp ? 'the Settings app, under Tutti Score Scanner,' : undefined;
-    return { problem: error && error.name === 'NotAllowedError' ? 'refused' : 'unavailable', allowIn };
+    return { problem: error && error.name === 'NotAllowedError' ? 'refused' : 'unavailable' };
   }
   const track = stream.getVideoTracks()[0];
   const view = document.createElement('video');
@@ -928,7 +927,7 @@ export function makeStandaloneHost() {
     library,
     files,
     pickPhotos,
-    openCamera: inAndroidApp ? openNativeCamera : openCamera,
+    openCamera: inNativeApp ? openNativeCamera : openCamera,
     ...(inAndroidApp ? { flattenWith: flattenOnPhone } : {}),
     inNativeApp,
     savesTo: inAppleApp ? 'Files' : 'Downloads',
