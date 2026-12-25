@@ -14,6 +14,7 @@ import { findWordLines } from './word-lines.js';
 import { letterLeans } from './letter-lean.js';
 import { cameraRespacing } from './page-model.js';
 import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './sheet-model.js';
+import { standingLines, stillStanding } from './standing-lines.js';
 import { writtenRuns, groundInPhoto } from './written-tints.js';
 import { findSheetEdges, beyondPaper, reachesPastPaper } from './sheet-edges.js';
 import { dilateMask, erodeMask, components, maxPool, grayDilate, boxBlur, bgRow } from './pixel-passes.js';
@@ -662,7 +663,8 @@ function flattenPage(src, opt, log) {
   }
   // phone photos: staff lines are thin and light, so measure how dark they really are on this page
   const firstLine = edges.top ? 1 : 0, lastLine = K - (edges.bot ? 2 : 1), lineVals = [], paperVals = [], lineRows = [];
-  for (let k = firstLine; k <= lastLine; k++) {
+  // (on a page without staves the guides are no staff lines: nothing is measured, and the usual tones are used)
+  if (staves.length) for (let k = firstLine; k <= lastLine; k++) {
     const r = Math.round(movedTo.down(Yk[k] + PADT)); if (r < 3 || r >= HT - 3) continue;
     lineRows.push(r);
     for (let x = X0 + 10; x < X0 + Wr - 10; x += 4) {
@@ -850,6 +852,12 @@ function flattenPage(src, opt, log) {
         .filter(staff => staff.rows[0] >= 0 && staff.rows[4] < HT);
       log('Finding barlines and system lines');
       const lines = findLines(v, OW, HT, pageStaves);
+      // a page without staves has no barlines to say which way is upright: the sides of its boxes, its piano keys and frames do
+      // (standing-lines.js; opt.standing: false leaves them out, for comparing)
+      if (!lines.staves.length && opt.standing !== false) {
+        const standing = standingLines(v, OW, HT);
+        if (standing.length) { log(`Upright lines on a page without staves: ${standing.length}`); lines.uprights = [...lines.uprights, ...standing]; }
+      }
       // Lines of words (word-lines.js, Dec 20, 2026): titles, instructions, lyrics and counting are printed level
       // too, and are brought level with the staff lines. (opt.words: false leaves them out, for comparing.)
       const wordLines = opt.words === false ? [] : findWordLines(v, OW, HT, lines.staves, spacing * sy);
@@ -922,7 +930,8 @@ function flattenPage(src, opt, log) {
           OW = Wr = drawnOn.size[0]; HT = drawnOn.size[1];
           // the lines found on the page as first drawn, carried onto the new page, for the joint correction to tidy with
           const carried = carryLines(drawnOn.fromFirst, { found: lines, wordLines, leans }, spacing * sy);
-          const tidy = solveCorrection(OW, HT, spacing * sy, carried.uprights, carried.staffReadings, carried.staffEnds, log, carried.wordLines, carried.leans, { nearlyStraight: true });
+          const uprights = lines.staves.length ? carried.uprights : stillStanding(carried.uprights);
+          const tidy = solveCorrection(OW, HT, spacing * sy, uprights, carried.staffReadings, carried.staffEnds, log, carried.wordLines, carried.leans, { nearlyStraight: true });
           pageToFlat = tidy ? correctedMap(drawnOn.map, tidy) : drawnOn.map;
           // the page is drawn straight from the photo (sheet-model.js, photoAsFlat)
           straightFromPhoto = photoAsFlat(opt.source.map, { w, h, junk, clips, cutTop, cutBot });

@@ -111,6 +111,15 @@ test('a smaller staff whose start is off the margin is brought onto it, and the 
   }
 });
 
+test('on a page already laid straight, a smaller staff that starts set apart from the margin stays where the paper has it', () => {
+  const { made, staves } = pageOnMargins(true);
+  const lines = findLines(made.page, WIDTH, HEIGHT, staves.map(staff => ({ rows: staff.rows.slice(), left: staff.left, right: staff.right })));
+  const duet = lines.staves.find(staff => staff.unlike), middle = (duet.rows[0] + duet.rows[4]) / 2, startAt = LEFT + 2 * SPACE + THICK / 2;
+  const correction = solveCorrection(WIDTH, HEIGHT, SPACE, lines.uprights, lines.staffReadings, lines.staffEnds, () => {}, [], [], { nearlyStraight: true });
+  const moved = correction ? correction.sideways(startAt, middle) : 0;
+  assert.ok(Math.abs(moved) < 1, `its start line, two staff spaces in, was moved ${moved.toFixed(1)} px`);
+});
+
 test('letters standing on one line are found as a line of words, letters that hang below it are passed over, and its feet are read to a fraction of a pixel', () => {
   const made = blankPage(), footAt = x => 600.3 + 3 * Math.sin(x / 250);
   const standing = wordsAlong(made, footAt, 200, 1400);

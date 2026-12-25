@@ -1786,3 +1786,28 @@ Sean's seven iPad photos (test-photos/primer-ipad: pages 10, 11, 12, 42 three ti
 `check` 10 of 10, `check:model` 12 of 12, `check:ruler` 24 of 25 with no new miss. Tests: 9 new.
 
 **Still so:** small print right in the fold (a page's code number) can be lost; the ground's edge beside the fold stays a little curved on a page without staves (p. 12).
+
+## Dec 25, 2026: the Primer pages against the publisher's PDF
+
+Sean added the publisher's PDF of the Primer Lesson Book. His printed copy is a newer edition ("Play Video" codes, "Audio" for "CD", some pictures and lines of text moved, most of all on page 10), so every gap was checked against his photos before it was called ours. Each word of the PDF is looked for on our page, the two pages laid over each other; the numbers say how far off it is, in dots of 300 to the inch (12 dots = 1 mm).
+
+| Page (photo) | Middle word off by, before → now | 9 in 10 within | Within 1 mm |
+| --- | --- | --- | --- |
+| 10 (1) | 15.2 → 5.0 | (the newer edition's layout) | 34 → 78 in 100 |
+| 11 (2) | 5.4 → 5.8 | (the same) | 86 → 86 in 100 |
+| 12 (5) | 14.8 → 2.8 | 85.3 → 5.7 | 39 → 93 in 100 |
+| 42 (3) | 3.6 → 3.2 | 22.4 → 10.0 | 82 → 100 in 100 |
+| 42 (6) | 3.6 → 3.2 | 21.6 → 12.1 | 67 → 82 in 100 |
+| 42 (7) | 4.1 → 2.9 | 25.4 → 10.6 | 77 → 98 in 100 |
+| 43 (4) | 1.4 → 1.4 | 3.6 | 100 in 100 |
+
+**What the comparison showed, and what is done now**
+
+- **Pages without staves had nothing to say which way is upright**, so "Into the Cave" was squeezed on one side. They are full of thin upright lines all the same: the sides of boxes, the outlines of piano keys. These now do the barlines' work (`standing-lines.js`): each is held against what the others say for its place, and once the page is laid straight only those that stand, straight from end to end, count. (A drawn finger's outline passed at first, and put a kink in the page beside it.)
+- **The teacher's duet was pulled onto the students' margin.** In this book it starts 1.9 staff spaces farther out. On a page already laid straight a small staff's end now goes to the margin only when it is within one space of it, in or out; on all other pages with a duet it is within 0.23.
+- **Dark shapes with a color of their own on a colored ground came out black**: the blue Discovery triangle, the green flashlight, the ants' eyes. They keep their color; words and thin lines on the ground stay crisp black.
+- **Letters that leaned by more than 2 degrees** on pages 42 and 43: 8 before, none now.
+
+**All 169 other pages:** not one changed, in shape or color. `check` 10 of 10, `check:model` 12 of 12, `check:ruler` 24 of 25 with no new miss. Tests: 7 new.
+
+**Still so:** thin colored lines and small colored words on these pages (red box outlines, the pencil at the foot) come out black.
