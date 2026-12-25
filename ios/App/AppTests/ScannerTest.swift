@@ -6,7 +6,8 @@
 //
 // Checked: the app opens; the keyboard types a title; a photo comes in from the photo library; its page is cleaned on the
 // device; and the Export menu's Send to an app, Save to Files and Print each open Apple's own screen. On the camera screen:
-// the picture shows; the page in it is found and followed; photos taken quickly are all kept; it closes and opens again.
+// the picture shows; the page in it is found and followed; with Auto on it takes its photo by itself, once and no more; photos
+// taken quickly are all kept; it closes and opens again.
 
 import XCTest
 
@@ -97,8 +98,17 @@ final class ScannerTest: XCTestCase {
         page.buttons["Take photos"].tap()
         let shutter = page.buttons["Take a photo"]
         find(shutter, "the camera screen's shutter", within: 60)
+        // --- Auto: the page's photo takes itself, once, though the page stays where it is --------------------------
+        auto(true, in: page)
+        find(page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '1 page'")).firstMatch, "the photo that takes itself", within: 60)
+        find(page.staticTexts["Page 1 taken. Turn the page."], "the word that page 1 is taken", within: 30)
+        picture("Camera, a photo by itself")
+        sleep(5)
+        XCTAssertEqual(pages(in: page), 1, "The same page was taken twice.")
+        auto(false, in: page)
+
+        // --- The round button --------------------------------------------------------------------------------------
         ready(shutter)
-        sleep(4)   // (the model is read in, and the outline finds the page)
         picture("Camera")
         // (on the screen itself: on Dec 24, 2026, everything worked behind a page that covered the camera's picture)
         XCTAssertGreaterThan(outlinePixels(), 1000, "The outline round the page can't be seen.")
@@ -107,17 +117,17 @@ final class ScannerTest: XCTestCase {
             ready(shutter)
             if hold > 0 { shutter.press(forDuration: hold) } else { shutter.tap() }
         }
-        let kept = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '3 pages'")).firstMatch
-        find(kept, "the count of 3 pages", within: 120)
+        let kept = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '4 pages'")).firstMatch
+        find(kept, "the count of 4 pages", within: 120)
         let said = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Test build: ready again'")).firstMatch
         find(said, "the line about the last photo", within: 60)
         print("MEASURED: \(said.label)")
         XCTAssertTrue(said.label.contains("a page in view"), "The page in the picture was not found.")
-        picture("Camera, 3 photos")
+        picture("Camera, 4 photos")
 
         page.buttons["Done"].tap()
-        find(page.links["Open page 3"], "page 3 on the piece's own screen", within: 60)
-        picture("Three pages from the camera")
+        find(page.links["Open page 4"], "page 4 on the piece's own screen", within: 60)
+        picture("Four pages from the camera")
 
         // --- Closed, it can be opened again --------------------------------------------------------
         choose("+ Add pages", from: page)
@@ -126,15 +136,16 @@ final class ScannerTest: XCTestCase {
         ready(shutter)
         sleep(2)
         picture("Camera again")
+        XCTAssertTrue(autoButton(in: page).label.hasSuffix("off"), "Auto was not remembered.")
         XCTAssertGreaterThan(outlinePixels(), 1000, "The outline can't be seen when the camera is opened again.")
         page.buttons["Done"].tap()
-        find(page.links["Open page 3"], "the piece's own screen again", within: 60)
+        find(page.links["Open page 4"], "the piece's own screen again", within: 60)
 
         // --- The viewer: a swipe turns the page (Apple's own scrolling, app/scanner/screens/viewer.js) --------------
         page.links["Open page 1"].tap()
-        find(page.staticTexts["Page 1 of 3"], "the viewer's page number", within: 60)
+        find(page.staticTexts["Page 1 of 4"], "the viewer's page number", within: 60)
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
-        find(page.staticTexts.matching(NSPredicate(format: "label == 'Page 2 of 3' OR label == 'Page 3 of 3'")).firstMatch, "the next page after a swipe", within: 20)
+        find(page.staticTexts.matching(NSPredicate(format: "label == 'Page 2 of 4' OR label == 'Page 3 of 4'")).firstMatch, "the next page after a swipe", within: 20)
         picture("Viewer after a swipe")
     }
 
@@ -151,13 +162,16 @@ final class ScannerTest: XCTestCase {
         page.buttons["Take photos"].tap()
         let shutter = page.buttons["Take a photo"]
         find(shutter, "the camera screen's shutter", within: 60)
+        auto(false, in: page)
+        sleep(3)
+        let before = pages(in: page)   // (Auto may have been quicker)
         var stood = [Int]()
         for (name, orientation) in [("On its left side", UIDeviceOrientation.landscapeLeft), ("End over end", .landscapeRight), ("Upright again", .portrait)] {
             XCUIDevice.shared.orientation = orientation
             sleep(3)
             ready(shutter)
             shutter.tap()
-            stood.append(turned(in: page, after: stood.count + 1))
+            stood.append(turned(in: page, after: before + stood.count + 1))
             picture(name)
         }
         print("MEASURED: the screen stood at \(stood)")
@@ -178,6 +192,24 @@ final class ScannerTest: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    private func autoButton(in page: XCUIElement) -> XCUIElement {
+        page.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Auto: '")).firstMatch
+    }
+
+    // Auto on or off, whatever it was before (the app remembers it).
+    private func auto(_ on: Bool, in page: XCUIElement) {
+        let button = autoButton(in: page)
+        find(button, "the Auto button", within: 60)
+        if button.label.hasSuffix(on ? "off" : "on") { button.tap() }
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", on ? "Auto: on" : "Auto: off"), evaluatedWith: button)], timeout: 20)
+    }
+
+    // How many pages the camera screen says the piece has.
+    private func pages(in page: XCUIElement) -> Int {
+        let count = page.staticTexts.matching(NSPredicate(format: "label MATCHES '[0-9]+ pages?.*'")).firstMatch
+        return count.exists ? Int(count.label.prefix { $0.isNumber }) ?? 0 : 0
+    }
 
     private func openANewPiece() -> XCUIElement {
         app.launch()

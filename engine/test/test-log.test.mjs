@@ -28,6 +28,14 @@ test('each photo has its size, its shot and its cleaning; then all of them toget
   assert.match(text, /All 2 photos: 35\.2 s of cleaning, 17\.6 s each on average \(14\.2 s to 21\.0 s\)/);
 });
 
+test('a photo that took itself is told from one of the round button, with how the device was held', () => {
+  const piece = { title: 'Two', pages: [{ id: 'a', photoKey: 'one', taken: { ...taken, byItself: true, looks: { ...taken.looks, turning: 0.02 } } }, { id: 'b', photoKey: 'two', taken: { ...taken, byItself: false } }] };
+  const text = testLog({ piece, photos: ['one', 'two'].map((key) => ({ key, name: `${key}.jpg`, bytes: 1e6 })) });
+  assert.match(text, /, by itself \(Auto\)\r\n/);
+  assert.match(text, /; the device turning 1\.1° a second\r\n/);
+  assert.match(text, /, with the round button\r\n/);
+});
+
 test('the model run by the phone itself, and the drawing after it, are told apart', () => {
   const piece = { title: 'All to Us', pages: [{ id: 'a', photoKey: 'one', cleanKey: 'c1', cleaning: cleaning(12000, { native: true, threads: 4, model: 1300, draw: 1700, phone: { powerSaver: true, heat: 2 } }) }] };
   const text = testLog({ piece, photos: [{ key: 'one', name: 'Photo 1.jpg', bytes: 2e6, width: 3072, height: 4080 }] });

@@ -35,6 +35,7 @@ int main(int count, char **files) {
     PageKeeper *keeper = NULL;
     OutlineFollower *follower = NULL;
     OutlineGlide *glide = outline_glide_new();
+    AutoShutter *automatic = auto_shutter_new();
     int width = 0, height = 0, frames = read_int();
     double looking = 0;
     for (int n = 0; n < frames; n++) {
@@ -63,6 +64,9 @@ int main(int count, char **files) {
         bool read = page_keeper_next(keeper, frame_reader_gray(reader), sure ? corners : NULL, time, seen);
         bool showing = outline_follower_next(follower, read ? seen : NULL, time, shown);
         outline_glide_look(glide, showing ? shown : NULL, time, time + 0.03, width, height);
+        int says = auto_shutter_next(automatic, frame_reader_gray(reader), width, height, read ? seen : NULL, time, 0.01f * (float) (n % 5), n % 23 != 4);
+        float filled = auto_shutter_filled(automatic);
+        if (filled >= 1) auto_shutter_taken(automatic);
         looking += clock_now() - began;
         uint32_t gray = 0;
         float colors = 0;
@@ -77,12 +81,15 @@ int main(int count, char **files) {
             write_outline(outline_glide_at(glide, time + laters[k], drawn) ? drawn : NULL);
             write_int(outline_glide_moves(glide, time + laters[k]) ? 1 : 0);
         }
+        write_int((uint32_t) says);
+        write_float(filled);
         free(pixels);
     }
     printf("%.2f", looking * 1000 / frames);
     page_keeper_free(keeper);
     outline_follower_free(follower);
     outline_glide_free(glide);
+    auto_shutter_free(automatic);
     frame_reader_free(reader);
     free(model);
     return fclose(out);

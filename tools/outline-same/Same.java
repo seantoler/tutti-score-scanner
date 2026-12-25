@@ -1,6 +1,7 @@
 // Same.java: runs the Android app's outline code over a file of frames and writes down every answer, for tools/outline-same.mjs.
 // same.c does the same with the iPhone and iPad app's copy. Both write exactly the same things in the same order.
 
+import io.github.seantoler.tuttiscorescanner.AutoShutter;
 import io.github.seantoler.tuttiscorescanner.FrameReader;
 import io.github.seantoler.tuttiscorescanner.OutlineFollower;
 import io.github.seantoler.tuttiscorescanner.OutlineGlide;
@@ -23,6 +24,7 @@ public final class Same {
         PageKeeper keeper = null;
         OutlineFollower follower = null;
         OutlineGlide glide = new OutlineGlide();
+        AutoShutter auto = new AutoShutter();   // (one for all scenes: it must know a page again after another)
         int width = 0, height = 0;
         long looking = 0;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(files[0]), 1 << 20));
@@ -48,6 +50,9 @@ public final class Same {
                 float[] seen = keeper.next(reader.gray, sure ? corners : null, time);
                 float[] shown = follower.next(seen, time);
                 glide.look(shown, time, time + 0.03, width, height);
+                int says = auto.next(reader.gray, width, height, seen, time, 0.01f * (n % 5), n % 23 != 4);
+                float filled = auto.filled();
+                if (filled >= 1) auto.taken();
                 looking += System.nanoTime() - began;
                 int gray = 0;
                 float colors = 0;
@@ -61,6 +66,8 @@ public final class Same {
                     write(out, glide.at(time + later));
                     out.writeInt(glide.moves(time + later) ? 1 : 0);
                 }
+                out.writeInt(says);
+                out.writeFloat(filled);
             }
             System.out.printf("%.2f", looking / 1e6 / frames);
         }

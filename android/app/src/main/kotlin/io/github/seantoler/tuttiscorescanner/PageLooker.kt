@@ -1,6 +1,6 @@
 // PageLooker.kt: looks for the page in the camera's frames, one after another, as fast as the phone can (native plan,
 // phase 3): FrameReader makes the frame small and upright, PageCorners finds the corners, PageKeeper (with PageOutline) follows the page's
-// real edges, and OutlineFollower keeps the result calm. A frame that comes while one is still being looked at is passed
+// real edges, OutlineFollower keeps the result calm, and AutoShutter says when a photo may take itself. A frame that comes while one is still being looked at is passed
 // over (CameraX keeps only the newest), so the outline is never behind by more than one look.
 //
 // It runs on a thread of its own, off the screen's; only `show` hands the answer on. No frame is ever kept.
@@ -12,19 +12,35 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** What the looking came to lately, for the test build's line under the picture: looks a second, milliseconds for one, and whether a page is in view. */
 class LookFacts(val perSecond: Double, val milliseconds: Double, val found: Boolean)
 
 /**
- * [show] is called on the looking thread with the outline (shares of the upright picture: x, y, x, y …), or null for none, the
- * picture's width and height, and when its frame was there (seconds on System.nanoTime's clock).
+ * One look's answer: the outline to show (shares of the upright picture: x, y, x, y …), or null for none; the picture's
+ * proportions; when its frame was there (seconds on System.nanoTime's clock); and what stands in the way of a photo
+ * (AutoShutter.LOOKING to READY) with how far its wait has come, 0 to 1.
  */
-class PageLooker(private val context: Context, private val show: (FloatArray?, Int, Int, Double) -> Unit) : ImageAnalysis.Analyzer {
+class Look(val outline: FloatArray?, val wide: Int, val high: Int, val frameAt: Double, val waitsFor: Int, val filled: Float)
+
+/**
+ * [turning] says how fast the device turns (radians a second), [inFocus] whether the lens is at rest; [show] is called with each
+ * look's answer. All three on the looking thread.
+ */
+class PageLooker(
+    private val context: Context,
+    private val turning: () -> Float,
+    private val inFocus: () -> Boolean,
+    private val show: (Look) -> Unit,
+) : ImageAnalysis.Analyzer {
     private val reader = FrameReader()
     private var model: PageCorners? = null
     private var keeper: PageKeeper? = null
     private var follower: OutlineFollower? = null
+    private val auto = AutoShutter()
+    private val taken = AtomicBoolean()
+    private val again = AtomicBoolean()
     private var size = 0 to 0
     private var broken = false
     private var clocksApart = Double.MAX_VALUE   // the camera's clock and the phone's: the shortest time seen from a frame's own stamp to its coming here
@@ -35,6 +51,12 @@ class PageLooker(private val context: Context, private val show: (FloatArray?, I
     @Volatile var facts: LookFacts? = null
         private set
 
+    /** A photo is being taken: the page now in view has its photo. */
+    fun photoTaken() = taken.set(true)
+
+    /** The wait for a photo starts over. */
+    fun waitAgain() = again.set(true)
+
     override fun analyze(frame: ImageProxy) {
         frame.use {
             if (broken) return
@@ -44,7 +66,7 @@ class PageLooker(private val context: Context, private val show: (FloatArray?, I
                 // The camera is worth having without the outline: it is left out, and the log says why.
                 Log.e(TAG, "The page can't be looked for", error)
                 broken = true
-                show(null, 1, 1, 0.0)
+                show(Look(null, 1, 1, 0.0, AutoShutter.LOOKING, 0f))
             }
         }
     }
@@ -65,7 +87,10 @@ class PageLooker(private val context: Context, private val show: (FloatArray?, I
         val found = corners.look()
         val seen = keeper?.next(reader.gray, if (found.sure >= SURE) found.corners else null, stamp)
         val shown = follower?.next(seen, stamp)
-        show(shown, reader.width, reader.height, stamp + clocksApart)
+        if (taken.getAndSet(false)) auto.taken()
+        if (again.getAndSet(false)) auto.again()
+        val waitsFor = auto.next(reader.gray, reader.width, reader.height, seen, stamp, turning(), inFocus())
+        show(Look(shown, reader.width, reader.height, stamp + clocksApart, waitsFor, auto.filled()))
         count(began, shown != null)
     }
 

@@ -1811,3 +1811,29 @@ Sean added the publisher's PDF of the Primer Lesson Book. His printed copy is a 
 **All 169 other pages:** not one changed, in shape or color. `check` 10 of 10, `check:model` 12 of 12, `check:ruler` 24 of 25 with no new miss. Tests: 7 new.
 
 **Still so:** thin colored lines and small colored words on these pages (red box outlines, the pencil at the foot) come out black.
+
+## Dec 25, 2026: photos that take themselves in the native apps (phase 4)
+
+`AutoShutter` (Java and C, the same answers) is told what each look at the camera's frames found, and says what is still in the way: no page, cut off, too far, too dark, moving, the lens at work, or this page has its photo already. Once nothing has been in the way for 0.7 seconds, and at a calm moment, the photo is taken.
+
+**Tried on six of Sean's hand-held clips from the Pixel 6** in which a page lies still and whole for long enough (loose page and book; wood, black mat, white table), 15 looks a second:
+
+- One photo in each, every one of a whole, still page.
+- The six played one after another as one sitting: 3 photos. "All to Us" is in two of the clips and "Red Ryder" in three, and each was taken once; the third is the open book from farther away, both pages.
+- In the two others the picture cut the page off, or it lay far away: no photo, and the message says so.
+
+**The same page or the next one?** Going by "the picture changed a lot" (the web app's rule) takes a page twice when a hand passes over it. So a page's print is remembered when its photo is taken, and held against what lies there later.
+
+| How alike two pages' prints are (1 is the same) | |
+| --- | --- |
+| The same page at two moments of the clips, 250 pairs for each of two pieces | 0.53 or more in 98 of 100 |
+| Two different pages of one piece, 363 pairs of our cleaned pages | under 0.4 in 95 of 100 |
+| The bar | 0.5 |
+
+The first try compared the pages as they are: pages 2 and 3 of one song came to 0.59, because their barlines and margins lie in the same places. Lines that run level across or straight down are now left out. What is above the bar among the different ones: 8 pairs that are one page photographed twice, and pages 2 and 5 of Into the Woods at 0.51.
+
+**How still is still?** In the clips a page held on purpose moves 0.01 to 0.05 of the picture's length a second, one being brought into view 0.1 to 0.5. A photo takes itself below 0.08, and waits up to a second longer for a moment below 0.045. The gyroscope counts too, which the clips can't show.
+
+**Both apps answer the same** on all 3,721 frames of the six clips, and on the made-up ones GitHub tries. A look takes about 1 ms more. Tests: 7 for AutoShutter, 1 for the test log; GitHub's pretend iPhone and iPad take a page's photo by themselves, once, though the page stays in view.
+
+**Not measured:** the pass mark itself (9 in 10 tries in the hand, no blurred photo kept). The test log now says for each photo whether it took itself and how fast the device was turning.

@@ -16,9 +16,16 @@
 //   photo({ id })                answers { path, width, height } once that photo is written to the app's own files
 //   forget({ path })             the page has the photo: the file goes
 //   focusAt({ x, y })            focuses there (shares of the picture) for a moment; answers { worked }
+//   auto({ on })                 whether photos take themselves: then the page's outline fills with color before each one
 //   looks()                      how the looking for the page goes: { perSecond, milliseconds, found, turned (the way the
-//                                screen stands, as PhotoTurn counts) }, or {} before the first
+//                                screen stands, as PhotoTurn counts), turning (radians a second) }, or {} before the first
 //   stop()                       closes the camera, once the photos being taken are written
+//
+// What it tells the page (addListener):
+//   view   { waitsFor }          what stands in the way of a photo, each time that changes: 'looking' (no page), 'taken' (this
+//                                page has its photo), 'cut', 'far', 'dark', 'moving', 'focusing', or 'ready'
+//   now    {}                    Auto: the page has been in view, still and in focus long enough. The page then asks for the
+//                                photo (shoot) as if the round button were pressed.
 //
 // A photo is taken at once when the picture is in focus; while the lens is still moving it waits for it, a second at most.
 // Photos never leave the device: they are written to the app's own temporary files, and the page takes them from there.
@@ -35,8 +42,11 @@ import UIKit
 final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "ScannerCameraPlugin"
     let jsName = "ScannerCamera"
-    let pluginMethods: [CAPPluginMethod] = ["checkPermissions", "requestPermissions", "start", "place", "shoot", "photo", "forget", "focusAt", "looks", "stop"]
+    let pluginMethods: [CAPPluginMethod] = ["checkPermissions", "requestPermissions", "start", "place", "shoot", "photo", "forget", "focusAt", "auto", "looks", "stop"]
         .map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
+
+    /// AutoShutter's answers, as the page hears them.
+    private static let waits = ["looking", "taken", "cut", "far", "dark", "moving", "focusing", "ready"]
 
     /// The longest a photo waits for the lens, in seconds.
     private static let focusWait = 1.0
@@ -56,6 +66,9 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     private var shots: [Int: Shot] = [:]
     private var nextShot = 1
     private var closing = false
+    private var auto = false
+    private var waitsFor = -1
+    private var held = HowItIsHeld()
     private var photoTurn = 0
     private let motion = CMMotionManager()
     private let writer = DispatchQueue(label: "photo writing", qos: .userInitiated)
@@ -93,6 +106,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         // Still open, or still closing (a photo is being taken): that camera carries on, in the new box.
         if let box, camera != nil {
             closing = false
+            waitsFor = -1
             box.isHidden = false
             put(call)
             return call.resolve(opened())
@@ -105,6 +119,9 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let camera = found, let page = bridge?.webView else { return call.reject("There is no camera.") }
         closing = false
         facts = nil
+        waitsFor = -1
+        let held = HowItIsHeld()
+        self.held = held
         clearOldPhotos()
         let outline = Self.outline(from: call.getObject("outline")), level = Self.colors(from: call.getObject("colors")).map(LevelView.init(colors:))
         if let share = camera.focalShare { level?.focalShare = share }
@@ -123,11 +140,8 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         put(call)
         UIApplication.shared.isIdleTimerDisabled = true   // (the screen stays on)
         let looker = outline.map { _ in
-            PageLooker { [weak self, weak outline] look in
-                DispatchQueue.main.async {
-                    outline?.show(look.outline, wide: look.wide, high: look.high, frameAt: look.frameAt)
-                    self?.facts = look.facts
-                }
+            PageLooker(held: held) { [weak self, weak outline] look in
+                DispatchQueue.main.async { if let outline { self?.show(look, outline) } }
             }
         }
         camera.open(frames: { frame, turn, frameAt in looker?.look(at: frame, turn: turn, frameAt: frameAt) }, done: { [weak self] error in
@@ -149,12 +163,35 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         return ["width": size.width, "height": size.height, "testBuild": TestBuild.isOne]
     }
 
-    // Gravity: for the level guide, and for which way up a photo is kept.
+    // A look is done: the outline is drawn, and the page is told what is new.
+    private func show(_ look: Look, _ outline: OutlineView) {
+        outline.show(look, filled: auto ? look.filled : 0)
+        facts = look.facts
+        guard let camera, !closing else { return }
+        held.lens(rests: !camera.isFocusing)
+        if look.waitsFor != waitsFor {
+            waitsFor = look.waitsFor
+            notifyListeners("view", data: ["waitsFor": Self.waits[waitsFor]])
+        }
+        if auto, look.filled >= 1 { notifyListeners("now", data: [:]) }
+    }
+
+    @objc func auto(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.auto = call.getBool("on") ?? false
+            self.held.waitAgain()
+            call.resolve()
+        }
+    }
+
+    // Gravity: for the level guide, and for which way up a photo is kept. The gyroscope: a photo that takes itself waits for a calm moment.
     private func feelHowItIsHeld() {
         guard motion.isDeviceMotionAvailable else { return }
         motion.deviceMotionUpdateInterval = 1 / 50
         motion.startDeviceMotionUpdates(to: .main) { [weak self] now, _ in
-            guard let self, let box = self.box, let pull = now?.gravity else { return }
+            guard let self, let box = self.box, let now else { return }
+            let pull = now.gravity, turn = now.rotationRate
+            self.held.turns(at: (turn.x * turn.x + turn.y * turn.y + turn.z * turn.z).squareRoot())
             box.level?.show(x: pull.x, y: pull.y, z: pull.z)
             self.photoTurn = PhotoTurn.of(degrees: PhotoTurn.degrees(x: pull.x, y: pull.y), screen: box.turn, before: self.photoTurn)
         }
@@ -163,7 +200,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func looks(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard let facts = self.facts else { return call.resolve() }
-            call.resolve(["perSecond": facts.perSecond, "milliseconds": facts.milliseconds, "found": facts.found, "turned": self.box?.turn ?? 0])
+            call.resolve(["perSecond": facts.perSecond, "milliseconds": facts.milliseconds, "found": facts.found, "turned": self.box?.turn ?? 0, "turning": Double(self.held.turning)])
         }
     }
 
@@ -179,7 +216,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private static func outline(from: JSObject?) -> OutlineView? {
-        color(from, "color").map { OutlineView(color: $0, thickness: (from?["thickness"] as? NSNumber)?.doubleValue ?? 3) }
+        color(from, "color").map { OutlineView(color: $0, fillColor: color(from, "fill"), thickness: (from?["thickness"] as? NSNumber)?.doubleValue ?? 3) }
     }
 
     // --- The box ---------------------------------------------------------------------------------
@@ -207,6 +244,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         DispatchQueue.main.async {
             guard let camera = self.camera, !self.closing else { return call.reject("The camera isn't open.") }
             let id = self.nextShot, asked = CACurrentMediaTime()
+            self.held.photoTaken()
             self.nextShot += 1
             self.shots[id] = Shot()
             self.onceInFocus(camera, until: asked + Self.focusWait) {
@@ -294,6 +332,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func focusAt(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard let camera = self.camera else { return call.resolve(["worked": false]) }
+            self.held.waitAgain()
             camera.focus(at: CGPoint(x: call.getDouble("x") ?? 0.5, y: call.getDouble("y") ?? 0.5)) { call.resolve(["worked": $0]) }
         }
     }

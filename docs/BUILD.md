@@ -268,3 +268,12 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 - **Turned end over end.** That leaves the screen as large as it was, and the iPad app only looked at which way it stood when its size changed: the picture stayed on its head, and the level guide ran backwards. It now looks ten times a second (`CameraBox`). Tested on GitHub's pretend iPhone and iPad by turning them.
 - **Done while putting pages in order** is where Reorder was, beside the pages, no longer at the foot of the screen.
 - **The viewer's pages** lie in a strip that the phone or tablet scrolls itself (CSS scroll snapping): it glides on and slows down as everything else on that device does, and always rests on a page. Our own sliding is gone. A page no longer grows as its sharper copy arrives. Tested with real swipes on the emulated Pixel and on the pretend iPhone and iPad.
+
+## Auto in the Android, iPhone and iPad apps (Dec 25, 2026; native plan, phase 4)
+
+- **Hold the device over the page and wait.** The page fills with color from its foot up and the photo takes itself; "Page 3 taken. Turn the page." The Auto button stands where it does in the browser (beside the tip; on a wide screen in the side column), is on to begin with, and stays as it was last set.
+- **Never the same page twice.** The app remembers the print of the page it took, also when the round button took it. A hand over the page, or the phone put down for a moment, doesn't set it off again.
+- **The round button always works**, whatever the message says. To take the same page again: the round button.
+- **The message stands at the picture's foot** in these apps, not in its middle: the level guide's crosses are there.
+- The camera itself decides (`AutoShutter`, on the frames it looks at anyway) and tells the page, which takes the photo as if the button were pressed (`host-contract.js`, `watch`).
+- **For Sean to try:** ten pages in the hand. How many took themselves, how many were blurred? The test log says of each photo whether it took itself.

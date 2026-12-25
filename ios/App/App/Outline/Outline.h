@@ -1,7 +1,7 @@
 // Outline.h: finding and following the page in the camera's frames, for the iPhone and iPad app (Dec 24, 2026).
 //
-// These are the Android app's five files, word for word in C, so that both apps answer the same (android/app/src/main/java/
-// io/github/seantoler/tuttiscorescanner/: FrameReader, PageOutline, PageKeeper, OutlineFollower, OutlineGlide). What each does
+// These are the Android app's six files, word for word in C, so that both apps answer the same (android/app/src/main/java/
+// io/github/seantoler/tuttiscorescanner/: FrameReader, PageOutline, PageKeeper, OutlineFollower, OutlineGlide, AutoShutter). What each does
 // and why is told there; the names are the same. Change both or neither: tools/outline-same.mjs gives both the same frames
 // and compares every answer.
 //
@@ -27,6 +27,7 @@ typedef struct PageOutline PageOutline;
 typedef struct PageKeeper PageKeeper;
 typedef struct OutlineFollower OutlineFollower;
 typedef struct OutlineGlide OutlineGlide;
+typedef struct AutoShutter AutoShutter;
 
 // --- FrameReader: a camera frame made small and upright ------------------------------------------
 
@@ -88,5 +89,31 @@ bool outline_glide_at(const OutlineGlide *glide, double now, float *outline);
 
 /** Whether the outline still moves after this time, with no other look done. */
 bool outline_glide_moves(const OutlineGlide *glide, double now);
+
+// --- AutoShutter: when a photo may take itself, never the same page twice --------------------------------
+
+/** Seconds that everything must stay as it should be before a photo takes itself. */
+#define AUTO_HOLD 0.7
+
+/** What is still in the way of a photo, in this order; or nothing (AUTO_READY). */
+enum { AUTO_LOOKING, AUTO_TAKEN, AUTO_CUT, AUTO_FAR, AUTO_DARK, AUTO_MOVING, AUTO_FOCUSING, AUTO_READY };
+
+AutoShutter *auto_shutter_new(void);
+void auto_shutter_free(AutoShutter *shutter);
+
+/**
+ * The next look: the gray picture and its size, the outline read in it (page_keeper_next's, or NULL), its time in seconds, how
+ * fast the device turns (radians a second), and whether the lens is at rest. Answers one of the words above.
+ */
+int auto_shutter_next(AutoShutter *shutter, const uint8_t *gray, int width, int height, const float *seen, double time, float turning, bool focused);
+
+/** How far the wait has come, 0 to 1. At 1 the photo is taken. */
+float auto_shutter_filled(const AutoShutter *shutter);
+
+/** A photo is being taken, by itself or by the round button: this page has its photo. */
+void auto_shutter_taken(AutoShutter *shutter);
+
+/** The wait starts over (Auto was switched on, a place was tapped to focus on). */
+void auto_shutter_again(AutoShutter *shutter);
 
 #endif

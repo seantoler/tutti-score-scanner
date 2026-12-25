@@ -9,8 +9,8 @@ What is different inside the Android app (`app/js/standalone-host.js`, `inAndroi
 
 - **Take photos** opens the app's camera screen (Doop frame 7) with the native camera drawn
   behind it: real autofocus, tap to focus, photos at the camera's full resolution, and a
-  level guide (Doop frame 7e). No live outline or Auto in the app yet: they are the native
-  plan's phases 3 and 4. (Google's ML Kit scanner was tried first and dropped,
+  level guide (Doop frame 7e), a live outline round the page, and photos that take themselves
+  (Auto, since Dec 25, 2026). (Google's ML Kit scanner was tried first and dropped,
   Dec 14, 2026: its photos were about a third of the resolution.)
 - **Export**: Save to Downloads writes into the phone's Download folder; Send to an app… and
   Print open Android's Share menu (Files, Drive, forScore, MobileSheets or a print app).
@@ -89,7 +89,7 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
   `PhotoTurnTest.kt`). The outline round the page: `PageLooker.kt` (frame by frame),
   `PageCorners.kt` (the page-corner model, run by ONNX Runtime) and `OutlineView.kt` (the drawing); its
   arithmetic is plain Java in `android/app/src/main/java/` (`FrameReader`, `PageOutline`, `PageKeeper`, `OutlineFollower`, `OutlineGlide`,
-  tested by `OutlineTest.java`), so that it can be measured on a computer on frames from real clips.
+  tested by `OutlineTest.java`; `AutoShutter`, which says when a photo may take itself, tested by `AutoShutterTest.java`; `Turning.kt` reads the gyroscope for it), so that it can be measured on a computer on frames from real clips.
   The page-flattening model: `FlattenerPlugin.kt`, on four processor cores instead of the web view's one (the cleaning
   worker asks for it through the host, `flattenWith`; where it fails, the model runs in the web view as before).
 - **Every test build is also used on an emulated Pixel 6** on GitHub (`tools/phone-test.mjs`): the

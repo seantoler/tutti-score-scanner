@@ -50,13 +50,18 @@
 //                            gives); a camera that can calls whenTaken() as soon as the picture is taken
 //                            and the next may be, before the photo itself is ready. The photo may carry
 //                            shot: { width, height, focusWait (milliseconds spent waiting for the lens), looks (how a
-//                            native camera's looking for the page went: { perSecond, milliseconds, found }) },
+//                            native camera's looking for the page went: { perSecond, milliseconds, found, turning (how fast the device turned, radians a second) }) },
 //                          frame({ longSide } | { centerSize }) → { rgba, width, height } or null: a small
 //                            copy of what the camera sees now, or its middle at full size (optional),
 //                          focusAt(x, y) → Promise of true if the camera focused there; x, y are
 //                            fractions of the picture (optional), canFocusAt (true where it can),
 //                          testBuild (true in a test build of a native app: the screen then says how long
 //                            each photo took; optional),
+//                          watch(heard) for a camera that looks for the page itself (a native one: it draws the
+//                            outline too): heard({ waitsFor }) says what stands in the way of a photo each time
+//                            that changes ('looking', 'taken', 'cut', 'far', 'dark', 'moving', 'focusing',
+//                            'ready'), heard({ now: true }) that a photo may take itself (optional),
+//                          auto(on) → tells such a camera whether photos take themselves,
 //                          close() }, or { problem: 'refused' | 'unavailable' } when there is none
 //                          (refused: with allowIn, the words for where to allow it).
 //                        The host asks the camera to keep itself in focus where it can.

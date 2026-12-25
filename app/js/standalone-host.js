@@ -324,6 +324,15 @@ async function openNativeCamera() {
   let started = null;
   let closed = false;
   let lastPlace = '';
+  let autoOn = false;            // told to the camera once it has started
+
+  // The app looks for the page itself, and says what stands in the way of a photo ('view') and when one may take itself
+  // ('now'): ScannerCameraPlugin, at its top.
+  let heard = () => {};
+  const listeners = [
+    capacitor.addListener('ScannerCamera', 'view', ({ waitsFor }) => { if (!closed) heard({ waitsFor }); }),
+    capacitor.addListener('ScannerCamera', 'now', () => { if (!closed) heard({ now: true }); }),
+  ];
 
   // Starts the camera once the box is on the page with a size, then keeps it in place.
   function follow() {
@@ -338,9 +347,10 @@ async function openNativeCamera() {
       const style = getComputedStyle(view);
       const colors = { mark: colorParts(style.color), level: colorParts(style.outlineColor), shade: colorParts(style.textDecorationColor) };
       document.documentElement.setAttribute('data-native-camera', '');
-      const outline = { color: colorParts(style.stroke), thickness: parseFloat(style.strokeWidth) || 3 };
+      const outline = { color: colorParts(style.stroke), fill: colorParts(style.fill), thickness: parseFloat(style.strokeWidth) || 3 };
       started = callCamera('start', { ...place, colors, outline }).then((facts) => {
         camera.testBuild = facts.testBuild;
+        callCamera('auto', { on: autoOn }).catch(() => {});
         return facts;
       });
       started.catch((error) => {
@@ -386,8 +396,14 @@ async function openNativeCamera() {
     focusAt,
     canFocusAt: true,
     testBuild: false,
+    watch(listener) { heard = listener; },
+    auto(on) {
+      autoOn = on;
+      if (started) started.then(() => callCamera('auto', { on })).catch(() => {});
+    },
     close() {
       closed = true;
+      for (const listener of listeners) listener.remove();
       watcher.disconnect();
       cancelAnimationFrame(settle);
       window.removeEventListener('scroll', follow);

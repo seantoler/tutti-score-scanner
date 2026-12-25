@@ -1,6 +1,7 @@
 // PageLooker.swift: looks for the page in the camera's frames, one after another, as fast as the device can (the Android
 // app's PageLooker.kt): FrameReader makes the frame small and upright, PageCorners finds the corners, PageKeeper (with
-// PageOutline) follows the page's real edges, and OutlineFollower keeps the result calm (all of them in C: ../Outline/).
+// PageOutline) follows the page's real edges, OutlineFollower keeps the result calm, and AutoShutter says when a photo may
+// take itself (all of them in C: ../Outline/).
 // A frame that comes while one is still being looked at is passed over, so the outline is never behind by more than one look.
 //
 // It runs on a queue of its own, off the screen's; only `show` hands the answer on. No frame is ever kept.
@@ -18,13 +19,37 @@ struct LookFacts {
 }
 
 /// One look's answer: the outline to show (shares of the upright picture: x, y, x, y …) or nil for none, the picture's
-/// proportions, when its frame was there (seconds, the screen's clock), and how the looking goes.
+/// proportions, when its frame was there (seconds, the screen's clock), how the looking goes, and what stands in the way of a
+/// photo (AUTO_LOOKING to AUTO_READY) with how far its wait has come, 0 to 1.
 struct Look {
     var outline: [Float]?
     var wide: Int
     var high: Int
     var frameAt: Double
     var facts: LookFacts?
+    var waitsFor = 0
+    var filled: Float = 0
+}
+
+/// What the camera screen tells the looking: how fast the device turns (radians a second), whether the lens is at rest, that a
+/// photo was taken, and that the wait for one starts over. Written on the main thread and read on the looking queue.
+final class HowItIsHeld {
+    private let lock = NSLock()
+    private var speed: Float = 0, rests = true, taken = false, again = false
+
+    /// A reading of the gyroscope, some fifty a second: the fastest of the last moments counts, fading in about a tenth of one.
+    func turns(at now: Double) { lock.withLock { speed = max(Float(now), 0.8 * speed) } }
+    func lens(rests: Bool) { lock.withLock { self.rests = rests } }
+    func photoTaken() { lock.withLock { taken = true } }
+    func waitAgain() { lock.withLock { again = true } }
+    var turning: Float { lock.withLock { speed } }
+
+    fileprivate func read() -> (turning: Float, lensRests: Bool, taken: Bool, again: Bool) {
+        lock.withLock {
+            defer { taken = false; again = false }
+            return (speed, rests, taken, again)
+        }
+    }
 }
 
 final class PageLooker {
@@ -37,18 +62,24 @@ final class PageLooker {
     private var model: OpaquePointer?
     private var keeper: OpaquePointer?
     private var follower: OpaquePointer?
+    private let auto = auto_shutter_new()
+    private let held: HowItIsHeld
     private var size: (Int32, Int32) = (0, 0)
     private var broken = false
     private var ended: [Double] = [], took: [Double] = []   // the last looks: when each ended and how long it took (seconds)
 
     /// `show` is called on the looking queue.
-    init(show: @escaping (Look) -> Void) { self.show = show }
+    init(held: HowItIsHeld, show: @escaping (Look) -> Void) {
+        self.held = held
+        self.show = show
+    }
 
     deinit {
         page_corners_free(model)
         frame_reader_free(reader)
         page_keeper_free(keeper)
         outline_follower_free(follower)
+        auto_shutter_free(auto)
     }
 
     /// A frame of the camera's (blue, green, red, one more), the clockwise turn that sets it upright, and when it was there.
@@ -89,7 +120,12 @@ final class PageLooker {
         let found: [Float]? = sure >= Self.sure ? corners : nil
         let outline: [Float]? = page_keeper_next(keeper, frame_reader_gray(reader), found, frameAt, &seen) ? seen : nil
         let showing = outline_follower_next(follower, outline, frameAt, &shown)
-        show(Look(outline: showing ? shown : nil, wide: Int(wide), high: Int(high), frameAt: frameAt, facts: count(from: began, found: showing)))
+        let now = held.read()
+        if now.taken { auto_shutter_taken(auto) }
+        if now.again { auto_shutter_again(auto) }
+        let waitsFor = auto_shutter_next(auto, frame_reader_gray(reader), wide, high, outline, frameAt, now.turning, now.lensRests)
+        show(Look(outline: showing ? shown : nil, wide: Int(wide), high: Int(high), frameAt: frameAt, facts: count(from: began, found: showing),
+                  waitsFor: Int(waitsFor), filled: auto_shutter_filled(auto)))
     }
 
     // The model's file is where `npm run ios` puts the web app's copy of it.
