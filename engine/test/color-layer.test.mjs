@@ -66,6 +66,22 @@ test('the paper is read as one smooth surface, and its color with it', () => {
   assert.ok(paper.tone[0] > paper.tone[2] + 0.03, `the paper is a little warm: ${paper.tone.join(', ')}`);
 });
 
+test('a dark shape of a color of its own on a light tint keeps its color, and black words beside it stay black', () => {
+  const TAN = [0.96, 0.86, 0.66], BLUE = [0.3, 0.5, 0.62];
+  const page = madeUpPage(({ set }) => {
+    box(set, 300, 520, 900, 860, TAN);
+    // the shape, with the grain of printed paper in it
+    for (let y = 600; y < 700; y++) for (let x = 360; x < 460; x++) { const grain = 1 + 0.08 * Math.sin(x * 2.1 + y * 1.3); set(x, y, BLUE.map(share => share * grain)); }
+    for (let x = 560; x < 860; x += 9) box(set, x, 600, x + 3, 640, [0.1, 0.1, 0.1]);
+  });
+  const color = printedColor(page); assert.ok(color, 'something was found');
+  const drawn = layColorOver(page.gray, WIDTH, HEIGHT, color.regions, { scale: 1, left: 0, top: 0 });
+  let speckled = 0;
+  for (let y = 610; y < 690; y++) for (let x = 370; x < 450; x++) { const [r, , b] = pixel(drawn, x, y); if (!(b > r + 30)) speckled++; }
+  assert.equal(speckled, 0, `${speckled} pixels of the blue shape are not blue`);
+  const [r, g, b] = pixel(drawn, 561, 620); assert.ok(Math.max(r, g, b) < 60, `the words came out ${r}, ${g}, ${b}`);
+});
+
 test('a light tinted box with print on it is found, and drawn as tint with the page\'s own crisp print', () => {
   const page = madeUpPage(({ set }) => {
     box(set, 300, 520, 900, 860, LAVENDER);

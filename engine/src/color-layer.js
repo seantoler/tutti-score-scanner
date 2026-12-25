@@ -35,6 +35,7 @@ const STRONG_COLOR = 0.07;      // a group this colored (its middle cell) is pri
 const WEAK_COLOR = 0.03;        // a group this colored is print only when it is large:
 const WEAK_COLOR_CELLS = 4000;  // about one square inch
 const OWN_COLOR = 0.05;         // a cell beside a colored ground belongs to it when it has some color itself (the paper's shade at an edge has about 0.01)
+const GRAIN = 45;               // of 255: how much the paper's grain and the photo's noise vary inside a shape of one color
 const DARKEST = 0.10, LIGHTEST = 0.97; // what is drawn: this share of the paper's brightness becomes black, this white
 const COLUMN_PAPER = [0.75, 1.1]; // a column's paper: its cells this near the smooth surface (ink and pictures are darker)
 const COLUMN_CELLS = 40;        // ... at least this many of them, or the column keeps the surface as it is
@@ -299,8 +300,16 @@ function drawRegions(paint, w, h, pageW, pageH, { photo, toPhoto, toFlat, bad, p
     }
     const lightTint = !!gray && tintCells > 0 && whiteCells >= 0.9 * tintCells;
     if (lightTint) {
-      closeOverStrokes(rgb, rw, rh, STROKE_REACH);
-      for (let ry = 0; ry < rh; ry++) for (let rx = 0; rx < rw; rx++) { const o = ry * rw + rx, ink = gray[(y + ry) * pageW + x + rx]; if (ink < 255) for (let c = 0; c < 3; c++) rgb[o * 3 + c] = (rgb[o * 3 + c] * ink + 127) / 255; }
+      const asSeen = rgb.slice(); closeOverStrokes(rgb, rw, rh, STROKE_REACH);
+      for (let ry = 0; ry < rh; ry++) for (let rx = 0; rx < rw; rx++) {
+        const o = ry * rw + rx, ink = gray[(y + ry) * pageW + x + rx]; if (ink === 255) continue;
+        // (a dark shape of a color of its own, a blue triangle on a tan ground, is ink on the black-and-white page as well: too
+        // broad to have been closed over, and colored, it keeps its color)
+        const [r, g, b] = [asSeen[o * 3], asSeen[o * 3 + 1], asSeen[o * 3 + 2]];
+        const lifted = Math.max(rgb[o * 3] - r, rgb[o * 3 + 1] - g, rgb[o * 3 + 2] - b);   // by the closing: a stroke is lifted to its ground, a broad shape by the paper's grain only
+        if (Math.max(r, g, b) - Math.min(r, g, b) > 2 * CLEARLY_COLORED * 255 && lifted <= GRAIN) { for (let c = 0; c < 3; c++) rgb[o * 3 + c] = asSeen[o * 3 + c]; continue; }
+        for (let c = 0; c < 3; c++) rgb[o * 3 + c] = (rgb[o * 3 + c] * ink + 127) / 255;
+      }
     } else {
       // a picture: its black print is taken from the black-and-white page, where it is crisp
       for (let ry = 0; ry < rh; ry++) for (let rx = 0; rx < rw; rx++) { const o = ry * rw + rx; if (blackInk[o]) rgb[o * 3] = rgb[o * 3 + 1] = rgb[o * 3 + 2] = gray[(y + ry) * pageW + x + rx]; }

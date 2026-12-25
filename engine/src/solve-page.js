@@ -59,6 +59,8 @@ const WORD_FADE = 3;            // letter heights: beyond its ends, a line of wo
 // system that is meant to be short (the first system of a piece is set in; a last one may end early). How those
 // are told apart: sharedMargins, below. In staff spaces.
 const SET_IN = 3, STICKS_OUT = 7;
+const SET_APART = 1;            // on a page laid straight by the curled sheet, a duet's end this far from the margin was printed there (measured
+                                // on 26 ends that belong on the margin: 0.23 at most; the Primer book's duets, which start left of it: 1.9)
 const ON_MARGIN = 10;           // how firmly the line that starts a system is held to the left margin's column
 const LEAN_WEIGHT = 1;          // how much one word's lean counts, against one reading of an upright line being 1 px off
 const LATTICE_ALONG = 8, LATTICE_DOWN = 2;   // the finished correction is stored every 8 pixels along and every 2 down
@@ -171,13 +173,15 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds, leans = [], nea
   // the margins are settled by the usual staves; a staff unlike them (a teacher's duet) follows them: it is brought
   // onto the margin the usual staves agree on, without having a say in where that is (in a photo its ends are often
   // far off, where the page curls toward the binding: its say would drag every other system over too). One whose
-  // end is more than SET_IN staff spaces in from the nearest system's is set in on purpose, and is left as it is.
+  // end is more than SET_IN staff spaces in from the nearest system's is set in on purpose, and is left as it is. On a page
+  // already laid straight the ends are where the paper has them, and one SET_APART from the margin, in or out, is left too.
   const margins = sharedMargins(staffEnds.filter(end => !end.follows), space), following = { left: [], right: [] };
   for (const side of ['left', 'right']) for (const end of staffEnds) {
     if (!end.follows || end[side] === null || !margins[side].length) continue;
     const rows = side === 'left' ? 'rowsLeft' : 'rowsRight';
     const nearest = margins[side].reduce((best, other) => (!best || Math.abs(other[rows][2] - end[rows][2]) < Math.abs(best[rows][2] - end[rows][2]) ? other : best), null);
-    if ((side === 'left' ? 1 : -1) * (end[side] - nearest[side]) <= SET_IN * space) following[side].push(end);
+    const inward = (side === 'left' ? 1 : -1) * (end[side] - nearest[side]) / space;
+    if (nearlyStraight ? Math.abs(inward) <= SET_APART : inward <= SET_IN) following[side].push(end);
   }
   if (lines.length < 2 && !margins.left.length && !margins.right.length && !leans.length) return null;
   const grid = surface(pageW, pageH, KNOTS_ALONG * space, KNOTS_DOWN * space), halfBand = 3 * grid.nx + 3, knots = new Int32Array(16), weights = new Float64Array(16), { nx, ny } = grid;
