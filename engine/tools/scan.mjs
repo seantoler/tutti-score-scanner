@@ -8,7 +8,7 @@
 //   --profile phone|scanner   which tuning (default phone)
 //   --out FILE.pdf            output file (default out.pdf)
 //   --bw                      black and white at 600 dpi instead of greyscale at 300 dpi
-//   --page 9x12               page size in inches (default 9x12)
+//   --page 9x12               page size in inches (default 9x12; with --model a page wider than tall is set on 12x9, sheet-size.js)
 //   --skip N[,N...]           leave out these pages, counted from 0 in output order
 //   --pgm DIR                 also write each page as a .pgm image into DIR (for tests)
 //   --time                    print how long each photo took
@@ -34,6 +34,7 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { processImage, compose, composeColor, detectLayout, buildPdf, deflate, toBits600, DPI } from '../src/score-engine.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../src/model-flatten.js';
+import { sheetFor, sheetOfPage } from '../src/sheet-size.js';
 
 const args = process.argv.slice(2), files = [];
 const opt = { profile: 'phone', out: 'out.pdf', bw: false, page: '9x12', skip: [], pgm: null, time: false, report: false, flat: false, model: null };
@@ -53,7 +54,7 @@ for (let i = 0; i < args.length; i++) {
   else files.push(a);
 }
 if (!files.length) { console.error('Give one or more photos. See the top of this file for options.'); process.exit(1); }
-const [pageW, pageH] = opt.page.split('x').map(Number);
+const [pageW, pageH] = opt.page.split('x').map(Number), ownSize = args.includes('--page');
 
 // The lens's length as on 35 mm film (mm), from the photo's own notes (EXIF tag A405 hex), or undefined when it is not there.
 function lensOf(exif) {
@@ -102,16 +103,19 @@ for (const f of files) {
   let out;
   if (infer) { // each page: cut out, flattened by the model, then finished by the engine
     out = [];
-    for (let i = 0; i < parts.length; i++) {
+    const whole = parts.map(part => ({ part }));   // (an open sideways book, both pages whole: the second is added as the first is done)
+    for (let i = 0; i < whole.length; i++) {
+      const { part, keep, side } = whole[i];
       // one page in the photo: the model is shown the whole photo and finds the sheet itself (the layout's
       // own guess can cut a page short beside a hand); two pages: each is cut out for it
-      const crop = parts.length === 1 && !process.env.CROP1 ? cropPage(full.data, full.w, full.h, [0, 1], 0) : cropPage(full.data, full.w, full.h, parts[i]);
-      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272, mirrorToo: !process.env.ONE_PASS });
+      const crop = parts.length === 1 && !process.env.CROP1 ? cropPage(full.data, full.w, full.h, [0, 1], 0) : cropPage(full.data, full.w, full.h, part);
+      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272, mirrorToo: !process.env.ONE_PASS, keep });
+      if (flat.facing) whole.splice(i + 1, 0, { part, keep: flat.facing, side: flat.facing });
       // frame: where the whole photo lies in the cut-out's pixels (the middle of the whole photo is where the lens looked)
-      const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, frame: { x: -crop.x0, y: 0, w: full.w, h: full.h } } : undefined;
+      const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, fold: flat.fold, frame: { x: -crop.x0, y: 0, w: full.w, h: full.h } } : undefined;
       // LOG=1 and NO_JOINT=1: see the top of this file
       const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model|Curled sheet|Paper's edges|Colored things|Tone:|Staves not|Shade in/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
-      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, parts: [[0, 1]], profile: opt.profile, preflattened: true, source, lens, camera: !process.env.NO_CAMERA, words: !process.env.NO_WORDS, leans: !process.env.NO_LEANS, sheet: !process.env.NO_SHEET, edges: !process.env.NO_EDGES, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
+      const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, ...(ownSize ? {} : sheetFor(flat.w, flat.h)), parts: [[0, 1]], profile: opt.profile, preflattened: true, source, lens, camera: !process.env.NO_CAMERA, words: !process.env.NO_WORDS, leans: !process.env.NO_LEANS, sheet: !process.env.NO_SHEET, edges: !process.env.NO_EDGES, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
       // EDGES_DUMP=folder: the photo the page was drawn from (a quarter size, gray) and the paper's edges found in it, to look at
       if (process.env.EDGES_DUMP && source && pg.straightened && pg.straightened.paperEdges) {
         const q = 4, qw = Math.floor(source.w / q), qh = Math.floor(source.h / q), small = Buffer.alloc(qw * qh);
@@ -122,8 +126,9 @@ for (const f of files) {
       }
       if (process.env.LOG) console.log(`  ${path.basename(f)}: lens ${lens || 'not in the photo\'s notes (26 taken)'}`);
       if (process.env.LOG && pg.color) for (const group of pg.color.found) console.log(`  ${path.basename(f)}: color ${group.print ? 'kept' : 'left'}: ${group.cells} cells at ${group.box.join(',')}, step ${group.step.toFixed(2)}, color ${group.color.toFixed(3)}${group.touchesEdge ? ', at the edge' : ''}`);
-      out.push({ ...pg, side: parts.length === 1 ? 'single' : i ? 'right' : 'left' });
+      out.push({ ...pg, side: side || (flat.facing ? (flat.facing === 'left' ? 'right' : 'left') : parts.length === 1 ? 'single' : i ? 'right' : 'left') });
     }
+    if (whole.length > parts.length) out.sort((a, b) => a.side.localeCompare(b.side));   // (left before right)
   } else out = processImage(full.data, full.w, full.h, { layout: 'auto', eraseColor: true, pageW, pageH, parts, profile: opt.profile, preflattened: opt.flat });
   for (const p of out) {
     if (p.error) console.log(`${path.basename(f)} (${p.side}): skipped, ${p.error}`);
@@ -137,13 +142,14 @@ if (!keep.length) { console.error('No pages came out.'); process.exit(1); }
 const ws = keep.map(k => k.pg.Wr).sort((a, b) => a - b);
 const staffPx = Math.min(ws[Math.min(ws.length - 1, Math.floor(ws.length * 0.75))], (pageW - 0.5) * DPI);
 if (opt.report) keep.forEach(k => console.log(`PAGE ${k.name} staves=${k.pg.staves}`));
-const PW = Math.round(pageW * DPI), PH = Math.round(pageH * DPI), imgs = [];
+const imgs = [];
 if (opt.pgm) fs.mkdirSync(opt.pgm, { recursive: true });
 for (const k of keep) {
+  const sheet = ownSize || !k.pg.pre ? { pageW, pageH } : sheetOfPage(k.pg), PW = Math.round(sheet.pageW * DPI), PH = Math.round(sheet.pageH * DPI);
   const c = compose(k.pg, PW, PH, staffPx);
   if (opt.pgm) fs.writeFileSync(path.join(opt.pgm, k.name + '.pgm'), Buffer.concat([Buffer.from(`P5 ${PW} ${PH} 255\n`), Buffer.from(c)]));
-  if (opt.bw) { const b = toBits600(c, PW, PH); imgs.push({ data: await deflate(b.data), w: b.w, h: b.h, bpc: 1 }); }
-  else { const inColor = composeColor(k.pg, c, PW, PH); imgs.push(inColor ? { data: await deflate(inColor), w: PW, h: PH, bpc: 8, rgb: true } : { data: await deflate(c), w: PW, h: PH, bpc: 8 }); }
+  if (opt.bw) { const b = toBits600(c, PW, PH); imgs.push({ data: await deflate(b.data), w: b.w, h: b.h, bpc: 1, ...sheet }); }
+  else { const inColor = composeColor(k.pg, c, PW, PH); imgs.push(inColor ? { data: await deflate(inColor), w: PW, h: PH, bpc: 8, rgb: true, ...sheet } : { data: await deflate(c), w: PW, h: PH, bpc: 8, ...sheet }); }
 }
 fs.writeFileSync(opt.out, await buildPdf(imgs, pageW, pageH));
 console.log(`${keep.length} page${keep.length === 1 ? '' : 's'} → ${opt.out}`);
