@@ -17,7 +17,7 @@
  * infer.both(input), where the caller has it, answers for the picture and for its mirror image in one go:
  * [answer, answer for the mirror image] (the Android app: the picture then crosses to native code once).
  */
-import { gridMap, gridMapAt, gridMapRow } from './page-map.js';
+import { cubicWeights, gridMap, gridMapAt, gridMapRow } from './page-map.js';
 import { findFold, foldAt } from './open-book.js';
 import { drawInColor, shrunkSums } from './compiled-passes.js';
 import { isWide, WIDE_HEIGHT } from './sheet-size.js';
@@ -82,11 +82,6 @@ function pageShape(gx, gy, w, h) {
   const mid = a => a.sort((p, q) => p - q)[a.length >> 1];
   // grid points are cell centres, so a row of them spans 30/31 of the width and a column 44/45 of the height
   return (mid(rows) * G_W / (G_W - 1)) / (mid(cols) * G_H / (G_H - 1));
-}
-
-function cubic(t, out) { // Catmull-Rom weights
-  const t2 = t * t, t3 = t2 * t;
-  out[0] = -0.5 * t3 + t2 - 0.5 * t; out[1] = 1.5 * t3 - 2.5 * t2 + 1; out[2] = -1.5 * t3 + 2 * t2 + 0.5 * t; out[3] = 0.5 * t3 - 0.5 * t2;
 }
 
 /* opt: outH (the flat copy's height for a page 12 inches tall), mirrorToo, answered (see above and pageGrid);
@@ -159,7 +154,7 @@ function drawPlainly(rgba, w, h, map, ow, oh) {
       const sx = rowX[x], sy = rowY[x];
       out[o + 3] = 255;
       if (sx < 1 || sy < 1 || sx >= w - 2 || sy >= h - 2) continue; // outside the photo: left black, which the engine reads as "not paper"
-      const ix = Math.floor(sx), iy = Math.floor(sy); cubic(sx - ix, wx); cubic(sy - iy, wy);
+      const ix = Math.floor(sx), iy = Math.floor(sy); cubicWeights(sx - ix, wx); cubicWeights(sy - iy, wy);
       let R = 0, G = 0, B = 0;
       for (let j = 0; j < 4; j++) {
         let p = ((iy - 1 + j) * w + ix - 1) * 4; const q = wy[j];

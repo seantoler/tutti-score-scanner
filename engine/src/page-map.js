@@ -16,7 +16,7 @@
 
 const STEP = 8;   // pixels between stored points
 
-function cubicWeights(t, out) {   // Catmull-Rom: a smooth curve through the points themselves
+export function cubicWeights(t, out) {   // Catmull-Rom: a smooth curve through the points themselves
   const t2 = t * t, t3 = t2 * t;
   out[0] = -0.5 * t3 + t2 - 0.5 * t; out[1] = 1.5 * t3 - 2.5 * t2 + 1; out[2] = -1.5 * t3 + 2 * t2 + 0.5 * t; out[3] = 0.5 * t3 - 0.5 * t2;
 }
