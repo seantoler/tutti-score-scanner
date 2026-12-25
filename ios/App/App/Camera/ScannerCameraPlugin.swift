@@ -66,7 +66,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     private var shots: [Int: Shot] = [:]
     private var nextShot = 1
     private var closing = false
-    private var auto = false
+    private var takesItself = false   // (Auto is on)
     private var waitsFor = -1
     private var held = HowItIsHeld()
     private var photoTurn = 0
@@ -165,7 +165,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
 
     // A look is done: the outline is drawn, and the page is told what is new.
     private func show(_ look: Look, _ outline: OutlineView) {
-        outline.show(look, filled: auto ? look.filled : 0)
+        outline.show(look, filled: takesItself ? look.filled : 0)
         facts = look.facts
         guard let camera, !closing else { return }
         held.lens(rests: !camera.isFocusing)
@@ -173,12 +173,12 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
             waitsFor = look.waitsFor
             notifyListeners("view", data: ["waitsFor": Self.waits[waitsFor]])
         }
-        if auto, look.filled >= 1 { notifyListeners("now", data: [:]) }
+        if takesItself, look.filled >= 1 { notifyListeners("now", data: [:]) }
     }
 
     @objc func auto(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
-            self.auto = call.getBool("on") ?? false
+            self.takesItself = call.getBool("on") ?? false
             self.held.waitAgain()
             call.resolve()
         }
