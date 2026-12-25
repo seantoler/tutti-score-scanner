@@ -14,13 +14,20 @@ import path from 'node:path';
 const [kind, photo, pictures] = process.argv.slice(2);
 const run = (command, ...words) => execFileSync(command, words, { encoding: 'utf8', maxBuffer: 1e9 });
 
-// The newest plain iPhone or iPad among the Mac's pretend devices, on its newest iOS.
+// The newest plain iPhone or iPad among the Mac's pretend devices, on the newest iOS that has one.
 const { devices } = JSON.parse(run('xcrun', 'simctl', 'list', 'devices', 'available', '-j'));
-const newest = Object.keys(devices).filter((name) => name.includes('.iOS-') && devices[name].length > 0)
-  .sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).pop();
-const pick = (pattern) => devices[newest].filter((device) => pattern.test(device.name))
+const systems = Object.keys(devices).filter((name) => name.includes('.iOS-'))
+  .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }));
+const plain = kind === 'iPad' ? /^iPad \(/ : /^iPhone \d+$/;
+const pick = (system) => devices[system].filter((device) => plain.test(device.name))
   .sort((a, b) => a.name.localeCompare(b.name, 'en', { numeric: true })).pop();
-const device = kind === 'iPad' ? pick(/^iPad \(/) : pick(/^iPhone \d+$/);
+const newest = systems.find(pick);
+if (!newest) {
+  console.log(`This Mac has no plain ${kind}. It has:`);
+  for (const system of Object.keys(devices)) console.log(`  ${system}: ${devices[system].map((device) => device.name).join(', ') || 'nothing'}`);
+  process.exit(1);
+}
+const device = pick(newest);
 
 if (photo === 'start') {
   run('xcrun', 'simctl', 'boot', device.udid);

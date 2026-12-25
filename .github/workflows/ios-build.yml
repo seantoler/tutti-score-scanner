@@ -4,6 +4,8 @@
 #   try-it       every pull request: builds the app and runs ios/App/AppTests/ScannerTest.swift
 #   testflight   changes to main (and by hand: Actions › iPhone and iPad app › Run workflow): sends the app to TestFlight,
 #                where it is installed from. Only once the App Store Connect key is among the repository's secrets.
+#
+# Both jobs run on xcode-27, GitHub's Mac with Xcode 27: from April 2027 Apple only takes apps built with it (the iOS 27 SDK).
 name: iPhone and iPad app
 
 on:
@@ -26,7 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         device: [iPhone, iPad]
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 60
     steps:
       - name: Get the code
@@ -36,7 +38,7 @@ jobs:
         with:
           node-version: 24   # (Capacitor's tools need Node 24 or newer)
       - name: Start a pretend ${{ matrix.device }}
-        run: node tools/iphone-test.mjs ${{ matrix.device }} start
+        run: xcodebuild -version && node tools/iphone-test.mjs ${{ matrix.device }} start
       - name: Install the app's packages
         run: npm ci
       - name: Put the web app into the Apple project
@@ -54,6 +56,14 @@ jobs:
         run: node tools/made-up-photo.mjs photo.png && sips -s format jpeg photo.png --out photo.jpg
       - name: Use the app on the pretend ${{ matrix.device }}
         run: node tools/iphone-test.mjs ${{ matrix.device }} photo.jpg iphone-test
+      - name: Put the app together for a real iPad and iPhone   # (as it goes to TestFlight, but nothing is sent)
+        if: matrix.device == 'iPad'
+        working-directory: ios/App
+        run: |
+          set -o pipefail
+          xcodebuild archive -project App.xcodeproj -scheme App -destination 'generic/platform=iOS' -archivePath App.xcarchive \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee archive.log | grep -E " error: |^\*\* " || { tail -60 archive.log; exit 1; }
+          plutil -p App.xcarchive/Products/Applications/App.app/Info.plist | grep -E "DTSDKName|MinimumOSVersion"
       - name: Keep the pictures of its screens
         if: always()
         uses: actions/upload-artifact@v7
@@ -63,7 +73,7 @@ jobs:
 
   testflight:
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}              # the whole text of the .p8 file

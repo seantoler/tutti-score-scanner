@@ -69,5 +69,5 @@ Everything here is done in a web browser, on any computer. **Never paste the key
 ## Working on it
 
 - `npm run ios` puts the web app into the Apple project (needs Node 24; works on Linux and Windows too). `node tools/onnxruntime-apple.mjs` fetches what runs the page-corner model; the app can't be built without it.
-- With a Mac: open `ios/App/App.xcodeproj` in Xcode 26 or newer. That is only needed for looking into something that goes wrong on a real iPhone and nowhere else.
+- With a Mac: open `ios/App/App.xcodeproj` in Xcode 27 or newer. That is only needed for looking into something that goes wrong on a real iPhone and nowhere else.
 - The version people see is `MARKETING_VERSION` in the project; the build number is GitHub's run number.
