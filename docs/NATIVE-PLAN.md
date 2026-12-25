@@ -98,9 +98,9 @@ Each phase ends only when its pass mark is measured and Sean has looked. A misse
 | 7. Ready for others | Google Play closed test | 12 testers for 14 days; then iPhone and iPad, then Tutti Studio |
 
 **The order since Dec 24, 2026** (Sean: most of his music-teacher friends use iPhones, and twelve Android testers are hard to find): iPhone and iPad come before phases 4 to 7.
-1. The app running on iPhone and iPad, through TestFlight (**built Dec 24**, pull request #88; waits for Sean's Apple keys; docs/IPHONE.md).
-2. The iPhone and iPad camera with the live outline (**built Dec 24**, pull request #89; not yet tried on a real device).
-3. Phase 4, auto capture, on both.
+1. The app running on iPhone and iPad, through TestFlight (**done** Dec 24; docs/IPHONE.md).
+2. The iPhone and iPad camera with the live outline (**done** Dec 25, on Sean's iPad).
+3. Phase 4, auto capture, on both (**built Dec 25**; its pass mark, 9 in 10 tries in the hand, is for Sean to try).
 4. Phases 5 and 6, files and faster cleaning, on both.
 5. Teacher friends try it through TestFlight. Google Play and Tutti Studio after that.
 

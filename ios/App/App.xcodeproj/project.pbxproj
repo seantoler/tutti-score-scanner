@@ -21,6 +21,7 @@
 		7A5C0001000000000000A002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 7A5C0001000000000000B002 /* PrivacyInfo.xcprivacy */; };
 		7A5C0001000000000000A003 /* ScannerTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0001000000000000B003 /* ScannerTest.swift */; };
 		7A5C0002000000000000A001 /* FrameReader.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000000B001 /* FrameReader.c */; };
+		7A5C0002000000000010A001 /* AutoShutter.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000010B001 /* AutoShutter.c */; };
 		7A5C0002000000000002A001 /* OutlineFollower.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000002B001 /* OutlineFollower.c */; };
 		7A5C0002000000000003A001 /* OutlineGlide.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000003B001 /* OutlineGlide.c */; };
 		7A5C0002000000000005A001 /* PageKeeper.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000005B001 /* PageKeeper.c */; };
@@ -67,6 +68,7 @@
 		7A5C0001000000000000B003 /* ScannerTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerTest.swift; sourceTree = "<group>"; };
 		7A5C0001000000000000B004 /* AppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = AppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7A5C0002000000000000B001 /* FrameReader.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = FrameReader.c; sourceTree = "<group>"; };
+		7A5C0002000000000010B001 /* AutoShutter.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = AutoShutter.c; sourceTree = "<group>"; };
 		7A5C0002000000000001B001 /* Outline.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Outline.h; sourceTree = "<group>"; };
 		7A5C0002000000000002B001 /* OutlineFollower.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = OutlineFollower.c; sourceTree = "<group>"; };
 		7A5C0002000000000003B001 /* OutlineGlide.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = OutlineGlide.c; sourceTree = "<group>"; };
@@ -163,6 +165,7 @@
 			children = (
 				7A5C0002000000000000B001 /* FrameReader.c */,
 				7A5C0002000000000001B001 /* Outline.h */,
+				7A5C0002000000000010B001 /* AutoShutter.c */,
 				7A5C0002000000000002B001 /* OutlineFollower.c */,
 				7A5C0002000000000003B001 /* OutlineGlide.c */,
 				7A5C0002000000000004B001 /* OutlineNumbers.h */,
@@ -299,6 +302,7 @@
 				9575E849302683D7004C1ED7 /* SceneDelegate.swift in Sources */,
 				7A5C0001000000000000A001 /* HandOverPlugin.swift in Sources */,
 				7A5C0002000000000000A001 /* FrameReader.c in Sources */,
+				7A5C0002000000000010A001 /* AutoShutter.c in Sources */,
 				7A5C0002000000000002A001 /* OutlineFollower.c in Sources */,
 				7A5C0002000000000003A001 /* OutlineGlide.c in Sources */,
 				7A5C0002000000000005A001 /* PageKeeper.c in Sources */,

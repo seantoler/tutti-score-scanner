@@ -4,8 +4,8 @@
 //   node tools/outline-same.mjs frames.bin      on frames of your own, written as writeFrames below writes them
 //
 // The outline's code exists twice, in Java (android/app/src/main/java/…) and in C (ios/App/App/Outline/). This gives both the
-// same frames and compares every answer of every step: the small pictures, the page's edges, the calmed outline, and
-// where it is drawn between looks. Needs Java's compiler and a C compiler.
+// same frames and compares every answer of every step: the small pictures, the page's edges, the calmed outline, where it
+// is drawn between looks, and when a photo takes itself. Needs Java's compiler and a C compiler.
 
 import { execFileSync } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeSync } from 'node:fs';
@@ -119,7 +119,7 @@ function writeFrames(file) {
 //
 // Made-up frames don't reach every limit, so the numbers themselves are compared as well, by their names.
 
-const PARTS = ['FrameReader', 'PageOutline', 'PageKeeper', 'OutlineFollower', 'OutlineGlide'];
+const PARTS = ['FrameReader', 'PageOutline', 'PageKeeper', 'OutlineFollower', 'OutlineGlide', 'AutoShutter'];
 
 function settingsApart() {
   const apart = [];
@@ -132,7 +132,7 @@ function settingsApart() {
     const own = {};
     for (const [, name, value] of readFileSync(path.join(swift, `${part}.c`), 'utf8').matchAll(/^#define ([A-Z_]+) ([\d.]+)f?(?:\s|$)/gm)) own[name] = Number(value);
     for (const name of new Set([...Object.keys(settings), ...Object.keys(own)])) {
-      if (['SIDE', 'SEEN'].includes(name)) continue;   // (names for counts that the other keeps elsewhere)
+      if (['SIDE', 'SEEN', 'POINTS'].includes(name)) continue;   // (names for counts that the other keeps elsewhere)
       count += 1;
       if (settings[name] !== own[name]) apart.push(`${part} ${name}: ${settings[name]} in Java, ${own[name]} in C`);
     }
@@ -155,15 +155,18 @@ try {
   const javaTime = run('java', '-cp', room, 'Same', frames, path.join(room, 'java.bin'));
   const appleTime = run(path.join(room, 'same'), frames, path.join(room, 'c.bin'));
 
-  // What each wrote for a frame: the gray picture's sum, the colors' sum, two outlines, then four drawn ones with "still moves".
+  // What each wrote for a frame: the gray picture's sum, the colors' sum, two outlines, then four drawn ones with "still moves",
+  // and what stands in the way of a photo (AutoShutter) with how far its wait has come.
   const one = readFileSync(path.join(room, 'java.bin'));
   const other = readFileSync(path.join(room, 'c.bin'));
   const OUTLINE = 201;
-  const PER_FRAME = 2 + 2 * OUTLINE + 4 * (OUTLINE + 1);
+  const PER_FRAME = 2 + 2 * OUTLINE + 4 * (OUTLINE + 1) + 2;
   const count = one.length / 4 / PER_FRAME;
   if (one.length !== other.length) throw new Error('They didn’t answer as many times.');
   let farthest = 0;
   let pages = 0;
+  let photos = 0;
+  const said = new Set();
   const apart = [];
   for (let n = 0; n < count; n += 1) {
     const at = 4 * n * PER_FRAME;
@@ -178,15 +181,19 @@ try {
       }
       if (k === 0) pages += one.readInt32BE(start);
     }
+    const says = at + 4 * (PER_FRAME - 2);
+    if (one.readInt32BE(says) !== other.readInt32BE(says) || Math.abs(one.readFloatBE(says + 4) - other.readFloatBE(says + 4)) > 0.001) same = false;
+    if (one.readFloatBE(says + 4) >= 1) photos += 1;
+    said.add(one.readInt32BE(says));
     if (!same) apart.push(n);
   }
-  console.log(`${count} frames, a page found in ${pages}; farthest apart: ${farthest} of the picture. A look: ${javaTime} ms in Java, ${appleTime} ms in C.`);
+  console.log(`${count} frames, a page found in ${pages}, ${photos} photos took themselves, ${said.size} different answers; farthest apart: ${farthest} of the picture. A look: ${javaTime} ms in Java, ${appleTime} ms in C.`);
   const named = (n) => (process.argv[2] ? `frame ${n}` : `“${SCENES[Math.floor(n / FRAMES)].name}” ${n % FRAMES}`);
   const settings = settingsApart();
   for (const line of settings) console.log(`✗ ${line}`);
   if (apart.length > 0) console.log(`✗ They differ in ${apart.length} frames: ${apart.slice(0, 10).map(named).join(', ')}`);
   else if (settings.length === 0) console.log('✓ The iPhone and iPad app follows the page as the Android app does.');
-  process.exitCode = apart.length > 0 || settings.length > 0 || pages < count / 2 ? 1 : 0;
+  process.exitCode = apart.length > 0 || settings.length > 0 || pages < count / 2 || photos === 0 ? 1 : 0;
 } finally {
   rmSync(room, { recursive: true, force: true });
 }

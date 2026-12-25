@@ -25,12 +25,24 @@ const plist = path.join(place, 'ios-arm64/onnxruntime.framework/Info.plist');
 const android = readFileSync(path.join(root, 'android/variables.gradle'), 'utf8').match(/onnxRuntimeVersion = '([^']+)'/)[1];
 if (android !== VERSION) throw new Error(`The Android app uses ONNX Runtime ${android} and this one ${VERSION}: they should be the same.`);
 
+// The whole file. A connection that breaks off is tried again, a few seconds later (Dec 25, 2026: one did, on GitHub's Mac).
+async function fetched(address, tries = 4) {
+  try {
+    const answer = await fetch(address);
+    if (!answer.ok) throw new Error(`NuGet answered ${answer.status}.`);
+    return Buffer.from(await answer.arrayBuffer());
+  } catch (error) {
+    if (tries <= 1) throw error;
+    console.log(`Trying again: ${error.message}`);
+    await new Promise((resolve) => setTimeout(resolve, 5000));
+    return fetched(address, tries - 1);
+  }
+}
+
 if (existsSync(plist) && readFileSync(plist, 'utf8').includes(`<string>${VERSION}</string>`)) {
   console.log(`ONNX Runtime ${VERSION} is in place.`);
 } else {
-  const answer = await fetch(ADDRESS);
-  if (!answer.ok) throw new Error(`NuGet answered ${answer.status}.`);
-  const file = Buffer.from(await answer.arrayBuffer());
+  const file = await fetched(ADDRESS);
   const fingerprint = createHash('sha256').update(file).digest('hex');
   if (fingerprint !== FINGERPRINT) throw new Error(`This is not the file that was checked: its fingerprint is ${fingerprint}.`);
   const room = mkdtempSync(path.join(tmpdir(), 'onnxruntime-'));

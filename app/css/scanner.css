@@ -1331,6 +1331,13 @@
   display: none;
 }
 
+/* In the native apps the level guide's crosses lie in the middle: the message stands at the picture's foot. */
+.score-scanner .scanner-camera-frame:has(.scanner-camera-native) .scanner-camera-message {
+  top: auto;
+  bottom: var(--space);
+  transform: translateX(-50%);
+}
+
 /* Auto capture's switch, beside the tip under the picture (Doop frame 7d). */
 .score-scanner .scanner-camera-auto {
   flex: none;
@@ -1623,6 +1630,7 @@
 .score-scanner .scanner-camera-native {
   stroke: var(--scanner-outline);
   stroke-width: var(--scanner-outline-line);
+  fill: var(--scanner-outline-fill);
   color: var(--scanner-level-mark);
   outline-color: var(--scanner-level-met);
   text-decoration-color: var(--scanner-level-shade);

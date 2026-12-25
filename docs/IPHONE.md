@@ -9,7 +9,7 @@ It is built by GitHub's Macs, so no Mac of our own is needed. It gets onto an iP
 In `app/js/standalone-host.js`, `inAppleApp`:
 
 - **Export**: Send to an app… opens Apple's Share menu, Save to Files asks where in Files the PDF should go (iCloud Drive, On My iPad, OneDrive), and Print opens Apple's print screen. The last two are the app's own Swift (`ios/App/App/HandOverPlugin.swift`).
-- **The camera** is the app's own (`ios/App/App/Camera/`), as on Android: Apple's camera behind the page, the live outline round the page, the two crosses of the level guide, tap to focus, and full photos of up to 17 megapixels. How it works is told below.
+- **The camera** is the app's own (`ios/App/App/Camera/`), as on Android: Apple's camera behind the page, the live outline round the page, photos that take themselves (Auto), the two crosses of the level guide, tap to focus, and full photos of up to 17 megapixels. How it works is told below.
 - **Cleaning** runs in the web view, as in Safari. Running the flattening model natively, as on Android, comes later.
 - **The library** is the app's own, apart from the one in Safari. It is still kept in the web view's database; it moves to the device's own files in a later step. Until then, treat the library in a test version as something that could be lost, and export what matters.
 - It needs iOS or iPadOS 16.4 or newer.
@@ -32,7 +32,7 @@ The web page's camera screen is the same as on Android and asks the same things 
 | `Camera/PageLooker.swift` | Looks for the page in one frame after another |
 | `Camera/PageCorners.c` | The page-corner model |
 | `Camera/OutlineView.swift`, `LevelView.swift` | Draw the outline and the crosses |
-| `Outline/*.c` | Follow the page's edges, keep the outline calm, and glide it between looks |
+| `Outline/*.c` | Follow the page's edges, keep the outline calm, glide it between looks, and say when a photo may take itself (`AutoShutter.c`) |
 
 - **The outline is the Android app's, carried over into C.** Swift can call C as it is, and C can be tried on any computer. `node tools/outline-same.mjs` gives both the same frames and compares every answer; GitHub runs it on every push. On 4,846 frames of Sean's own clips not one number differed (Dec 24, 2026). Change both or neither.
 - **ONNX Runtime**, which runs the page-corner model, is Microsoft's own file from NuGet, the same version as on Android. `node tools/onnxruntime-apple.mjs` fetches it when the app is built and takes only the exact file that was checked. Microsoft's Swift package and its place on GitHub went away in November 2026.

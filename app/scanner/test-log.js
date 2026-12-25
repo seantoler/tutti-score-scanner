@@ -16,12 +16,13 @@ function clock(date) {
 
 function takenLines(taken) {
   if (!taken) return ['  Taken: not with this app\'s camera (or before the app kept times)'];
-  const lines = [`  Taken: ${clock(new Date(taken.at))}`];
+  const how = taken.byItself === undefined ? '' : taken.byItself ? ', by itself (Auto)' : ', with the round button';
+  const lines = [`  Taken: ${clock(new Date(taken.at))}${how}`];
   if (taken.ready !== undefined) {
     const waited = taken.focusWait > 0 ? `, of which ${seconds(taken.focusWait, 2)} waiting for the lens` : '';
     lines.push(`  Camera: ready again after ${seconds(taken.ready, 2)}${waited}; photo kept after ${seconds(taken.kept, 2)}`);
   }
-  if (taken.looks) lines.push(`  Outline: ${taken.looks.perSecond.toFixed(1)} looks a second, ${taken.looks.milliseconds.toFixed(0)} ms each${taken.looks.found ? '' : '; no page found at that moment'}`);
+  if (taken.looks) lines.push(`  Outline: ${taken.looks.perSecond.toFixed(1)} looks a second, ${taken.looks.milliseconds.toFixed(0)} ms each${taken.looks.found ? '' : '; no page found at that moment'}${taken.looks.turning === undefined ? '' : `; the device turning ${(taken.looks.turning * 180 / Math.PI).toFixed(1)}° a second`}`);
   return lines;
 }
 

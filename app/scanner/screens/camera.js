@@ -28,6 +28,9 @@
 //   - with Auto on, once the page is in view, still and in focus, the outline
 //     fills from the bottom up and the photo is taken by itself. The next one
 //     waits until the picture has changed (the page was turned).
+// In the Android app and the iPhone and iPad app the camera itself looks for the page, many times a second, and draws the outline
+// and its filling; it says what stands in the way and when a photo may take itself (host-contract.js, watch), and never takes the
+// same page twice by itself. The words and the Auto button are the same.
 // The round button always takes a photo, whatever the messages say.
 // Tapping the picture focuses the camera there, where the camera can
 // (host.openCamera's focusAt); a ring shows the spot.
@@ -71,6 +74,15 @@ const PROBLEM_WORDS = {
   far: 'Move closer',
   cut: 'Move back: the whole page must fit',
   dark: 'More light is needed',
+};
+// What a camera that looks for the page itself is waiting for (host-contract.js, watch): the words, and the frame's state.
+const WAITS_FOR = {
+  looking: [PROBLEM_WORDS.none, 'looking'],
+  cut: [PROBLEM_WORDS.cut, 'problem'],
+  far: [PROBLEM_WORDS.far, 'problem'],
+  dark: [PROBLEM_WORDS.dark, 'problem'],
+  moving: ['Hold still', 'problem'],
+  focusing: ['Focusing…', 'problem'],
 };
 
 const SVG = 'http://www.w3.org/2000/svg';
@@ -134,6 +146,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     if (signal.aborted || typeof kept !== 'boolean') return;
     autoCapture = kept;
     showAuto();
+    if (camera && camera.auto) camera.auto(autoCapture);
   });
   const tip = element('p', 'muted scanner-camera-tip', retakeId
     ? 'The new photo replaces the old one once it is cleaned.'
@@ -293,7 +306,8 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     if (!closed) goTo(retakeAddress(), null, { replace: true });
   }
 
-  async function takePhoto() {
+  // byItself: Auto took it, not the round button (kept with the page, for the test log).
+  async function takePhoto(byItself = false) {
     if (taking || shutter.getAttribute('aria-disabled') === 'true') return;
     taking = true;
     shutter.setAttribute('aria-disabled', 'true');
@@ -309,6 +323,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       stillSince = 0;
       view.classList.remove('scanner-camera-flash');
       if (!closed) shutter.removeAttribute('aria-disabled');
+      sayWhatItWaitsFor();
     }
     try {
       // (a retake is one photo: the button waits until it is kept)
@@ -319,7 +334,8 @@ export function cameraScreen({ host, address, signal, cleaner }) {
         if (!photo || (closed && retakeId)) return;
         takenLock = true;
         const shot = photo.shot || null;
-        await keepPhoto(photo, () => ({ at, ready: readyAgain ?? performance.now() - pressed, kept: performance.now() - pressed, ...shot }));
+        await keepPhoto(photo, () => ({ at, ready: readyAgain ?? performance.now() - pressed, kept: performance.now() - pressed, byItself, ...shot }));
+        sayWhatItWaitsFor();
         if (camera && camera.testBuild && !closed) {
           const whole = performance.now() - pressed;
           const inSeconds = (milliseconds) => (milliseconds / 1000).toFixed(2);
@@ -380,10 +396,35 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     }
   }
 
+  // (a retake's page keeps its number, and the viewer opens as soon as the photo is kept)
+  function pageTaken() {
+    const count = piece && piece.pages ? piece.pages.length : 0;
+    return count && !retakeId ? `Page ${count} taken. Turn the page.` : 'Taken. Turn the page.';
+  }
+
   function say(words, kind) {
     message.textContent = words;
     message.hidden = !words;
     frame.dataset.state = kind;
+  }
+
+  // A camera that looks for the page itself: what it said last, in words. While a photo is being taken nothing is said.
+  let waitsFor = null;
+  function sayWhatItWaitsFor() {
+    if (closed || !waitsFor) return;
+    if (taking) say('', 'taken');
+    else if (waitsFor === 'ready') say(autoCapture ? 'Hold still…' : 'Ready', 'ready');
+    else if (waitsFor === 'taken') say(pageTaken(), 'taken');
+    else say(...WAITS_FOR[waitsFor]);
+  }
+
+  function hearCamera(heard) {
+    if (closed) return;
+    if (heard.waitsFor) {
+      waitsFor = heard.waitsFor;
+      sayWhatItWaitsFor();
+    }
+    if (heard.now && autoCapture && !document.hidden) takePhoto(true);
   }
 
   // The model's next look: the camera's small picture, handed to the worker (fast outline: as soon as it is free).
@@ -461,10 +502,9 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     }
     // The page just photographed is still there: wait for it to be turned.
     if (takenLock) {
-      const count = (piece && piece.pages ? piece.pages.length : 0);
       stillSince = 0;
       drawOutline(page.edge, 0);
-      say(count ? `Page ${count} taken. Turn the page.` : 'Taken. Turn the page.', 'taken');
+      say(pageTaken(), 'taken');
       return;
     }
     if (moved) {
@@ -493,13 +533,15 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     const waited = (now - stillSince) / HOLD_FOR;
     drawOutline(page.edge, waited);
     say('Hold still…', 'ready');
-    if (waited >= 1) takePhoto();
+    if (waited >= 1) takePhoto(true);
   }
 
   auto.addEventListener('click', () => {
     autoCapture = !autoCapture;
     stillSince = 0;
     showAuto();
+    if (camera && camera.auto) camera.auto(autoCapture);
+    sayWhatItWaitsFor();
     remember(host, 'cameraAuto', autoCapture);
   }, { signal });
 
@@ -528,7 +570,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   }, { signal });
   ring.addEventListener('animationend', () => { ring.hidden = true; }, { signal });
 
-  whenLifted(shutter, takePhoto, { signal });
+  whenLifted(shutter, () => takePhoto(), { signal });
   done.addEventListener('click', () => goTo(retakeId ? retakeAddress() : `/piece/${encodeURIComponent(pieceId)}`, null, { replace: Boolean(retakeId) }), { signal });
 
   // --- Opening the camera -------------------------------------------------------------
@@ -556,6 +598,10 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       if (camera.frame) {
         auto.hidden = false;
         looking = setInterval(look, LOOK_EVERY);
+      } else if (camera.watch) {
+        auto.hidden = false;
+        camera.watch(hearCamera);
+        camera.auto(autoCapture);
       }
     } else {
       // No camera to show here: the round button opens the phone's own camera instead.

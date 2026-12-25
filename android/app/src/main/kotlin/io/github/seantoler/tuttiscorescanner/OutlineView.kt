@@ -1,7 +1,8 @@
 // OutlineView.kt: the outline round the page, over the camera's picture and under the level guide (native plan, phase 3).
 // It draws what PageLooker found (the calming is done already: OutlineFollower) at every refresh of the screen, gliding from
-// one look to the next (OutlineGlide), and stops drawing once nothing moves. Its color and thickness come from the app's
-// style sheet (scanner.css, .scanner-camera-native).
+// one look to the next (OutlineGlide), and stops drawing once nothing moves. Before a photo takes itself the page fills with
+// color from its foot up (Doop frame 7b). Colors and thickness come from the app's style sheet (scanner.css,
+// .scanner-camera-native).
 
 package io.github.seantoler.tuttiscorescanner
 
@@ -11,12 +12,15 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.view.View
 import kotlin.math.max
+import kotlin.math.min
 
-class OutlineView(context: Context, color: Int, thickness: Float) : View(context) {
+class OutlineView(context: Context, color: Int, fillColor: Int, thickness: Float) : View(context) {
     private val glide = OutlineGlide()
     private var showing = false
     private var pictureWidth = 1
     private var pictureHeight = 1
+    private var filled = 0f
+    private var filledAt = 0.0
     private val path = Path()
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -24,17 +28,18 @@ class OutlineView(context: Context, color: Int, thickness: Float) : View(context
         strokeWidth = thickness * resources.displayMetrics.density
         this.color = color
     }
+    private val fill = Paint().apply { this.color = fillColor }
 
-    /**
-     * The outline as shares of the upright picture, or null for none; the picture's proportions; and when the camera's
-     * frame was there (seconds, on System.nanoTime's clock, which is the one the screen's refreshes are timed by too).
-     */
-    fun show(outline: FloatArray?, wide: Int, high: Int, frameAt: Double) {
-        if (outline == null && !showing) return
-        showing = outline != null
-        pictureWidth = wide
-        pictureHeight = high
-        glide.look(outline, frameAt, System.nanoTime() / 1e9, wide, high)
+    /** A look's answer, and how much of the page is to be filled, 0 to 1 (0 while Auto is off). */
+    fun show(look: Look, filled: Float) {
+        if (look.outline == null && !showing) return
+        showing = look.outline != null
+        pictureWidth = look.wide
+        pictureHeight = look.high
+        val now = System.nanoTime() / 1e9
+        glide.look(look.outline, look.frameAt, now, look.wide, look.high)
+        this.filled = filled
+        filledAt = now
         invalidate()
     }
 
@@ -48,13 +53,31 @@ class OutlineView(context: Context, color: Int, thickness: Float) : View(context
         val left = (width - wide) / 2
         val top = (height - high) / 2
         path.rewind()
+        var highest = Float.MAX_VALUE
+        var lowest = -Float.MAX_VALUE
         for (k in shares.indices step 2) {
             val x = left + shares[k] * wide
             val y = top + shares[k + 1] * high
+            highest = min(highest, y)
+            lowest = max(lowest, y)
             if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
         }
         path.close()
+        // (between two looks the color rises on at its own pace, so it doesn't climb in steps)
+        val rising = filled > 0 && filled < 1
+        val share = if (rising) min(1f, filled + (min(AHEAD, now - filledAt) / AutoShutter.HOLD).toFloat()) else filled
+        if (share > 0) {
+            canvas.save()
+            canvas.clipRect(0f, lowest - share * (lowest - highest), width.toFloat(), height.toFloat())
+            canvas.drawPath(path, fill)
+            canvas.restore()
+        }
         canvas.drawPath(path, line)
-        if (glide.moves(now)) postInvalidateOnAnimation()
+        if (rising || glide.moves(now)) postInvalidateOnAnimation()
+    }
+
+    private companion object {
+        /** The color rises on for so many seconds at most without a look. */
+        const val AHEAD = 0.15
     }
 }

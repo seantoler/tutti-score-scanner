@@ -15,8 +15,15 @@
 //   photo({ id })                answers { path, width, height } once that photo is written to the app's cache
 //   forget({ path })             the page has the photo: the file goes
 //   focusAt({ x, y })            focuses there (shares of the picture) for a moment; answers { worked }
+//   auto({ on })                 whether photos take themselves: then the page's outline fills with color before each one
 //   looks()                      how the looking for the page goes: { perSecond, milliseconds, found }, or {} before the first
 //   stop()                       closes the camera, once the photos being taken are written
+//
+// What it tells the page (addListener):
+//   view   { waitsFor }          what stands in the way of a photo, each time that changes: 'looking' (no page), 'taken' (this
+//                                page has its photo), 'cut', 'far', 'dark', 'moving', 'focusing', or 'ready'
+//   now    {}                    Auto: the page has been in view, still and in focus long enough. The page then asks for the
+//                                photo (shoot) as if the round button were pressed.
 //
 // A photo is the camera's full resolution, 4:3. It is taken at once when the picture is in focus; while the lens is
 // still moving it waits for it, a second at most (FOCUS_WAIT), since a blurred page is worth nothing.
@@ -98,12 +105,15 @@ class ScannerCameraPlugin : Plugin() {
     private val lookingThread = Executors.newSingleThreadExecutor()
     private var looking: ImageAnalysis? = null
     private var looker: PageLooker? = null
-    private var turning: OrientationEventListener? = null
+    private var leaning: OrientationEventListener? = null
     private var orientationBefore = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private val shots = HashMap<Int, Shot>()
     private var nextShot = 1
     private var closing = false
     private var hasFocus = false
+    private var auto = false
+    private var waitsFor = -1
+    private val turning by lazy { Turning(context) }
     @Volatile private var focusState: Int? = null
 
     private val folder get() = File(context.cacheDir, "camera-photos")
@@ -121,12 +131,14 @@ class ScannerCameraPlugin : Plugin() {
         val still = holder
         if (still != null && capture != null) {
             closing = false
+            waitsFor = -1
             still.visibility = View.VISIBLE
             put(call)
             return call.resolve(facts())
         }
         if (still != null) takeDown()
         closing = false
+        waitsFor = -1
         // Photos the page never took (the app was closed at that moment): old ones go.
         val hourAgo = System.currentTimeMillis() - 3_600_000
         folder.listFiles()?.filter { it.lastModified() < hourAgo }?.forEach { it.delete() }
@@ -225,7 +237,7 @@ class ScannerCameraPlugin : Plugin() {
         hasFocus = (lens.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f) > 0f
 
         // Held sideways, the photo is kept sideways up; flat above the page, it goes the way the screen does (PhotoTurn).
-        turning = object : OrientationEventListener(context) {
+        leaning = object : OrientationEventListener(context) {
             override fun onOrientationChanged(degrees: Int) {
                 capture?.let { it.targetRotation = PhotoTurn.of(degrees.takeIf { known -> known != ORIENTATION_UNKNOWN }, turn, it.targetRotation) }
             }
@@ -234,8 +246,9 @@ class ScannerCameraPlugin : Plugin() {
 
     // The camera's small frames, looked at for the page's outline.
     private fun lookForThePage(outline: OutlineView, turn: Int, fourToThree: AspectRatioStrategy): ImageAnalysis {
-        val watching = PageLooker(context.applicationContext) { points, wide, high, frameAt -> main.post { outline.show(points, wide, high, frameAt) } }
+        val watching = PageLooker(context.applicationContext, { turning.speed }, { !hasFocus || !lensMoves && focusState !in OUT_OF_FOCUS }) { look -> main.post { show(look, outline) } }
         looker = watching
+        turning.start()
         return ImageAnalysis.Builder()
             .setResolutionSelector(
                 ResolutionSelector.Builder()
@@ -250,10 +263,30 @@ class ScannerCameraPlugin : Plugin() {
             .also { it.setAnalyzer(lookingThread, watching) }
     }
 
+    // A look is done: the outline is drawn, and the page is told what is new.
+    private fun show(look: Look, outline: OutlineView) {
+        outline.show(look, if (auto) look.filled else 0f)
+        if (looker == null || closing) return
+        if (look.waitsFor != waitsFor) {
+            waitsFor = look.waitsFor
+            notifyListeners("view", JSObject().put("waitsFor", WAITS_FOR[waitsFor]))
+        }
+        if (auto && look.filled >= 1) notifyListeners("now", JSObject())
+    }
+
+    @PluginMethod
+    fun auto(call: PluginCall) {
+        activity.runOnUiThread {
+            auto = call.getBoolean("on") == true
+            looker?.waitAgain()
+            call.resolve()
+        }
+    }
+
     @PluginMethod
     fun looks(call: PluginCall) {
         val facts = looker?.facts ?: return call.resolve(JSObject())
-        call.resolve(JSObject().put("perSecond", facts.perSecond).put("milliseconds", facts.milliseconds).put("found", facts.found))
+        call.resolve(JSObject().put("perSecond", facts.perSecond).put("milliseconds", facts.milliseconds).put("found", facts.found).put("turning", turning.speed.toDouble()))
     }
 
     private fun screenTurn() = bridge.webView.display?.rotation ?: Surface.ROTATION_0
@@ -274,7 +307,7 @@ class ScannerCameraPlugin : Plugin() {
 
     private fun readOutline(from: JSObject?): OutlineView? {
         val line = color(from, "color") ?: return null
-        return OutlineView(context, line, from?.optDouble("thickness", 3.0)?.toFloat() ?: 3f)
+        return OutlineView(context, line, color(from, "fill") ?: Color.TRANSPARENT, from?.optDouble("thickness", 3.0)?.toFloat() ?: 3f)
     }
 
     // --- The box ---------------------------------------------------------------------------------
@@ -311,6 +344,7 @@ class ScannerCameraPlugin : Plugin() {
             val shot = Shot()
             shots[id] = shot
             val asked = SystemClock.elapsedRealtime()
+            looker?.photoTaken()
             onceInFocus(asked + FOCUS_WAIT) {
                 val focusWait = SystemClock.elapsedRealtime() - asked
                 photos.takePicture(writer, object : ImageCapture.OnImageCapturedCallback() {
@@ -347,10 +381,11 @@ class ScannerCameraPlugin : Plugin() {
         }
     }
 
+    private val lensMoves get() = focusState == CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN || focusState == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN
+
     // Waits while the lens is moving, until [latest]; then goes ahead.
     private fun onceInFocus(latest: Long, then: () -> Unit) {
-        val moving = focusState == CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN || focusState == CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN
-        if (hasFocus && moving && SystemClock.elapsedRealtime() < latest) main.postDelayed({ onceInFocus(latest, then) }, 30)
+        if (hasFocus && lensMoves && SystemClock.elapsedRealtime() < latest) main.postDelayed({ onceInFocus(latest, then) }, 30)
         else then()
     }
 
@@ -397,6 +432,7 @@ class ScannerCameraPlugin : Plugin() {
             val view = picture
             val open = camera
             if (view == null || open == null) return@runOnUiThread call.resolve(JSObject().put("worked", false))
+            looker?.waitAgain()
             val spot = view.meteringPointFactory.createPoint(
                 ((call.getDouble("x") ?: 0.5) * view.width).toFloat(),
                 ((call.getDouble("y") ?: 0.5) * view.height).toFloat(),
@@ -429,8 +465,9 @@ class ScannerCameraPlugin : Plugin() {
     }
 
     private fun takeDown() {
-        turning?.disable()
-        turning = null
+        leaning?.disable()
+        leaning = null
+        turning.stop()
         provider?.unbindAll()
         looking?.clearAnalyzer()
         looking = null
@@ -455,6 +492,10 @@ class ScannerCameraPlugin : Plugin() {
 
     private companion object {
         const val TAG = "ScannerCamera"
+        /** AutoShutter's answers, as the page hears them. */
+        val WAITS_FOR = listOf("looking", "taken", "cut", "far", "dark", "moving", "focusing", "ready")
+        /** The lens has stopped without finding a focus. */
+        val OUT_OF_FOCUS = listOf(CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED, CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED)
         const val JPEG_QUALITY = 95
         /** The small frames the outline is found in. */
         val FRAME = Size(640, 480)
