@@ -26,7 +26,7 @@
  * A vote can only outvote a minority: two lines of five at most. Where more than that share of a staff's
  * points (40 in 100) would be left out, the lines were not read as a staff at all (on a dim photo the tracing
  * can bunch all five onto one or two printed lines), and their vote means nothing: every point goes to the
- * fit, as before. On the test photos the two kinds lie far apart: a stray line costs a staff up to 25 in 100
+ * fit, as before (since Dec 25, 2026 such a staff is first read again, staff-comb.js). On the test photos the two kinds lie far apart: a stray line costs a staff up to 25 in 100
  * of its points, a staff that was not read 60 to 88 in 100 (docs/TEST-RESULTS.md, Dec 18, 2026).
  */
 export function staffShape(lines, middle, gap, fit) {
@@ -34,7 +34,7 @@ export function staffShape(lines, middle, gap, fit) {
   const voteCounts = points.left <= MOST_LEFT_OUT * points.allX.length;
   return voteCounts ? fit(points.X, points.Y) : fit(points.allX, points.allY);
 }
-const MOST_LEFT_OUT = 0.4;
+export const MOST_LEFT_OUT = 0.4;
 
 /* The traced points the curve is fitted to: every point of every line, in the order the engine always took them
  * (line by line), less the points of a line where the others outvote it, and less every point at a place where

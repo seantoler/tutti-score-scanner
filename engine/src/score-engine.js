@@ -17,9 +17,11 @@ import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './s
 import { findSheetEdges, beyondPaper, reachesPastPaper } from './sheet-edges.js';
 import { dilateMask, erodeMask, components, maxPool, grayDilate, boxBlur, bgRow } from './pixel-passes.js';
 import { trimStrokes } from './stroke-edges.js';
-import { marksAlongEdge } from './edge-marks.js';
+import { marksAlongEdge, nextToLetter } from './edge-marks.js';
+import { evenFoldShade } from './fold-shade.js';
 import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below } from './compiled-passes.js';
 import { staffShape } from './staff-shape.js';
+import { wasRead, readTogether } from './staff-comb.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
 
 const DPI = 300;
@@ -377,6 +379,14 @@ function endFit(yv, xv) {
   return extend(p, lo, hi);
 }
 
+// Where a traced staff lies: a_ and b_, the columns where it begins and ends; xm, the one halfway; om, its middle line's
+// height there; od, the distance between two of its lines.
+function placeOf(st) {
+  const a_ = median(st.map(l => l.x[0])), b_ = median(st.map(l => l.x[l.x.length - 1])), xm = (a_ + b_) / 2;
+  const o = st.map(l => interp(xm, l.x, l.y));
+  return { a_, b_, xm, om: median(o), od: median([o[1] - o[0], o[2] - o[1], o[3] - o[2], o[4] - o[3]]) };
+}
+
 function flattenPage(src, opt, log) {
   const { g, w, h, bgRaw, clips, junk, held, tinted, sure, bgD } = src;
   log('Finding staves');
@@ -397,6 +407,23 @@ function flattenPage(src, opt, log) {
     }
     staves.sort((a, b) => middle(a) - middle(b));
   }
+  // On a page from the model, a staff whose five lines were not read as a staff (dim light; the tracing went over to beams
+  // and slurs) is read again with its lines followed together (staff-comb.js). (opt.readAgain: false leaves it, for comparing)
+  if (opt.preflattened && opt.readAgain !== false && staves.length >= 2) {
+    const xm = w / 2, middle = st => interp(xm, st[2].x, st[2].y), read = staves.map(st => { const { om, od } = placeOf(st); return wasRead(st, om, od); });
+    // the page's line gap, from the staves that were read
+    const gapsRead = staves.filter((_, k) => read[k]).map(st => placeOf(st).od), usual = gapsRead.length ? median(gapsRead) : d;
+    const unread = read.filter(was => !was).length; let again = 0;
+    for (let k = 0; k < staves.length; k++) {
+      if (read[k]) continue;
+      const lines = readTogether(g, junk, w, h, xm, placeOf(staves[k]).om, usual); if (!lines) continue;
+      // (not the staff above or below, which has its own lines)
+      if (staves.some((other, i) => i !== k && Math.abs(middle(other) - middle(lines)) < 4 * usual)) continue;
+      staves[k] = lines; again++;
+    }
+    if (unread) log(`Staves not read at first: ${unread}, read again: ${again}`);
+    staves.sort((a, b) => middle(a) - middle(b));
+  }
   // opt.preflattened: a flattening model has already unrolled the whole sheet. The staff lines then only
   // do fine straightening up and down; the page keeps the model's own width, edges and proportions, so a
   // staff that was traced badly (dim light, a hand) cannot cut the page short or change its size. A page
@@ -407,8 +434,7 @@ function flattenPage(src, opt, log) {
   log('Measuring the page curve');
   const curves = [], xl = [], xr = [], ym = [], sXL = [], sXR = [], sYM = [];
   for (const st of staves) {
-    const a_ = median(st.map(l => l.x[0])), b_ = median(st.map(l => l.x[l.x.length - 1])), xm = (a_ + b_) / 2;
-    const o = st.map(l => interp(xm, l.x, l.y)), om = median(o), od = median([o[1] - o[0], o[2] - o[1], o[3] - o[2], o[4] - o[3]]);
+    const { a_, b_, xm, om, od } = placeOf(st);
     const X = [], Y = [];
     st.forEach((l, i) => { const off = om + (i - 2) * od; for (let k = 0; k < l.x.length; k++) { X.push(l.x[k]); Y.push(l.y[k] - off); } });
     // On a page from the model, the five lines first settle among themselves what the staff's shape is, so that
@@ -559,6 +585,7 @@ function flattenPage(src, opt, log) {
     }
   }
   }
+  const endsAtFold = { left: false, right: false };   // the sides where the page as kept ends at the binding (set once they are known)
   // Everything from the drawn page to the clean one. It is a function so that it can be run again on the
   // page drawn once from the photo (below); with no opt.source it runs once, as it always did.
   //   working   true for the working copy: the page drawn from the flat picture, which is never shown and
@@ -707,12 +734,16 @@ function flattenPage(src, opt, log) {
     const mk = below(v, 200), firstMark = mk.indexOf(1), firstRow = firstMark < 0 ? HT : (firstMark / OW) | 0, lastRow = firstMark < 0 ? -1 : (mk.lastIndexOf(1) / OW) | 0;
     const E = components(mk, OW, HT), edge = Math.round(0.4 * DPI);
     const wipe = k => { const [bx0, by0, bx1, by1] = E.boxes[k]; for (let y = by0; y <= by1; y++) for (let i = y * OW + bx0, last = y * OW + bx1; i <= last; i++) if (E.lab[i] === k) v[i] = 255; };
-    for (const k of marksAlongEdge(E, bad, OW, HT)) wipe(k);   // slivers of the paper's own edge (edge-marks.js)
+    const wiped = new Set(marksAlongEdge(E, bad, OW, HT));
+    for (const k of wiped) wipe(k);   // slivers of the paper's own edge (edge-marks.js)
     for (let k = 1; k <= E.n; k++) {
       const [bx0, by0, bx1, by1] = E.boxes[k];
       if (!(bx1 < edge || bx0 >= OW - edge || by1 < firstRow + edge || by0 > lastRow - edge)) continue;
       let sum = 0; for (let y = by0; y <= by1; y++) for (let i = y * OW + bx0, last = y * OW + bx1; i <= last; i++) if (E.lab[i] === k) sum += v[i];
       const gray = sum / E.areas[k] >= 140, atSide = bx0 <= 2 || bx1 >= OW - 3;
+      // (at a fold the page ends close beside the print: a pale mark there that stands next to a letter, on its line, is the
+      // end of a word that runs into the shade, not a fingertip)
+      if (gray && !atSide && ((endsAtFold.left && bx1 < edge) || (endsAtFold.right && bx0 >= OW - edge)) && nextToLetter(E, k, wiped)) continue;
       if (gray || atSide) wipe(k);
     }
   }
@@ -796,8 +827,8 @@ function flattenPage(src, opt, log) {
         if (opt.edges !== false) {
           // where this page's print is in the photo: the lines' places; across, out from their middle only as far as they
           // run without a wide gap (a line of words found on the facing page's strip, beyond the fold, is left out)
-          const xs = [], ys = [];
-          for (const points of [...evidence.level, ...evidence.upright]) for (let k = 0; k < points.length; k += 2) { xs.push(points[k]); ys.push(points[k + 1]); }
+          const xs = [], ys = [], places = [];
+          for (const points of [...evidence.level, ...evidence.upright]) for (let k = 0; k < points.length; k += 2) { xs.push(points[k]); ys.push(points[k + 1]); places.push(points[k], points[k + 1]); }
           const reachOf = (values, gap) => {
             values.sort((a, b) => a - b); if (!values.length) return [0, -1];
             let low = values.length >> 1, high = low;
@@ -805,7 +836,7 @@ function flattenPage(src, opt, log) {
             while (high < values.length - 1 && values[high + 1] - values[high] < gap) high++;
             return [values[low], values[high]];
           };
-          const [x0, x1] = reachOf(xs, 0.03 * photo.w), print = { x0, y0: Math.min(...ys), x1, y1: Math.max(...ys) };
+          const [x0, x1] = reachOf(xs, 0.03 * photo.w), print = { x0, y0: Math.min(...ys), x1, y1: Math.max(...ys), places };
           if (print.x1 > print.x0) {
             paperEdges = edgesSeen = findSheetEdges(photo.gray, photo.w, photo.h, print);
             log(`Paper's edges: ${['top', 'bottom', 'left', 'right'].map(side => `${side} ${paperEdges[side] ? paperEdges[side].kind : 'not found'}`).join(', ')}`);
@@ -849,6 +880,9 @@ function flattenPage(src, opt, log) {
     }
     const through = straightFromPhoto || { toPhoto: opt.source.map, flat: { w, h, junk, clips, cutTop, cutBot } };
     const drawn = drawOnce({ photo, toPhoto: through.toPhoto, toFlat: pageToFlat, flat: through.flat });
+    // the paper's own darkening where it rolls into the binding is evened out first (fold-shade.js; opt.foldShade: false leaves it, for comparing)
+    const foundEdges = straightened && straightened.paperEdges;
+    if (foundEdges && opt.foldShade !== false) for (const side of ['left', 'right']) if (foundEdges[side] && foundEdges[side].kind === 'fold') { endsAtFold[side] = true; log(`Shade in the fold (${side}): ${evenFoldShade(drawn.out, drawn.bad, OW, HT, side)} places evened out`); }
     v = cleanUp(drawn.out, drawn.bad, drawn.clipOut);
     // opt.keepColor (a trial, docs/TEST-RESULTS.md): printed tints and pictures, found on the finished page and
     // drawn from the photo in color, to be laid over the black-and-white page (color-layer.js)
@@ -1043,8 +1077,12 @@ function detectLayout(rgba, w, h) {
   const dens = (x0, x1) => { let s = 0, c = 0; for (let y = 0; y < H; y++) { if (!inStaff[y]) continue; const o = y * W; for (let x = x0; x < x1; x++) { if (S.hl[o + x]) continue; s += S.ink[o + x]; c++; } } return c ? s / c : 0; };
   const dl = dens(main.a + inner, main.a + inner + band), dr = dens(main.b - inner - band, main.b - inner);
   const up = whichWayUp(S, main.a, main.b);
-  // Staff by staff when enough staves could be read; otherwise the old whole-band comparison.
-  const flip = up.staves >= 3 ? up.score < 0 : dr > dl * 1.15;
+  // A photo whose staff lines already run across it is taken to be the right way up, as the camera held it: the top of the
+  // frame is the top of the page. It is only turned over when the staves say so all but together. (Dec 24, 2026: three of
+  // four iPad photos were turned over on the word of 3 staves in 5, 5 in 7 and 3 in 4. Of 126 test photos the two really
+  // upside down had every staff against them, 8 and 12; the worst upright one had 3 in 4, a score of -0.5. Halfway between.)
+  // A photo lying on its side has no top to go by: there the staves decide, or the whole band where few could be read.
+  const flip = rot === 0 ? up.staves >= 3 && up.score <= -0.75 : up.staves >= 3 ? up.score < 0 : dr > dl * 1.15;
   // The band of long staff lines begins after the clef, key and time signature;
   // the staves followed above show where they really begin and end.
   if (up.staves >= 3) { main.a = Math.min(main.a, Math.round(up.start)); main.b = Math.max(main.b, Math.round(up.end) + 1); }

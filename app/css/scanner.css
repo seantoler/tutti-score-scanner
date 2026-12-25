@@ -1565,6 +1565,12 @@
   max-width: var(--page-width);
 }
 
+/* On its own the scanner has the page to itself: all of it, in the middle (as a module it keeps to
+   Settings' column, above). On an iPad the narrower column stood at the left with a wide gap at the right. */
+.standalone-page .score-scanner {
+  max-width: none;
+}
+
 /* Shown only when the scanner can't start, with the reason. */
 .standalone-start-problem {
   color: var(--color-error);

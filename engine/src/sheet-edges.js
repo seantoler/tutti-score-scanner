@@ -32,6 +32,9 @@ const LEAST_SHARE = 0.35;   // a side is found when at least this share of its r
 const LEAST_SPAN = 0.5;     // ...over at least this share of the print's height (or width)
 const OFF_CURVE = 3;        // small pixels: a place this far from its side's curve is not on it
 const CLEAR_OF_PRINT = 0.005; // an edge or fold lies outside the print by at least this share of the photo's width
+const CLEAR_OF_OUTLINE = -OFF_CURVE; // the same for a fold looked for close beside the print's own outline: it may touch the outline, within
+                            // the error both are measured with (one reading of a line's end, a pixel too far, undid a clear fold)...
+const ROLLED = 0.14;        // ...where the page's own side must be darker than the facing page by this share of the paper
 // A fold that shows only as a crease (no shadow): looked for band by band down the page, beside the print on a side
 // where no edge was found, as the first place where the paper is darker all the way down the band than just
 // either side of it (the middle value down the band: a column of side text, broken into letters, does not darken it).
@@ -55,6 +58,9 @@ const TABLE_OUT = 45, TABLE_ALONG = 30, TABLE_DARK = 0.95;
 const TABLE_SEEN = 26;      // ...and at least this many places of the patch are in the photo (two rows of it)
 
 /* gray: Uint8Array, w x h (the upright photo). print: { x0, y0, x1, y1 }, where the print is in the photo.
+ * print.places ([x, y, ...], optional): places the print reaches. With them the fold is looked for beside the print's own
+ * outline too: on a page that leans in the photo, the fold beside the title can lie farther in than the music at the foot
+ * of the page reaches (Dec 25, 2026).
  * Returns { top, bottom, left, right }: for each side null, or { kind: 'edge' | 'fold', points: [x, y, ...] }
  * (places in the photo, along the side, about every 8 photo pixels). */
 export function findSheetEdges(gray, w, h, print) {
@@ -115,13 +121,19 @@ export function findSheetEdges(gray, w, h, print) {
     bottom: { rows: false, from: box.y1 + 2, to: sh - 1 },
   };
   const out = {};
+  const outline = print.places ? printOutline(print, box) : null;
   // a crease, band by band: { along (the band's middle row), at (its column) } for each band where one shows
-  const creaseOf = name => {
-    const outward = name === 'left' ? -1 : 1, from = name === 'left' ? box.x0 - 3 : box.x1 + 3, reach = Math.round(CREASE_REACH * sw), places = [];
+  //   close: looked for close beside the print's own outline, and only where the page rolls down into the binding: its own
+  //          side is shaded, and the facing page beyond is lighter by ROLLED. (A brace or a barline printed there has the
+  //          same paper on both sides.) Otherwise: past the farthest the print reaches anywhere on that side.
+  const creaseOf = (name, close) => {
+    const outward = name === 'left' ? -1 : 1, reach = Math.round(CREASE_REACH * sw), places = [];
     const height = (box.y1 - box.y0) / BANDS;
     for (let band = 0; band < BANDS; band++) {
       const y0 = Math.round(box.y0 + band * height), y1 = Math.round(box.y0 + (band + 1) * height);
-      const profile = [];
+      // (close: read from a little inside the print's outline, so that a fold beside the music has paper on both sides to be
+      // told by; only what lies clear of the outline can be the fold)
+      const from = close ? Math.round(outline[name]((y0 + y1) / 2)) + outward * (3 - CREASE_SIDE) : name === 'left' ? box.x0 - 3 : box.x1 + 3, profile = [];
       for (let d = 0; d <= reach; d++) {
         const x = from + outward * d; if (x < 0 || x >= sw) break;
         const column = []; for (let y = y0; y < y1; y++) column.push(small[y * sw + x]);
@@ -135,6 +147,7 @@ export function findSheetEdges(gray, w, h, print) {
         const rise = profile[d + 2] - profile[d - 2], steepest = d >= 3 && d + 3 < profile.length && Math.abs(rise) >= Math.abs(profile[d + 1] - profile[d - 3]) && Math.abs(rise) >= Math.abs(profile[d + 3] - profile[d - 1]);
         // (a step: the brightness changes here, by most of the difference between the two sides, and they stay apart)
         const step = steepest && Math.abs(after - before) >= STEP && Math.abs(rise) >= 0.6 * Math.abs(after - before) && Math.sign(rise) === Math.sign(after - before);
+        if (close && after - before < ROLLED) continue;
         if (dip || step) { places.push({ along: (y0 + y1) / 2, at: from + outward * d, band }); d += 2; }
       }
     }
@@ -143,8 +156,8 @@ export function findSheetEdges(gray, w, h, print) {
   // a crease-fold on a side: every band offers its places (the fold, but also side text, the facing page's print);
   // the fold is the straight run through places of at least LEAST_BANDS bands, the one nearest the print; then a
   // gentle curve through its places, and row by row the darkest place near that curve in the full photo
-  const creaseFold = name => {
-    const all = creaseOf(name), outward = name === 'left' ? -1 : 1;
+  const creaseFold = (name, close = false) => {
+    const all = creaseOf(name, close), outward = name === 'left' ? -1 : 1;
     if (new Set(all.map(p => p.band)).size < LEAST_BANDS) return null;
     let best = null;
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
@@ -165,7 +178,7 @@ export function findSheetEdges(gray, w, h, print) {
     if (new Set(places.map(p => p.band)).size < LEAST_BANDS) return null;
     // ...and the fold lies wholly beyond the print
     const printSide = name === 'left' ? box.x0 : box.x1;
-    for (let y = box.y0; y <= box.y1; y += 4) if ((curve(y) - printSide) * outward < CLEAR_OF_PRINT * sw) return null;
+    for (let y = box.y0; y <= box.y1; y += 4) if ((close ? (curve(y) - outline[name](y)) * outward < CLEAR_OF_OUTLINE : (curve(y) - printSide) * outward < CLEAR_OF_PRINT * sw)) return null;
     const points = [];
     for (let y = box.y0 * SMALL; y <= box.y1 * SMALL; y += 8) {
       const centre = curve(y / SMALL) * SMALL + SMALL / 2; let best = NaN, lowest = Infinity;
@@ -175,14 +188,18 @@ export function findSheetEdges(gray, w, h, print) {
         if (sum < lowest) { lowest = sum; best = x; }
       }
       // (a row where the darkest place is far from the curve, or as dark as ink or a finger, says nothing)
-      if (Number.isFinite(best) && Math.abs(best - centre) <= 1.5 * SMALL && lowest / 21 > 0.6 * paper) points.push(best, y);
+      // (close: the curve runs along the step up to the facing page, a little beyond the darkest line)
+      if (Number.isFinite(best) && Math.abs(best - centre) <= (close ? 2 : 1.5) * SMALL && lowest / 21 > 0.6 * paper) points.push(best, y);
     }
     return points.length >= 24 ? { kind: 'fold', points } : null;
   };
   // on the left and right, the fold first: beyond a fold lies the facing page, whose own far edge must not be taken
   // for this page's. A book has one fold: when both sides seem to show one (the other is then a shaded box or margin),
   // the fold is the one with the more paper beyond it, the facing page
-  const folds = { left: creaseFold('left'), right: creaseFold('right') };
+  // (close beside the print first: what is found there has the stronger evidence, and what the wider search finds on the same
+  // side may be a mark out on the facing page)
+  const foldAt = name => (outline && creaseFold(name, true)) || creaseFold(name);
+  const folds = { left: foldAt('left'), right: foldAt('right') };
   if (folds.left && folds.right) {
     const paperBeyond = name => {
       const fold = folds[name], outward = name === 'left' ? -1 : 1; let count = 0;
@@ -239,6 +256,33 @@ export function findSheetEdges(gray, w, h, print) {
     out[name] = points.length >= 12 ? { kind, points } : null;
   }
   return out;
+}
+
+// The print's outline on the left and the right: { left(y), right(y) }, in small pixels. A band around the places the print
+// reaches, drawn tight (their convex hull): between two systems it runs straight from the end of the one to the end of the
+// other.
+function printOutline(print, box) {
+  const places = [];
+  for (let k = 0; k < print.places.length; k += 2) {
+    const x = print.places[k], y = print.places[k + 1];
+    if (x >= print.x0 && x <= print.x1 && y >= print.y0 && y <= print.y1) places.push([y / SMALL, x / SMALL]);
+  }
+  if (places.length < 3) return { left: () => box.x0, right: () => box.x1 };
+  places.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const side = outward => {
+    const hull = [];
+    for (const [y, x] of places) {
+      // (a corner that the straight line past it already covers is left out)
+      while (hull.length >= 2) { const [ya, xa] = hull[hull.length - 2], [yb, xb] = hull[hull.length - 1]; if (((xb - xa) * (y - ya) - (x - xa) * (yb - ya)) * outward > 0) break; hull.pop(); }
+      if (hull.length === 1 && hull[0][0] === y) { if ((x - hull[0][1]) * outward > 0) hull[0] = [y, x]; } else hull.push([y, x]);
+    }
+    return y => {
+      if (y <= hull[0][0]) return hull[0][1];
+      for (let k = 1; k < hull.length; k++) if (y <= hull[k][0]) { const [ya, xa] = hull[k - 1], [yb, xb] = hull[k]; return yb > ya ? xa + (xb - xa) * (y - ya) / (yb - ya) : xb; }
+      return hull[hull.length - 1][1];
+    };
+  };
+  return { left: side(-1), right: side(1) };
 }
 
 // The quadratic that best fits values at places (least squares): value(place), or null.

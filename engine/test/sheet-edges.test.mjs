@@ -47,6 +47,32 @@ test('the cut edges against the table, and the fold as a crease, are found where
   near(edges.right.points, 0, (x, y) => foldAt(y), 4);
 });
 
+test('on a page that leans, the fold close beside the music is found along the print\'s own outline', () => {
+  // The first iPad photos (Dec 24, 2026): the page leaned, so the fold beside the title lay farther in than the music at
+  // the foot of the page reached, and the fold was not found at all.
+  // rolled: the page darkens as it rolls down to the fold. Without it, a printed brace stands there instead, on flat paper.
+  const leaning = rolled => {
+    const gray = new Uint8Array(W * H).fill(40), foldAt = y => 1300 + 0.06 * (y - 1000), places = [];
+    for (let y = 150; y < 1850; y++) for (let x = 200; x < 1550; x++) {
+      const inside = foldAt(y) - x;
+      gray[y * W + x] = !rolled ? 222 : inside < 0 ? Math.min(222, 145 - inside * 10) : 225 - Math.max(0, 50 - inside) * 1.6;
+      if (!rolled && inside > -4 && inside < 4) gray[y * W + x] = 170;
+    }
+    for (let y = 300; y < 1700; y += 40) {
+      const end = Math.round(foldAt(y)) - 28;   // (the staves end this close to the fold)
+      for (let x = 320; x < end; x++) for (let t = 0; t < 3; t++) gray[(y + t) * W + x] = 30;
+      places.push(320, y, end, y);
+    }
+    const box = { x0: 320, y0: 300, x1: Math.round(foldAt(1660)) - 28, y1: 1662 };
+    return { found: findSheetEdges(gray, W, H, { ...box, places }).right, foldAt };
+  };
+  const { found, foldAt } = leaning(true);
+  assert.equal(found && found.kind, 'fold');
+  near(found.points, 0, (x, y) => foldAt(y), 8);
+  const brace = leaning(false).found;
+  assert.notEqual(brace && brace.kind, 'fold', 'a line printed beside the music was taken for the fold');
+});
+
 test('a fold that shows only as a step in brightness is found too', () => {
   const { gray, foldAt } = photo({ foldKind: 'step', finger: false });
   const edges = findSheetEdges(gray, W, H, print);

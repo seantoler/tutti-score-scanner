@@ -9,6 +9,7 @@
  * No dependencies; safe in a worker.
  */
 const ALONG_EDGE = 10;   // pixels (0.85 mm at 300 dpi)
+const LETTER = 70;       // pixels (6 mm at 300 dpi): a letter or a bracket in a line of words is no taller
 const TOUCHING = 3;      // pixels: a blurred edge is this far from the mark it leaves
 
 /* marks: the page's marks (pixel-passes.js, components). beyond: 1 where the page is drawn as plain paper. w x h both.
@@ -31,4 +32,19 @@ export function marksAlongEdge(marks, beyond, w, h) {
   };
   for (let k = 1; k <= marks.n; k++) if (alongEdge(k)) found.push(k);
   return found;
+}
+
+/* Whether mark k, no taller than LETTER, stands next to a letter, on its line: another mark of about its height or less than three times it, level
+ * with at least half of it, no farther away than half its own height (letters of a word stand closer than that).
+ * leftOut: numbers of marks that don't count (already known not to be print). */
+export function nextToLetter(marks, k, leftOut) {
+  const [x0, y0, x1, y1] = marks.boxes[k], tall = y1 - y0 + 1; if (tall < 8 || tall > LETTER) return false;   // (a speck is no letter; nor is a strip of shade)
+  for (let other = 1; other <= marks.n; other++) {
+    if (other === k || leftOut.has(other)) continue;
+    const [ox0, oy0, ox1, oy1] = marks.boxes[other], otherTall = oy1 - oy0 + 1;
+    if (otherTall < 0.4 * tall || otherTall > 3 * tall) continue;
+    if (Math.min(y1, oy1) - Math.max(y0, oy0) + 1 < 0.5 * Math.min(tall, otherTall)) continue;
+    if (Math.max(ox0 - x1, x0 - ox1) <= tall / 2) return true;
+  }
+  return false;
 }

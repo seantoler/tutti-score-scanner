@@ -72,6 +72,16 @@ test('an upside-down photo is turned the right way up', () => {
   assert.equal(detectLayout(upsideDown.rgba, upsideDown.width, upsideDown.height).rot, 180);
 });
 
+test('an upright photo stays as it was taken when the staves are of two minds', () => {
+  // Three of Sean's first four iPad photos (Dec 24, 2026) were turned over on the word of 3 or 4 staves against 1 or 2.
+  // Two pages in one picture, the lower one standing on its head: some staves say one thing, some the other.
+  const upright = smallFakePhoto(), upsideDown = turnClockwise(turnClockwise(upright));
+  for (const [upper, lower] of [[upright, upsideDown], [upsideDown, upright]]) {
+    const rgba = new Uint8Array(upper.rgba.length * 2); rgba.set(upper.rgba); rgba.set(lower.rgba, upper.rgba.length);
+    assert.equal(detectLayout(rgba, upper.width, upper.height * 2).rot, 0);
+  }
+});
+
 test('the clef, not how busy each end is, tells which way up', () => {
   // Real photos (Nov 30, 2026) showed that comparing how much ink sits at each
   // end of the staves is easily fooled. The clef sticks out above and below
