@@ -1767,3 +1767,22 @@ Two pages read worse by more than 0.7 px: dec22-piano p. 4 (0.9 to 1.3 px, two m
 **The app's screens** stood left of the middle on the iPad, in a column as narrow as Tutti Studio's Settings. On its own the scanner now fills the page.
 
 **Sideways books (Piano Adventures Primer), tried on a made-up one** (the top of a real page's photo): it comes through the right way up, but small in the middle of an upright 9 x 12 sheet, and its staves are not read, so they stay a little bent. It needs a sheet of its own shape and real photos to work with. **Still to be done.**
+
+## Dec 25, 2026: books whose pages are wider than tall (Piano Adventures Primer)
+
+Sean's seven iPad photos (test-photos/primer-ipad: pages 10, 11, 12, 42 three times, and 43, each with part of the facing page). In build 31 two pages came out sideways, three lost their right half, the colored grounds were gone, and all lay small on an upright sheet.
+
+**What was wrong, and what is done now**
+
+- **The sheet.** Every page was set on 9 x 12 upright. A page wider than tall now gets 12 x 9 (`sheet-size.js`): in the PDF, the viewer and the page tiles. A piece may hold both kinds.
+- **The facing page.** The flattening model took the page and the strip beside it for one sheet. The fold is now found on a small flat copy as the one line that runs the whole height with plain paper on both sides (`open-book.js`). Its average mark, 0 to 1, on these photos: folds 0.93 to 0.99, every other line 0.83 at most; the bar is 0.88. The model then looks again at that page alone.
+- **Both pages whole in one photo** come out as two pages. Tried on one photo put together from two of Sean's, not yet on a real one.
+- **Sideways.** Pages without staves were turned by scraps of line in piano keys and boxes: 5 to 664 pixels of line in our photos, where the least real music lying on its side has 24,835. Below about 3,000 a photo is now taken as the camera held it.
+- **Colored grounds** that reach the paper's edge were erased as a hand. A ground has letters standing in it: 18 to 206 on these pages. On all the other 169 pages the colored things (fingers, clips) have 6 at most, nearly all none; the bar is 10 (`written-tints.js`). Never judged by color.
+- **Print in the side margins** that is thick but stands clear of the paper's side is kept now: QR codes, and in other books the big unit number and the end of a picture. Punched holes and shadows still go.
+
+**Before and after, all 169 pages of the other photos, every changed page looked at:** 164 unchanged. dec22-piano p. 1 has its big “5” back, p. 7 the end of its picture; rubank-8 p. 2 loses a black line at its foot; piano1 p. 1 differs in ways the eye can't see. where-are-you-christmas p. 3, a badly blurred photo, comes out a little different and as unreadable as before. No print lost, and punched holes still go.
+
+`check` 10 of 10, `check:model` 12 of 12, `check:ruler` 24 of 25 with no new miss. Tests: 9 new.
+
+**Still so:** small print right in the fold (a page's code number) can be lost; the ground's edge beside the fold stays a little curved on a page without staves (p. 12).

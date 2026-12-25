@@ -766,6 +766,15 @@
   object-fit: contain;
 }
 
+/* A page wider than tall (a sideways book), standing on the same line as the upright ones beside it. */
+.score-scanner .scanner-page-picture[data-wide="true"] {
+  aspect-ratio: 4 / 3;
+}
+
+.score-scanner .scanner-page-tile:has(> .scanner-page-picture[data-wide="true"]) {
+  align-self: end;
+}
+
 /* A photo not cleaned yet fills its box. */
 .score-scanner .scanner-page-picture[data-shows="photo"] img {
   object-fit: cover;

@@ -6,7 +6,7 @@
  *   scanner - raw images from an overhead book scanner (CZUR): two-page spreads, darker lines
  * Both were tested blind against CZUR's and vFlat's own processing in Nov 2026 (see docs/TEST-RESULTS.md).
  */
-import { columnMap } from './page-map.js';
+import { columnMap, columnMapAt, gridMapAt } from './page-map.js';
 import { drawOnce, grayOf } from './render.js';
 import { findLines } from './find-lines.js';
 import { solveCorrection, correctedMap } from './solve-page.js';
@@ -14,6 +14,7 @@ import { findWordLines } from './word-lines.js';
 import { letterLeans } from './letter-lean.js';
 import { cameraRespacing } from './page-model.js';
 import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './sheet-model.js';
+import { writtenRuns, groundInPhoto } from './written-tints.js';
 import { findSheetEdges, beyondPaper, reachesPastPaper } from './sheet-edges.js';
 import { dilateMask, erodeMask, components, maxPool, grayDilate, boxBlur, bgRow } from './pixel-passes.js';
 import { trimStrokes } from './stroke-edges.js';
@@ -145,6 +146,10 @@ function floodFromBorder(m, w, h) {
 }
 // The sheet's sides, for the color trial: this share of the width (and of the height) from each edge.
 const SIDE_SHARE = 22 / 675, END_SHARE = 6 / 900;
+// A thick dark thing beside the music that fills less than this share of the box round it is broken up inside: a QR code (about
+// half; a punched hole, a full round, fills 0.78).
+const BROKEN_UP = 0.68;
+const SMALLEST_HOLE = 0.16;   // inches: a full thing smaller than this is no punched hole (a quarter inch) either, but a QR code's corner
 // How far past the paper's edge or the fold (a share of the photo's width) a colored thing must reach to be taken
 // for a hand: well past the few pixels by which an edge is found.
 const PAST_PAPER = 0.01;
@@ -153,6 +158,19 @@ const PAST_PAPER = 0.01;
 // the largest by TINT of it; looked at every TINT_STEP-th pixel; followed at most TINT_REACH (a share of the flat
 // picture's width) beyond the thing's own box.
 const TINT = 0.12, TINT_LIGHT = 0.2, TINT_STEP = 3, TINT_REACH = 0.15;
+// The paper's color (its red, green and blue). usual: that of the bright, uncolored places of the picture. On a page printed
+// on a pale ground most of the way across, that is the ground's color. Ink only takes light away, so white paper is the
+// brightest there is in each of red, green and blue: where those brightest values, one place in twenty, stand to each other
+// otherwise than the usual ones do, the usual color was a ground's, and theirs is the paper's.
+const OFF_WHITE = 0.06;
+function paperColor(rgba, W, x0, w, h, usual) {
+  const seen = [0, 1, 2].map(() => new Uint32Array(256)); let count = 0;
+  for (let y = 0; y < h; y += 7) for (let x = 0; x < w; x += 7) { const o = (y * W + x0 + x) * 4; for (let c = 0; c < 3; c++) seen[c][rgba[o + c]]++; count++; }
+  const brightest = seen.map(list => { let value = 255; for (let above = 0; value > 1 && (above += list[value]) < 0.05 * count; value--); return value; });
+  const share = color => { const mean = (color[0] + color[1] + color[2]) / 3; return color.map(value => value / mean); };
+  const is = share(usual), should = share(brightest), off = Math.max(...is.map((value, c) => Math.abs(value - should[c])));
+  return off > OFF_WHITE ? brightest : usual;
+}
 // Where a held colored thing runs on to, through tinted pixels: every place reached, on the flat picture, and
 // whether it runs on to the flat picture's own side (what was seen of the sheet ends there, and the thing goes on).
 function runsOn(thing, tinted, w, h) {
@@ -197,10 +215,43 @@ function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
   const clips = new Uint8Array(n);
   const bgD = dilateMask(bgRaw, w, h, 22);
   const held = [];   // (colored things clear of the sides, kept as print for now: keepPrint below)
-  let tinted = null, sure = null;
+  let tinted = null, sure = null, grounds = null;
   if (eraseColor) {
     const op = dilateMask(erodeMask(col, w, h, 2), w, h, 2);
     const C = components(op, w, h);
+    // where the flat picture is tinted at all, against the paper's own color (every TINT_STEP-th pixel): a finger's
+    // whole length, of any skin, shows some color against white paper even where it is too dim or too pale to count
+    // as colored above; the paper, the gutter's gray shadow and black print do not
+    if (pre && C.areas.some(area => area >= 4000)) {
+      let usual = 0; { const hist = new Uint32Array(256); for (let i = 0; i < n; i += 7) hist[g[i]]++; for (let c = 0, half = n / 14; usual < 255 && (c += hist[usual]) < half; usual++); }
+      const paper = [0, 0, 0]; let papers = 0;
+      for (let i = 0; i < n; i += 53) if (!col[i] && g[i] >= 0.85 * usual) { const y = (i / w) | 0, si = (y * W + x0 + i - y * w) * 4; paper[0] += rgba[si]; paper[1] += rgba[si + 1]; paper[2] += rgba[si + 2]; papers++; }
+      if (papers) {
+        const cw = Math.ceil(w / TINT_STEP), ch = Math.ceil(h / TINT_STEP), grid = new Uint8Array(cw * ch);
+        const [pr, pg, pb] = paperColor(rgba, W, x0, w, h, paper.map(sum => sum / papers)).map(value => 1 / value);
+        for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
+          const si = (cy * TINT_STEP * W + x0 + cx * TINT_STEP) * 4, r = rgba[si] * pr, gg = rgba[si + 1] * pg, b = rgba[si + 2] * pb;
+          const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+          grid[cy * cw + cx] = mx > TINT_LIGHT && mx - mn > TINT * mx ? 1 : 0;
+        }
+        tinted = { grid, cw, ch, step: TINT_STEP };
+      }
+    }
+    // A colored ground with words printed on it (written-tints.js) is print, wherever it reaches: nothing of it is erased here,
+    // and what of it lies past the paper's edge or the fold goes with all that lies there (beyondPaper, sheet-edges.js).
+    const ground = new Uint8Array(C.n + 1);
+    if (tinted) {
+      grounds = writtenRuns(g, w, h, tinted); const { lab, written } = grounds;
+      if (written.includes(1)) for (let k = 1; k <= C.n; k++) {
+        if (C.areas[k] < 4000) continue;
+        const [bx0, by0, bx1, by1] = C.boxes[k]; let on = 0, all = 0;
+        for (let y = Math.ceil(by0 / TINT_STEP) * TINT_STEP; y <= by1; y += TINT_STEP) for (let x = Math.ceil(bx0 / TINT_STEP) * TINT_STEP; x <= bx1; x += TINT_STEP) {
+          if (C.lab[y * w + x] !== k) continue;
+          all++; if (written[lab[y / TINT_STEP * tinted.cw + x / TINT_STEP]]) on++;
+        }
+        if (on > all / 2) ground[k] = 1;
+      }
+    }
     // keepPrint (the color trial, color-layer.js): a finger, a clip or the table comes in from the sheet's
     // side, so a colored thing that reaches a side, or anything beyond the paper, is erased as always. One that
     // keeps clear of them is held: printed there, unless it turns out to reach past the paper's own edges or the
@@ -220,43 +271,25 @@ function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
       for (let x = bx0; x <= bx1; x++) { let a = -1, b = -1; for (let y = by0; y <= by1; y++) if (C.lab[y * w + x] === k) { if (a < 0) a = y; b = y; } if (a >= 0) for (let y = a; y <= b; y++) mask[(y - oy) * mw + x - ox] = 1; }
     };
     if (erase) for (let k = 1; k <= C.n; k++) {
-      if (C.areas[k] < 4000 || erase[k]) continue;
+      if (C.areas[k] < 4000 || erase[k] || ground[k]) continue;
       // held: its place, and every sixth pixel of it, to be followed to the photo
       const [bx0, by0, bx1, by1] = C.boxes[k], bw = bx1 - bx0 + 1, bh = by1 - by0 + 1, fill = new Uint8Array(bw * bh), places = [];
       fillOf(k, fill, bw, bx0, by0);
       for (let y = by0; y <= by1; y += 6) for (let x = bx0; x <= bx1; x += 6) if (C.lab[y * w + x] === k) places.push(x, y);
       held.push({ box: [bx0, by0, bw, bh], fill, places });
     }
-    // where the flat picture is tinted at all, against the paper's own color (every TINT_STEP-th pixel): a finger's
-    // whole length, of any skin, shows some color against white paper even where it is too dim or too pale to count
-    // as colored above; the paper, the gutter's gray shadow and black print do not
-    if (held.length) {
-      let usual = 0; { const hist = new Uint32Array(256); for (let i = 0; i < n; i += 7) hist[g[i]]++; for (let c = 0, half = n / 14; usual < 255 && (c += hist[usual]) < half; usual++); }
-      const paper = [0, 0, 0]; let papers = 0;
-      for (let i = 0; i < n; i += 53) if (!col[i] && g[i] >= 0.85 * usual) { const y = (i / w) | 0, si = (y * W + x0 + i - y * w) * 4; paper[0] += rgba[si]; paper[1] += rgba[si + 1]; paper[2] += rgba[si + 2]; papers++; }
-      if (papers) {
-        const cw = Math.ceil(w / TINT_STEP), ch = Math.ceil(h / TINT_STEP), grid = new Uint8Array(cw * ch);
-        const pr = papers / paper[0], pg = papers / paper[1], pb = papers / paper[2];
-        for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
-          const si = (cy * TINT_STEP * W + x0 + cx * TINT_STEP) * 4, r = rgba[si] * pr, gg = rgba[si + 1] * pg, b = rgba[si + 2] * pb;
-          const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
-          grid[cy * cw + cx] = mx > TINT_LIGHT && mx - mn > TINT * mx ? 1 : 0;
-        }
-        tinted = { grid, cw, ch };
-      }
-    }
     // the things to erase for certain (sure); for now the held ones are erased too, so that the lines are found on
     // exactly the page they would be found on without keepPrint (settleHeld then gives the pictures back)
     for (let k = 1; k <= C.n; k++) {
       if (C.areas[k] < 4000) continue;
-      if (erase && !erase[k]) continue;
+      if (ground[k] || (erase && !erase[k])) continue;
       fillOf(k, clips, w, 0, 0);
     }
     if (held.length) { sure = clips.slice(); for (const { box: [bx, by, bw, bh], fill } of held) for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (fill[y * bw + x]) clips[(by + y) * w + bx + x] = 1; }
   }
   const clipsD = dilateMask(clips, w, h, 25);
   const junk = new Uint8Array(n); for (let i = 0; i < n; i++) junk[i] = bgD[i] | clipsD[i];
-  return { g, w, h, bgRaw, clips: clipsD, junk, held, tinted, sure, bgD };
+  return { g, w, h, bgRaw, clips: clipsD, junk, held, tinted, sure, bgD, grounds };
 }
 // Ink: pixels darker than the paper around them by the threshold t (out of
 // 255; INK_T unless given).
@@ -388,7 +421,7 @@ function placeOf(st) {
 }
 
 function flattenPage(src, opt, log) {
-  const { g, w, h, bgRaw, clips, junk, held, tinted, sure, bgD } = src;
+  const { g, w, h, bgRaw, clips, junk, held, tinted, sure, bgD, grounds } = src;
   log('Finding staves');
   // (both masks at once, from one model of the paper, where the compiled routines can be used)
   const [ink, looseInk] = (LINE_FIND_T > INK_T && inkMasks(g, junk, w, h, [INK_T, LINE_FIND_T], 4, 6)) || [inkMask(g, junk, w, h), null], hl = hlineMask(ink, w, h, 31);
@@ -596,6 +629,7 @@ function flattenPage(src, opt, log) {
   // (movedTo: where the print at a column, at a row, has gone when the page model re-spaced the page, page-model.js;
   // the staff lines are then looked for where they now are)
   let movedTo = { along: x => x, down: y => y };
+  let groundHere = null;   // (x, y) of the page: whether a colored ground with words on it lies there (written-tints.js)
   const cleanUp = (out, bad, clipOut, working, kept = true) => {   // (kept: this is the page that is handed back, not the working copy)
   log('Cleaning up');
   // (quickLevels: for a phone photo, everything up to and with the normalised image, by the compiled routines)
@@ -672,7 +706,31 @@ function flattenPage(src, opt, log) {
     const lo = staffL - keepIn, hi = staffR + keepIn;
     const dk = below(v, 200), core = erodeMask(dk, OW, HT, r), q = new Int32Array(OW * HT), seen = new Uint8Array(OW * HT); let qh = 0, qt = 0;
     if (core.includes(1)) {   // (most pages have nothing that thick)
-    for (let i = core.indexOf(1); i >= 0 && i < core.length; i++) if (core[i]) { const x = i % OW; if (x < lo || x > hi) { seen[i] = 1; q[qt++] = i; } }
+    // Not every thick thing out there comes from off the sheet: a QR code, a picture on a printed ground. A thumb, a shadow or
+    // the next page reaches the sheet's side or the place where something was erased; a punched hole is a full round. What
+    // reaches neither, and is broken up inside or lies on a printed ground, is print. (Dec 25, 2026: a Primer book's QR codes lost their corners.)
+    const dark = components(dk, OW, HT), print = new Uint8Array(dark.n + 1).fill(2);   // (2: not looked at yet)
+    const isPrint = k => {
+      const [bx0, by0, bx1, by1] = dark.boxes[k], near = 3;
+      if (bx0 <= near || by0 <= near || bx1 >= OW - 1 - near || by1 >= HT - 1 - near) return 0;
+      for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) if (dark.lab[y * OW + x] === k && (bad[y * OW + x - near] || bad[y * OW + x + near] || bad[(y - near) * OW + x] || bad[(y + near) * OW + x])) return 0;
+      if (Math.max(bx1 - bx0, by1 - by0) < SMALLEST_HOLE * DPI) return 1;
+      // (the box round its thick parts: a punched hole's torn threads don't count)
+      let tx0 = OW, ty0 = HT, tx1 = 0, ty1 = 0, filled = 0;
+      for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) if (core[y * OW + x] && dark.lab[y * OW + x] === k) { tx0 = Math.min(tx0, x); tx1 = Math.max(tx1, x); ty0 = Math.min(ty0, y); ty1 = Math.max(ty1, y); }
+      tx0 = Math.max(bx0, tx0 - r); ty0 = Math.max(by0, ty0 - r); tx1 = Math.min(bx1, tx1 + r); ty1 = Math.min(by1, ty1 + r);
+      for (let y = ty0; y <= ty1; y++) for (let x = tx0; x <= tx1; x++) if (dark.lab[y * OW + x] === k) filled++;
+      if (filled < BROKEN_UP * (tx1 - tx0 + 1) * (ty1 - ty0 + 1)) return 1;
+      if (!groundHere) return 0;
+      // (on a ground: ground just past the middle of at least two of its sides)
+      const mx = (bx0 + bx1) >> 1, my = (by0 + by1) >> 1, past = Math.round(0.05 * DPI);
+      return [[bx0 - past, my], [bx1 + past, my], [mx, by0 - past], [mx, by1 + past]].filter(([x, y]) => x >= 0 && y >= 0 && x < OW && y < HT && groundHere(x, y)).length >= 2 ? 1 : 0;
+    };
+    for (let i = core.indexOf(1); i >= 0 && i < core.length; i++) if (core[i]) {
+      const x = i % OW; if (x >= lo && x <= hi) continue;
+      const k = dark.lab[i]; if (print[k] === 2) print[k] = isPrint(k);
+      if (!print[k]) { seen[i] = 1; q[qt++] = i; }
+    }
     const push = i => { if (!seen[i] && dk[i]) { const x = i % OW; if (x < lo + keepIn || x > hi - keepIn) { seen[i] = 1; q[qt++] = i; } } };
     while (qh < qt) { const i = q[qh++], x = i % OW; if (x > 0) push(i - 1); if (x < OW - 1) push(i + 1); if (i >= OW) push(i - OW); if (i < OW * HT - OW) push(i + OW); }
     if (qt) {
@@ -689,17 +747,20 @@ function flattenPage(src, opt, log) {
     const outside = []; for (let x = 0; x < OW; x++) if (x < zl || x > zr) outside.push(x);
     for (let y0 = 0; y0 < HT; y0++) for (const x0 of outside) {
       const s0 = y0 * OW + x0; if (done[s0] || v[s0] >= 200) continue;
-      let h0 = 0, t0 = 0, top = HT, bot = 0, minX = OW, maxX = 0; done[s0] = 1; q[t0++] = s0;
+      let h0 = 0, t0 = 0, offPaper = false, top = HT, bot = 0, minX = OW, maxX = 0; done[s0] = 1; q[t0++] = s0;
       while (h0 < t0) {
         const i = q[h0++], x = i % OW, y = (i / OW) | 0;
         if (y < top) top = y; if (y > bot) bot = y; if (x < minX) minX = x; if (x > maxX) maxX = x;
+        if (x <= 3 || x >= OW - 4 || bad[i - 3] || bad[i + 3]) offPaper = true;
         for (const j of [x > 0 ? i - 1 : -1, x < OW - 1 ? i + 1 : -1, i - OW, i + OW]) {
           if (j < 0 || j >= OW * HT || done[j] || v[j] >= 200) continue;
           done[j] = 1; q[t0++] = j;
         }
       }
       const atLeft = maxX <= staffL, atRight = minX >= staffR;
-      if ((atLeft || atRight) && bot - top >= tall) for (let k = 0; k < t0; k++) v[q[k]] = 255;
+      // (a thing as wide as that that stands clear of the paper's side is no line: a QR code, a small picture)
+      const line = offPaper || bot - top >= 3 * (maxX - minX);
+      if ((atLeft || atRight) && bot - top >= tall && line) for (let k = 0; k < t0; k++) v[q[k]] = 255;
     }
   }
   if (working) return v;
@@ -744,7 +805,10 @@ function flattenPage(src, opt, log) {
       // (at a fold the page ends close beside the print: a pale mark there that stands next to a letter, on its line, is the
       // end of a word that runs into the shade, not a fingertip)
       if (gray && !atSide && ((endsAtFold.left && bx1 < edge) || (endsAtFold.right && bx0 >= OW - edge)) && nextToLetter(E, k, wiped)) continue;
-      if (gray || atSide) wipe(k);
+      // (what touches the very top or foot of the picture and ends right there, wider than a letter: the table past the paper,
+      // smeared by the model)
+      const atEnd = bx1 - bx0 >= 0.3 * DPI && ((by0 <= 2 && by1 < edge / 2) || (by1 >= HT - 3 && by0 >= HT - edge / 2));
+      if (gray || atSide || atEnd) wipe(k);
     }
   }
   const darkM = below(v, 170);
@@ -777,6 +841,7 @@ function flattenPage(src, opt, log) {
     // staff line is found (find-lines.js) and one smooth correction in both directions is fitted to them all
     // (solve-page.js). (opt.joint: false leaves it out, to see what it does.)
     let pageToFlat = toFlat;
+    const onGround = grounds && groundInPhoto(grounds, tinted, opt.source.map);   // (x, y) of the photo: a colored ground with words on it?
     let straightFromPhoto = null;   // { toPhoto, flat } when the page is drawn straight from the photo (the curled sheet)
     // (a page with no staves at all is straightened by its lines of words alone, when it has any)
     if (joint && (staves.length >= 1 || opt.words !== false)) {
@@ -838,7 +903,7 @@ function flattenPage(src, opt, log) {
           };
           const [x0, x1] = reachOf(xs, 0.03 * photo.w), print = { x0, y0: Math.min(...ys), x1, y1: Math.max(...ys), places };
           if (print.x1 > print.x0) {
-            paperEdges = edgesSeen = findSheetEdges(photo.gray, photo.w, photo.h, print);
+            paperEdges = edgesSeen = findSheetEdges(photo.gray, photo.w, photo.h, print, opt.source.fold, onGround);
             log(`Paper's edges: ${['top', 'bottom', 'left', 'right'].map(side => `${side} ${paperEdges[side] ? paperEdges[side].kind : 'not found'}`).join(', ')}`);
           }
         }
@@ -883,10 +948,14 @@ function flattenPage(src, opt, log) {
     // the paper's own darkening where it rolls into the binding is evened out first (fold-shade.js; opt.foldShade: false leaves it, for comparing)
     const foundEdges = straightened && straightened.paperEdges;
     if (foundEdges && opt.foldShade !== false) for (const side of ['left', 'right']) if (foundEdges[side] && foundEdges[side].kind === 'fold') { endsAtFold[side] = true; log(`Shade in the fold (${side}): ${evenFoldShade(drawn.out, drawn.bad, OW, HT, side)} places evened out`); }
+    if (onGround) {
+      const spot = [0, 0];
+      groundHere = (x, y) => { columnMapAt(pageToFlat, x, y, spot); gridMapAt(through.toPhoto, spot[0], spot[1], spot); return onGround(spot[0], spot[1]); };
+    }
     v = cleanUp(drawn.out, drawn.bad, drawn.clipOut);
     // opt.keepColor (a trial, docs/TEST-RESULTS.md): printed tints and pictures, found on the finished page and
     // drawn from the photo in color, to be laid over the black-and-white page (color-layer.js)
-    if (opt.keepColor) { log('Looking for printed color'); color = printedColor({ photo: opt.source, toPhoto: through.toPhoto, toFlat: pageToFlat, bad: drawn.bad, gray: v, paperSides: (straightened && straightened.sheet && straightened.sheet.endsAt) || [] }); }
+    if (opt.keepColor) { log('Looking for printed color'); color = printedColor({ photo: opt.source, toPhoto: through.toPhoto, toFlat: pageToFlat, bad: drawn.bad, gray: v, paperSides: (straightened && straightened.sheet && straightened.sheet.endsAt) || [], onGround }); }
   }
   let ct = HT, cb = 0;
   for (let y = 0; y < HT; y++) {
@@ -1064,6 +1133,11 @@ function detectLayout(rgba, w, h) {
   let rot = 0, S = A;
   if (B.tot > A.tot * 1.25) { rot = 90; S = B; }
   const W = S.w, H = S.h, d = S.d;
+  // Less line than one staff half as wide as the photo is no music at all: piano keys, boxes and pictures. Such a page
+  // (words and pictures, a beginner's first pieces) is taken as the camera held it, and whole. (Dec 25, 2026: two pages of
+  // a Primer book were laid on their side, and a third cut in two, by such scraps. On 180 test photos scraps came to 5 to
+  // 664 pixels of line and the least real music lying on its side to 24,835; this is about 3,000.)
+  if (S.tot < 2.5 * W) return { rot: 0, parts: [[0, 1]], spread: false };
   // 2. the page(s): bands of columns crossed by staves
   let runs = findRuns(S.colCount, W).sort((p, q) => q.m - p.m);
   if (!runs.length) return { rot, parts: [[0, 1]], spread: false };
@@ -1274,18 +1348,18 @@ function pdfInfo(info) {
   return `<< ${rows.join(' ')} >>`;
 }
 
-async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (deflated), w, h, bpc, rgb (true: three bytes a pixel)}]; info optional (pdfInfo)
+async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (deflated), w, h, bpc, rgb (true: three bytes a pixel), pageW, pageH (this page's own size in inches, where it isn't the usual one)}]; info optional (pdfInfo)
   const enc = new TextEncoder(), parts = [], offs = [];
   let len = 0;
   const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
   const obj = (n, body, stream) => { offs[n] = len; put(`${n} 0 obj\n${body}\n`); if (stream) { put('stream\n'); put(stream); put('\nendstream\n'); } put('endobj\n'); };
   put('%PDF-1.4\n%\xC2\xB5\xC2\xB6\n');
-  const n = images.length, pw = pageWin * 72, ph = pageHin * 72, kids = [];
+  const n = images.length, kids = [];
   for (let i = 0; i < n; i++) kids.push(`${3 + i * 3} 0 R`);
   obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
   obj(2, `<< /Type /Pages /Count ${n} /Kids [${kids.join(' ')}] >>`);
   for (let i = 0; i < n; i++) {
-    const p = 3 + i * 3, im = images[i];
+    const p = 3 + i * 3, im = images[i], pw = (im.pageW || pageWin) * 72, ph = (im.pageH || pageHin) * 72;
     const content = enc.encode(`q ${pw.toFixed(2)} 0 0 ${ph.toFixed(2)} 0 0 cm /Im0 Do Q`);
     obj(p, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pw.toFixed(2)} ${ph.toFixed(2)}] /Resources << /XObject << /Im0 ${p + 2} 0 R >> >> /Contents ${p + 1} 0 R >>`);
     obj(p + 1, `<< /Length ${content.length} >>`, content);

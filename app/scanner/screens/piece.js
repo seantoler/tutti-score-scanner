@@ -333,6 +333,8 @@ export function pieceScreen({ host, address, signal, cleaner }) {
       picture.alt = '';
       picture.decoding = 'async';
       picture.draggable = false;
+      // (a page of a sideways book has a box of its own shape)
+      if (page.previewKey) picture.addEventListener('load', () => { frame.dataset.wide = String(picture.naturalWidth > picture.naturalHeight); });
       frame.append(picture);
       pictureFor(key).then((pictureAddress) => {
         if (pictureAddress) picture.src = pictureAddress;

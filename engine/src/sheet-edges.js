@@ -63,7 +63,9 @@ const TABLE_SEEN = 26;      // ...and at least this many places of the patch are
  * of the page reaches (Dec 25, 2026).
  * Returns { top, bottom, left, right }: for each side null, or { kind: 'edge' | 'fold', points: [x, y, ...] }
  * (places in the photo, along the side, about every 8 photo pixels). */
-export function findSheetEdges(gray, w, h, print) {
+// known (optional): { side, points }, a fold found already (a sideways book's: open-book.js). It is that side's fold, and no other is looked for.
+// onGround (optional): (x, y) of the photo, whether a colored ground with words on it lies there (written-tints.js): its edge is no fold.
+export function findSheetEdges(gray, w, h, print, known = null, onGround = null) {
   const sw = Math.floor(w / SMALL), sh = Math.floor(h / SMALL), small = new Float32Array(sw * sh);
   for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
     let sum = 0; for (let j = 0; j < SMALL; j++) { const o = (y * SMALL + j) * w + x * SMALL; for (let i = 0; i < SMALL; i++) sum += gray[o + i]; }
@@ -148,6 +150,10 @@ export function findSheetEdges(gray, w, h, print) {
         // (a step: the brightness changes here, by most of the difference between the two sides, and they stay apart)
         const step = steepest && Math.abs(after - before) >= STEP && Math.abs(rise) >= 0.6 * Math.abs(after - before) && Math.sign(rise) === Math.sign(after - before);
         if (close && after - before < ROLLED) continue;
+        if (onGround) {   // (an edge of a printed ground: ground on one side and paper on the other)
+          const x = from + outward * d, y = (y0 + y1) / 2;
+          if (onGround((x - CREASE_SIDE) * SMALL, y * SMALL) !== onGround((x + CREASE_SIDE) * SMALL, y * SMALL)) continue;
+        }
         if (dip || step) { places.push({ along: (y0 + y1) / 2, at: from + outward * d, band }); d += 2; }
       }
     }
@@ -199,7 +205,7 @@ export function findSheetEdges(gray, w, h, print) {
   // (close beside the print first: what is found there has the stronger evidence, and what the wider search finds on the same
   // side may be a mark out on the facing page)
   const foldAt = name => (outline && creaseFold(name, true)) || creaseFold(name);
-  const folds = { left: foldAt('left'), right: foldAt('right') };
+  const folds = known ? { left: null, right: null, [known.side]: { kind: 'fold', points: known.points } } : { left: foldAt('left'), right: foldAt('right') };
   if (folds.left && folds.right) {
     const paperBeyond = name => {
       const fold = folds[name], outward = name === 'left' ? -1 : 1; let count = 0;

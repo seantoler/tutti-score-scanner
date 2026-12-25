@@ -32,7 +32,7 @@
 //   { type: 'preview', job, page, staffWidths, shrink }
 //       → { type: 'previewed', job, preview }   the page drawn again when the
 //         piece's other pages change the shared staff width, or larger for the
-//         viewer (shrink 2: 1350 × 1800 instead of 675 × 900).
+//         viewer (shrink 2: 1350 × 1800 instead of 675 × 900; the other way round for a page of a sideways book).
 //   { type: 'turn', job, page, staffWidths }
 //       → { type: 'turned', job, data, preview }   the page turned upside down (exactly:
 //         nothing is redrawn), as a cleaned page's data and its new small preview.
@@ -54,10 +54,15 @@ import { processImage, compose, composeColor, composeTintsAsPaper, detectLayout,
 import { packRegions, unpackRegions, downscaleColor } from '../../engine/src/color-layer.js';
 import { turnedUpsideDown } from '../../engine/src/turn-page.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
+import { sheetFor, sheetOfPage } from '../../engine/src/sheet-size.js';
 import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
 
-const PAGE_WIDTH = Math.round(PAGE_WIDTH_INCHES * DPI);
-const PAGE_HEIGHT = Math.round(PAGE_HEIGHT_INCHES * DPI);
+// The sheet a cleaned page is set on, in pixels: upright, or on its side for a page of a sideways book (sheet-size.js).
+function sheetPixels(page) {
+  const { pageW, pageH } = sheetOfPage(page);
+  return [Math.round(pageW * DPI), Math.round(pageH * DPI)];
+}
+
 const PREVIEW_SHRINK = 4;            // 2700 × 3600 drawn as 675 × 900
 const LAYOUT_COPY_SIDE = 1600;       // the small copy used to find the page(s)
 const UPRIGHT_HEIGHT = 4272;         // the height the engine is tuned for
@@ -270,13 +275,16 @@ function pageFrom(data) {
 // The page as it will look in the PDF, small, as a PNG: in color where the page has printed color.
 async function previewOf(data, staffWidth, shrink = PREVIEW_SHRINK) {
   const page = pageFrom(data);
-  const full = compose(page, PAGE_WIDTH, PAGE_HEIGHT, staffWidth);
-  const inColor = composeColor(page, full, PAGE_WIDTH, PAGE_HEIGHT);
-  const small = inColor ? downscaleColor(inColor, PAGE_WIDTH, PAGE_HEIGHT, shrink) : downscale(full, PAGE_WIDTH, PAGE_HEIGHT, shrink);
+  const [sheetWidth, sheetHeight] = sheetPixels(page);
+  const full = compose(page, sheetWidth, sheetHeight, staffWidth);
+  const inColor = composeColor(page, full, sheetWidth, sheetHeight);
+  const small = inColor ? downscaleColor(inColor, sheetWidth, sheetHeight, shrink) : downscale(full, sheetWidth, sheetHeight, shrink);
   const canvas = new OffscreenCanvas(small.w, small.h);
   canvas.getContext('2d').putImageData(new ImageData(small.data, small.w, small.h), 0, 0);
   return canvas.convertToBlob({ type: 'image/png' });
 }
+
+const otherSide = (side) => (side === 'left' ? 'right' : 'left');
 
 async function clean(message) {
   const { job } = message;
@@ -311,23 +319,28 @@ async function clean(message) {
     };
     // Each page: cut out of the photo, unrolled by the model, finished by the engine.
     pages = [];
-    const parts = layout.parts;
+    // (an open sideways book with both its pages whole in the photo has one part here: the model tells of the
+    // second page as the first is done, and it is added to the list then)
+    const parts = layout.parts.map((part) => ({ part }));
     for (let index = 0; index < parts.length; index += 1) {
+      const { part, keep } = parts[index];
       const share = (step) => progress(0.2 + (0.7 * (index + step)) / parts.length);
       // A photo of one page goes to the model whole: the model finds the sheet itself, and a crop made
       // first can cut the page where a hand or a lamp's glare sits beside it. Only a two-page photo is split.
-      const crop = parts.length === 1 ? cropPage(rgba, width, height, [0, 1], 0) : cropPage(rgba, width, height, parts[index]);
+      const crop = layout.parts.length === 1 ? cropPage(rgba, width, height, [0, 1], 0) : cropPage(rgba, width, height, part);
       const modelStarted = performance.now();
-      const timed = { outH: UPRIGHT_HEIGHT, mirrorToo: infer.native || !message.onePass, answered: () => { modelTime += performance.now() - modelStarted; } };
+      const timed = { outH: UPRIGHT_HEIGHT, mirrorToo: infer.native || !message.onePass, keep, answered: () => { modelTime += performance.now() - modelStarted; } };
       const flat = await flattened(crop, timed);
       drawTime += performance.now() - modelStarted;
       share(0.4);
       // source: the engine works things out on the model's flat copy, then draws the page once from the upright photo
-      const source = { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map };
-      const [page] = processImage(flat.data, flat.w, flat.h, { ...options, parts: [[0, 1]], preflattened: true, source });
-      pages.push({ ...page, side: parts.length === 1 ? 'single' : index === 0 ? 'left' : 'right' });
+      const source = { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, fold: flat.fold };
+      if (flat.facing) parts.splice(index + 1, 0, { part, keep: flat.facing });
+      const [page] = processImage(flat.data, flat.w, flat.h, { ...options, ...sheetFor(flat.w, flat.h), parts: [[0, 1]], preflattened: true, source });
+      pages.push({ ...page, side: keep || (flat.facing ? otherSide(flat.facing) : parts.length === 1 ? 'single' : index === 0 ? 'left' : 'right') });
       share(1);
     }
+    if (parts.length > layout.parts.length) pages.sort((first, second) => first.side.localeCompare(second.side));   // left before right
     drawTime -= modelTime;
   } else {
     // The engine reports each stage; each report moves the bar a little toward 90%.
@@ -388,16 +401,17 @@ async function makePdf(message) {
   const images = [];
   for (let index = 0; index < pages.length; index += 1) {
     const page = pageFrom(pages[index]);
-    const full = compose(page, PAGE_WIDTH, PAGE_HEIGHT, staffWidth);
+    const [sheetWidth, sheetHeight] = sheetPixels(page), sheet = sheetOfPage(page);
+    const full = compose(page, sheetWidth, sheetHeight, staffWidth);
     if (mode === 'bw') {
       // (on a page with printed color, a tint counts as paper here, so a picture on a colored ground
       // prints as the picture and not as a black patch)
-      const bits = toBits600(composeTintsAsPaper(page, full, PAGE_WIDTH, PAGE_HEIGHT) || full, PAGE_WIDTH, PAGE_HEIGHT);
-      images.push({ data: await deflate(bits.data), w: bits.w, h: bits.h, bpc: 1 });
+      const bits = toBits600(composeTintsAsPaper(page, full, sheetWidth, sheetHeight) || full, sheetWidth, sheetHeight);
+      images.push({ data: await deflate(bits.data), w: bits.w, h: bits.h, bpc: 1, ...sheet });
     } else {
-      const inColor = composeColor(page, full, PAGE_WIDTH, PAGE_HEIGHT);
-      if (inColor) images.push({ data: await deflate(inColor), w: PAGE_WIDTH, h: PAGE_HEIGHT, bpc: 8, rgb: true });
-      else images.push({ data: await deflate(full), w: PAGE_WIDTH, h: PAGE_HEIGHT, bpc: 8 });
+      const inColor = composeColor(page, full, sheetWidth, sheetHeight);
+      if (inColor) images.push({ data: await deflate(inColor), w: sheetWidth, h: sheetHeight, bpc: 8, rgb: true, ...sheet });
+      else images.push({ data: await deflate(full), w: sheetWidth, h: sheetHeight, bpc: 8, ...sheet });
     }
     postMessage({ type: 'progress', job, fraction: (index + 1) / pages.length });
   }

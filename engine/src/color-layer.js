@@ -34,6 +34,7 @@ const OUTLINE_STEP = 0.08;      // paper to tint at the outline, in brightness o
 const STRONG_COLOR = 0.07;      // a group this colored (its middle cell) is print at any size
 const WEAK_COLOR = 0.03;        // a group this colored is print only when it is large:
 const WEAK_COLOR_CELLS = 4000;  // about one square inch
+const OWN_COLOR = 0.05;         // a cell beside a colored ground belongs to it when it has some color itself (the paper's shade at an edge has about 0.01)
 const DARKEST = 0.10, LIGHTEST = 0.97; // what is drawn: this share of the paper's brightness becomes black, this white
 const COLUMN_PAPER = [0.75, 1.1]; // a column's paper: its cells this near the smooth surface (ink and pictures are darker)
 const COLUMN_CELLS = 40;        // ... at least this many of them, or the column keeps the surface as it is
@@ -46,14 +47,17 @@ const STROKE_REACH = 4;         // on a light tint, dark strokes up to 8 pixels 
  *   toFlat    columnMap: finished page -> flat picture
  *   bad       pageW x pageH: 1 where the page shows nothing (beyond the paper, or erased)
  *   gray      pageW x pageH: the finished black-and-white page (its crisp ink is kept on light tints)
+ *   onGround  (x, y) of the photo: whether a colored ground with words on it lies there (written-tints.js), or null. Such a
+ *             ground is print for certain, wherever it reaches.
  * Returns null when there is none, or { regions: [{ x, y, w, h, rgb, alpha }], found: [...] }: each region is a
  * rectangle of the page with its color (3 bytes a pixel) and how much of it to lay over the page (0 to 255);
  * `found` says what each group was judged by (for tests and for the scan tool).
  */
-export function printedColor({ photo, toPhoto, toFlat, bad, gray, paperSides = [] }) {
-  const { pageW, pageH } = toFlat, cells = quarterPage(photo, toPhoto, toFlat, bad);
-  const { w, h, off } = cells, count = w * h;
-  const paper = smoothPaper(cells); if (!paper) return null;
+export function printedColor({ photo, toPhoto, toFlat, bad, gray, paperSides = [], onGround = null }) {
+  const { pageW, pageH } = toFlat, cells = quarterPage(photo, toPhoto, toFlat, bad, onGround);
+  const { w, h, off, ground } = cells, count = w * h;
+  // (a ground can cover most of the page: the paper is then read from what is left of it, the margins, wherever that is enough)
+  const paper = (ground && smoothPaper({ ...cells, off: off.map((isOff, i) => isOff | ground[i]) }, columnsWithout(ground, w, h))) || smoothPaper(cells); if (!paper) return null;
   // each cell against the paper: brightness (paper is 1) and color (how far apart its three shares stand)
   const light = new Float32Array(count), color = new Float32Array(count), candidate = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
@@ -78,16 +82,20 @@ export function printedColor({ photo, toPhoto, toFlat, bad, gray, paperSides = [
   // joined to the shading beside it and dropped with it (p. 48)
   const reaches = new Uint8Array(areas.count + 1);
   for (let i = 0; i < count; i++) if (big[i] && edge[i]) reaches[areas.label[i]] = 1;
+  if (ground) {   // (but for a ground with words on it, which may run to the paper's edge or into the fold)
+    const on = new Uint32Array(areas.count + 1); for (let i = 0; i < count; i++) if (ground[i]) on[areas.label[i]]++;
+    for (let k = 1; k <= areas.count; k++) if (on[k] > areas.sizes[k] / 2) reaches[k] = 0;
+  }
   for (let i = 0; i < count; i++) if (big[i] && reaches[areas.label[i]]) big[i] = 0;
   // groups: big areas joined across small gaps
   const groups = components(shrink(grow(big, w, h, GROUP_REACH), w, h, GROUP_REACH), w, h);
   if (!groups.count) return null;
   const found = [], paint = new Uint8Array(count);
   for (let g = 1; g <= groups.count; g++) {
-    const judged = judgeGroup(groups, g, { w, h, big, off, edge, light, color });
+    const judged = judgeGroup(groups, g, { w, h, big, off, edge, light, color, ground });
     if (!judged) continue;
     found.push(judged);
-    if (judged.print) paintGroup(groups, g, { w, h, off, light, color }, paint);
+    if (judged.print) paintGroup(groups, g, { w, h, off, light, color, ground: judged.ground ? grow(ground, w, h, 2) : null }, paint);
   }
   if (!found.some(group => group.print)) return null;
   return { regions: drawRegions(paint, w, h, pageW, pageH, { photo, toPhoto, toFlat, bad, paper, gray, tinted: big, light }), found };
@@ -95,29 +103,32 @@ export function printedColor({ photo, toPhoto, toFlat, bad, gray, paperSides = [
 
 // The finished page's colors at a quarter of its size, read from the photo: each cell is the mean of the 4 x 4
 // photo pixels where the cell's middle lies. off: 1 where the page shows nothing.
-export function quarterPage(photo, toPhoto, toFlat, bad) {
+// ground: 1 on a colored ground with words on it, where onGround says so (null without any).
+export function quarterPage(photo, toPhoto, toFlat, bad, onGround = null) {
   const { rgba, w: photoW, h: photoH } = photo, { pageW, pageH } = toFlat;
-  const w = Math.floor(pageW / CELL), h = Math.floor(pageH / CELL), rgb = new Uint8Array(w * h * 3), off = new Uint8Array(w * h), place = new Float32Array(2);
+  const w = Math.floor(pageW / CELL), h = Math.floor(pageH / CELL), rgb = new Uint8Array(w * h * 3), off = new Uint8Array(w * h), ground = onGround ? new Uint8Array(w * h) : null, place = new Float32Array(2);
   for (let cy = 0; cy < h; cy++) for (let cx = 0; cx < w; cx++) {
     const px = cx * CELL + 2, py = cy * CELL + 2, o = cy * w + cx;
     if (bad[py * pageW + px]) { off[o] = 1; continue; }
     columnMapAt(toFlat, px, py, place); gridMapAt(toPhoto, place[0], place[1], place);
     const sx = Math.round(place[0]) - 2, sy = Math.round(place[1]) - 2;
     if (sx < 0 || sy < 0 || sx + 4 > photoW || sy + 4 > photoH) { off[o] = 1; continue; }
+    if (ground && onGround(sx + 2, sy + 2)) ground[o] = 1;
     let r = 0, g = 0, b = 0;
     for (let j = 0; j < 4; j++) { let p = ((sy + j) * photoW + sx) * 4; for (let i = 0; i < 4; i++, p += 4) { r += rgba[p]; g += rgba[p + 1]; b += rgba[p + 2]; } }
     rgb[o * 3] = r >> 4; rgb[o * 3 + 1] = g >> 4; rgb[o * 3 + 2] = b >> 4;
   }
-  return { rgb, off, w, h };
+  return { rgb, off, w, h, ground };
 }
 
 /* The paper of the page: its brightness as one smooth surface (a + bx + cy + dx² + exy + fy², fitted to the cells
  * that are paper: fitted four times, each time to the cells within 3% below and 5% above the last surface), and
  * its color (the middle value, over the paper's cells, of each of red, green and blue against their mean).
  * A surface this stiff cannot follow a tinted box, however large, which is the point: the box then stands out.
+ * followed: 1 for each column whose own shading may be followed (alongTheCurl); left out, all of them.
  * Returns { at(cellX, cellY), tone: [r, g, b] }, or null for a page with almost no paper.
  */
-export function smoothPaper({ rgb, off, w, h }) {
+export function smoothPaper({ rgb, off, w, h }, followed = null) {
   const count = w * h, mean = new Float32Array(count), histogram = new Uint32Array(256); let shown = 0;
   for (let i = 0; i < count; i++) if (!off[i]) { mean[i] = (rgb[i * 3] + rgb[i * 3 + 1] + rgb[i * 3 + 2]) / 3; histogram[Math.round(mean[i])]++; shown++; }
   if (shown < 400) return null;
@@ -149,7 +160,7 @@ export function smoothPaper({ rgb, off, w, h }) {
     for (let x = 0; x < w; x++) {
       let count = 0;
       for (let y = 0; y < h; y++) { const i = y * w + x; if (off[i]) continue; const ratio = mean[i] / at(x, y); if (ratio > COLUMN_PAPER[0] && ratio < COLUMN_PAPER[1]) ratios[count++] = ratio; }
-      if (count >= COLUMN_CELLS) factor[x] = ratios.subarray(0, count).sort()[Math.floor(COLUMN_RANK * (count - 1))];
+      if (count >= COLUMN_CELLS && (!followed || followed[x])) factor[x] = ratios.subarray(0, count).sort()[Math.floor(COLUMN_RANK * (count - 1))];
     }
     const smooth = new Float32Array(w), window = [];
     for (let x = 0; x < w; x++) { window.length = 0; for (let k = Math.max(0, x - 4); k <= Math.min(w - 1, x + 4); k++) window.push(factor[k]); window.sort((a, b) => a - b); smooth[x] = window[window.length >> 1]; }
@@ -168,6 +179,12 @@ export function smoothPaper({ rgb, off, w, h }) {
     return { at, tone };
   }
 }
+// The columns that no colored ground crosses: elsewhere too little paper is left to tell a column's own shading by.
+function columnsWithout(ground, w, h) {
+  const without = new Uint8Array(w).fill(1);
+  for (let i = 0; i < w * h; i++) if (ground[i]) without[i % w] = 0;
+  return without;
+}
 // Six equations in six unknowns (each row: six factors and the right-hand side), solved by elimination.
 function solve(rows) {
   const n = rows.length;
@@ -185,16 +202,17 @@ function solve(rows) {
  * step: at the outline, the bright end (upper quarter) of the cells just outside against the bright end of the
  * group's own cells just inside (ink on either side is not the point), or the same in color, whichever is more.
  */
-function judgeGroup(groups, g, { w, h, big, off, edge, light, color }) {
+function judgeGroup(groups, g, { w, h, big, off, edge, light, color, ground }) {
   const [bx0, by0, bx1, by1] = groups.boxes[g], pad = GROUP_REACH + 2;
   const x0 = Math.max(0, bx0 - pad), y0 = Math.max(0, by0 - pad), x1 = Math.min(w - 1, bx1 + pad), y1 = Math.min(h - 1, by1 + pad), bw = x1 - x0 + 1, bh = y1 - y0 + 1;
-  const whole = new Uint8Array(bw * bh), mine = new Uint8Array(bw * bh); let touchesEdge = false, cells = 0;
+  const whole = new Uint8Array(bw * bh), mine = new Uint8Array(bw * bh); let touchesEdge = false, cells = 0, written = 0;
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
     const i = y * w + x, o = (y - y0) * bw + x - x0;
     if (groups.label[i] !== g) continue;
     whole[o] = 1; if (edge[i]) touchesEdge = true;
-    if (big[i]) { mine[o] = 1; cells++; }
+    if (big[i]) { mine[o] = 1; cells++; if (ground && ground[i]) written++; }
   }
+  const onGround = written > cells / 2; if (onGround) touchesEdge = false;   // (a ground with words on it is print wherever it reaches)
   const near = grow(whole, bw, bh, 1), far = grow(whole, bw, bh, 4), core = shrink(whole, bw, bh, 3);
   const outsideLight = [], outsideColor = [], insideLight = [], insideColor = [], allColor = [];
   for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
@@ -206,20 +224,22 @@ function judgeGroup(groups, g, { w, h, big, off, edge, light, color }) {
   const step = Math.max(ranked(outsideLight, 0.75) - ranked(insideLight, 0.75), ranked(insideColor, 0.5) - ranked(outsideColor, 0.5));
   const groupColor = ranked(allColor, 0.5);
   const colored = groupColor >= STRONG_COLOR || (groupColor >= WEAK_COLOR && cells >= WEAK_COLOR_CELLS);
-  return { box: [bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1], cells, touchesEdge, step, color: groupColor, print: !touchesEdge && step >= OUTLINE_STEP && colored };
+  return { box: [bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1], cells, touchesEdge, step, color: groupColor, print: !touchesEdge && step >= OUTLINE_STEP && colored, ...(onGround ? { ground: true } : {}) };
 }
 // Marks a group's cells for painting, and with them what the group and ink shut in: a stretch of a tinted panel
 // that the light caught (too pale to be a candidate) is closed off by the rest of the panel and its black frame.
 // Cells that can be reached from outside the group's box without crossing the group or ink are not shut in.
-function paintGroup(groups, g, { w, h, off, light, color }, paint) {
+// (ground: for a colored ground with words on it, its own cells: the group is then kept to them, to cells with some color, and to what those shut in, since the
+// shade at the paper's edge, where such a ground may end, can be joined to it.)
+function paintGroup(groups, g, { w, h, off, light, color, ground }, paint) {
   const [bx0, by0, bx1, by1] = groups.boxes[g], x0 = Math.max(0, bx0 - 1), y0 = Math.max(0, by0 - 1), x1 = Math.min(w - 1, bx1 + 1), y1 = Math.min(h - 1, by1 + 1), bw = x1 - x0 + 1, bh = y1 - y0 + 1;
   const wall = new Uint8Array(bw * bh), reached = new Uint8Array(bw * bh), queue = new Int32Array(bw * bh); let head = 0, tail = 0;
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if (groups.label[i] === g || (!off[i] && light[i] <= MID_TONE[0] && color[i] <= CLEARLY_COLORED)) wall[(y - y0) * bw + x - x0] = 1; }
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const i = y * w + x; if ((groups.label[i] === g && (!ground || ground[i] || color[i] > OWN_COLOR)) || (!off[i] && light[i] <= MID_TONE[0] && color[i] <= CLEARLY_COLORED)) wall[(y - y0) * bw + x - x0] = 1; }
   const enter = o => { if (!wall[o] && !reached[o]) { reached[o] = 1; queue[tail++] = o; } };
   for (let x = 0; x < bw; x++) { enter(x); enter((bh - 1) * bw + x); }
   for (let y = 0; y < bh; y++) { enter(y * bw); enter(y * bw + bw - 1); }
   while (head < tail) { const o = queue[head++], x = o % bw; if (x > 0) enter(o - 1); if (x < bw - 1) enter(o + 1); if (o >= bw) enter(o - bw); if (o < bw * (bh - 1)) enter(o + bw); }
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const o = (y - y0) * bw + x - x0, i = y * w + x; if (groups.label[i] === g || (!reached[o] && !off[i])) paint[i] = 1; }
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const o = (y - y0) * bw + x - x0, i = y * w + x; if ((groups.label[i] === g && (!ground || ground[i] || color[i] > OWN_COLOR)) || (!reached[o] && !off[i])) paint[i] = 1; }
 }
 const ranked = (list, share) => { const sorted = Float32Array.from(list).sort(); return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))]; };
 
