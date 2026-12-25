@@ -16,7 +16,8 @@
 //   photo({ id })                answers { path, width, height } once that photo is written to the app's own files
 //   forget({ path })             the page has the photo: the file goes
 //   focusAt({ x, y })            focuses there (shares of the picture) for a moment; answers { worked }
-//   looks()                      how the looking for the page goes: { perSecond, milliseconds, found }, or {} before the first
+//   looks()                      how the looking for the page goes: { perSecond, milliseconds, found, turned (the way the
+//                                screen stands, as PhotoTurn counts) }, or {} before the first
 //   stop()                       closes the camera, once the photos being taken are written
 //
 // A photo is taken at once when the picture is in focus; while the lens is still moving it waits for it, a second at most.
@@ -162,7 +163,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func looks(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard let facts = self.facts else { return call.resolve() }
-            call.resolve(["perSecond": facts.perSecond, "milliseconds": facts.milliseconds, "found": facts.found])
+            call.resolve(["perSecond": facts.perSecond, "milliseconds": facts.milliseconds, "found": facts.found, "turned": self.box?.turn ?? 0])
         }
     }
 
@@ -327,12 +328,17 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
 }
 
 /// The picture box: the camera's picture, the outline over it, and the level guide on top. It notices when the screen turns.
+///
+/// It looks for that several times a second: a device turned end over end (from one side to the other, or upside down)
+/// leaves the box as large as it was, so nothing is laid out anew. Going by the layout alone, the picture stayed on its
+/// head and the level guide ran backwards (Sean's iPad, Dec 25, 2026).
 private final class CameraBox: UIView {
     let level: LevelView?
     private let outline: OutlineView?
     private let picture: CALayer
     private(set) var turn = 0
     var screenTurned: ((Int) -> Void)?
+    private var watch: CADisplayLink?
 
     init(picture: CALayer, outline: OutlineView?, level: LevelView?) {
         self.picture = picture
@@ -357,14 +363,34 @@ private final class CameraBox: UIView {
         CATransaction.commit()
         outline?.frame = bounds
         level?.frame = bounds
-        let now: Int
+        turn = screenNow
+        screenTurned?(turn)
+    }
+
+    // (the watch holds on to the box, so it ends when the box leaves the screen)
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        watch?.invalidate()
+        watch = nil
+        guard window != nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(lookAtTheScreen))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 5, maximum: 20, preferred: 10)
+        link.add(to: .main, forMode: .common)
+        watch = link
+    }
+
+    @objc private func lookAtTheScreen() {
+        guard screenNow != turn else { return }
+        turn = screenNow
+        screenTurned?(turn)
+    }
+
+    private var screenNow: Int {
         switch window?.windowScene?.interfaceOrientation {
-        case .landscapeRight: now = 1       // (named after the home button's side: the device's top is to the left)
-        case .portraitUpsideDown: now = 2
-        case .landscapeLeft: now = 3
-        default: now = 0
+        case .landscapeRight: return 1       // (named after the home button's side: the device's top is to the left)
+        case .portraitUpsideDown: return 2
+        case .landscapeLeft: return 3
+        default: return 0
         }
-        turn = now
-        screenTurned?(now)
     }
 }

@@ -305,12 +305,21 @@ async function openNativeCamera() {
   } catch {
     return { problem: 'unavailable' };
   }
-  // The camera screen sizes its box from these, as it does from a <video>: the picture is 3:4 upright.
+  // The camera screen sizes its box from these, as it does from a <video>: the picture is 3:4 on a device held
+  // upright and 4:3 on one held on its side. (Until Dec 25, 2026 it was always upright: on an iPad on its side the
+  // window cut off both ends of the picture, and Sean took his photos from much too far away.)
   const view = document.createElement('div');
   view.className = 'scanner-camera-native';
-  view.videoWidth = 3;
-  view.videoHeight = 4;
-  setTimeout(() => view.dispatchEvent(new Event('loadedmetadata')), 0);
+  const onItsSide = window.matchMedia('(orientation: landscape)');
+  function shape() {
+    const held = window.screen.orientation && window.screen.orientation.type;
+    const wide = held ? held.startsWith('landscape') : onItsSide.matches;
+    if (view.videoWidth === (wide ? 4 : 3)) return;
+    view.videoWidth = wide ? 4 : 3;
+    view.videoHeight = wide ? 3 : 4;
+    view.dispatchEvent(new Event('resize'));
+  }
+  shape();
 
   let started = null;
   let closed = false;
@@ -349,7 +358,7 @@ async function openNativeCamera() {
   window.addEventListener('resize', follow);
   // A box moved by the page around it (the words below it) is caught too, at the next frame: looked at twice a second, the
   // camera's picture stayed behind long enough to leave a white strip (Sean's screenshot, Dec 23, 2026).
-  let settle = requestAnimationFrame(function again() { follow(); if (!closed) settle = requestAnimationFrame(again); });
+  let settle = requestAnimationFrame(function again() { shape(); follow(); if (!closed) settle = requestAnimationFrame(again); });
 
   // whenTaken is called once the picture is taken and the phone may move on to the next page; the
   // photo itself follows a moment later, once it is written.

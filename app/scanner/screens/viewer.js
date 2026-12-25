@@ -6,6 +6,11 @@
 // arrow keys. Each page has its own address (moving between pages replaces
 // it, so Back goes straight to the piece). Done goes back to the piece.
 //
+// The pages lie side by side in a strip that the device itself scrolls, and that always comes to rest on a page
+// (CSS scroll snapping): it follows the finger, glides on and slows down as everything else on that phone or
+// tablet does. (Until Dec 25, 2026 the sliding was worked out here; Sean: "It moves a little too fast with no
+// real sense of motion.") Only the pages near the one on screen have their pictures.
+//
 // ⋯ at the right of the bar (Doop frames 4c and 4d) holds Turn upside down (for a page that came
 // out standing on its head), Retake this page (the camera for one photo, frame 7c) and Delete page
 // (asks first). A page being retaken keeps showing its old clean
@@ -22,17 +27,9 @@ import { removePage } from '../pieces.js';
 // Which tab was chosen, kept while the app is open, so swiping through the photos stays on Photo.
 let shownKind = 'clean';
 
-const SLIDE_STARTS = 10;       // pixels a finger travels sideways before the pages start to slide
-const SWIPE_SLANT = 1.5;       // ...and it must go this many times further sideways than up or down
-const SLIDE_SHARE = 0.3;       // let go past this share of the screen's width and the page turns
-const FLICK_SPEED = 0.5;       // or let go moving at least this fast (pixels per millisecond): a flick
-const SPEED_PER_PAGE = 0.6;    // a flick turns one page for every this-much speed (1.8 px/ms: three pages)
-const MOST_PAGES_PER_FLICK = 12;
-const SPEED_WINDOW = 100;      // milliseconds of the finger's last moves that tell its speed
-const SLIDE_TIMES = [90, 260]; // milliseconds a page takes to slide in: the first of a flick, the last
-const SETTLE_SPARE = 120;      // added to a slide's time before it is finished anyway
+const PICTURES_EACH_WAY = 3;   // pages before and after this one that have their pictures ready
+const AT_REST = 140;           // milliseconds without scrolling after which the strip has come to rest
 const SHARP_AFTER = 300;       // milliseconds a page stays before its sharper copy is asked for
-const EDGE_GIVE = 0.3;         // past the first or last page the track gives only this much
 const PHOTO_LONG_SIDE = 2400;  // a photo turned upright for the screen is drawn this large at most
 
 function chevron(direction) {
@@ -52,7 +49,6 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   let number = Math.max(1, parseInt(address.subId, 10) || 1);
   let piece = null;
   const pictureAddresses = [];   // made for this screen, let go when it closes
-  let drawing = 0;               // which draw is the latest, so a slow one never covers a newer page
 
   const root = element('div', 'scanner-viewer');
 
@@ -66,7 +62,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     made.dataset.kind = kind;
     made.addEventListener('click', () => {
       shownKind = kind;
-      draw();
+      draw({ stay: true });
     }, { signal });
     return made;
   }
@@ -74,28 +70,11 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   const photoTab = tab('photo', 'Photo');
   tabs.append(cleanTab, photoTab);
 
-  // Three places side by side on a track: the page before, this page, the page after. A finger
-  // slides the track; letting go finishes the slide (or puts it back), then the track is reset
-  // with the new page in the middle.
   const stage = element('div', 'scanner-viewer-stage');
   stage.setAttribute('role', 'tabpanel');
-  const track = element('div', 'scanner-viewer-track');
-  function slot(where) {
-    const holder = element('div', `scanner-viewer-slot scanner-viewer-slot-${where}`);
-    const image = element('img', 'scanner-viewer-picture');
-    image.alt = '';
-    image.draggable = false;
-    holder.append(image);
-    track.append(holder);
-    return image;
-  }
-  const before = slot('before');
-  const picture = slot('here');
-  const after = slot('after');
-  before.setAttribute('aria-hidden', 'true');
-  after.setAttribute('aria-hidden', 'true');
+  const strip = element('div', 'scanner-viewer-strip');
   const note = element('p', 'muted scanner-viewer-note', '');
-  stage.append(track, note);
+  stage.append(strip, note);
 
   const bar = element('div', 'scanner-viewer-bar');
   const done = button('filled', 'Done');
@@ -141,9 +120,8 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   root.append(tabs, stage, bar);
 
   // Each file's picture is read once and kept while the screen shows, so flicking through many
-  // pages never waits on the device's storage. ready holds the ones already read.
+  // pages never waits on the device's storage.
   const fileAddresses = new Map();   // file key → promise of its picture address
-  const ready = new Map();           // file key → picture address
   function pictureFromFile(key) {
     if (!key) return Promise.resolve(null);
     if (!fileAddresses.has(key)) {
@@ -151,7 +129,6 @@ export function viewerScreen({ host, address, signal, cleaner }) {
         if (!blob) return null;
         const made = URL.createObjectURL(blob);
         pictureAddresses.push(made);
-        ready.set(key, made);
         return made;
       }));
     }
@@ -193,7 +170,110 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     return made;
   }
 
-  async function draw() {
+  // --- The strip of pages ----------------------------------------------------------------
+  // One place per page: { holder, image, key }. key says which picture is shown or on its way, so a page
+  // is only filled anew when its picture is another one.
+  let places = [];
+
+  function layOutPlaces(howMany) {
+    if (places.length === howMany) return;
+    while (places.length > howMany) places.pop().holder.remove();
+    while (places.length < howMany) {
+      const holder = element('div', 'scanner-viewer-place');
+      const image = element('img', 'scanner-viewer-picture');
+      image.alt = '';
+      image.draggable = false;
+      // The page's shape, for scanner.css: the small preview and the sharper copy then fill the same space,
+      // and a page doesn't grow as its sharper copy arrives.
+      image.addEventListener('load', () => image.style.setProperty('--page-shape', image.naturalWidth / image.naturalHeight), { signal });
+      holder.append(image);
+      strip.append(holder);
+      places.push({ holder, image, key: '' });
+    }
+  }
+
+  // Whether a page's clean copy is shown. (A page being retaken still has its old one, shown until the new one is ready.)
+  function showsClean(page) {
+    const retaking = Boolean(page.retakeKey) && Boolean(page.cleanKey);
+    return shownKind === 'clean' && !page.failed && (!isWaiting(page) || retaking);
+  }
+
+  async function fillPlace(place, page, itsNumber) {
+    const clean = showsClean(page);
+    const key = clean ? `clean:${page.previewKey}` : `photo:${page.photoKey}:${page.rotation || 0}`;
+    place.image.alt = clean ? `Page ${itsNumber}, cleaned` : `Page ${itsNumber}, photo`;
+    if (place.key === key) return;
+    place.key = key;
+    const made = clean ? await pictureFromFile(page.previewKey) : await uprightPhoto(page);
+    if (place.key !== key || signal.aborted) return;
+    if (made) place.image.src = made;
+    else place.image.removeAttribute('src');
+  }
+
+  // Pictures for the pages near this one; the others let theirs go.
+  function fillPlaces() {
+    const pages = piece.pages || [];
+    places.forEach((place, index) => {
+      const away = Math.abs(index + 1 - number);
+      place.holder.setAttribute('aria-hidden', String(away !== 0));
+      if (away <= PICTURES_EACH_WAY) {
+        fillPlace(place, pages[index], index + 1);
+      } else if (place.key) {
+        place.key = '';
+        place.image.removeAttribute('src');
+      }
+    });
+  }
+
+  // How far apart two pages lie in the strip.
+  function step() {
+    return places.length > 1 ? places[1].holder.offsetLeft - places[0].holder.offsetLeft : strip.clientWidth;
+  }
+
+  function placeOnPage(smoothly) {
+    strip.scrollTo({ left: (number - 1) * step(), behavior: smoothly && !reducedMotion() ? 'smooth' : 'instant' });
+  }
+
+  // Everything that goes with the page on screen, but not its place in the strip.
+  function showNumber() {
+    const pages = piece.pages || [];
+    const page = pages[number - 1];
+    count.textContent = `Page ${number} of ${pages.length}`;
+    previous.setAttribute('aria-disabled', String(number === 1));
+    next.setAttribute('aria-disabled', String(number === pages.length));
+    document.title = `Page ${number} · ${piece.title} · Tutti Score Scanner`;
+    note.textContent = '';
+    if (page.retakeKey) note.textContent = 'The new photo is being cleaned. This page is replaced once it’s ready.';
+    else if (shownKind === 'clean' && isWaiting(page)) note.textContent = 'This page is still being cleaned. Its photo is shown.';
+    if (shownKind === 'clean' && page.failed) note.textContent = 'This page couldn’t be cleaned. Its photo is shown.';
+    fillPlaces();
+    sharpen();
+  }
+
+  // The sharper copy, drawn by the worker, only for a page that stays on screen a moment
+  // (flicking past ten pages must not ask the worker for ten large drawings).
+  let sharpening = 0;
+  async function sharpen() {
+    const turn = ++sharpening;
+    const place = places[number - 1], page = piece.pages[number - 1];
+    if (!showsClean(page)) return;
+    await new Promise((resolve) => setTimeout(resolve, SHARP_AFTER));
+    if (turn !== sharpening || signal.aborted) return;
+    const key = `clean:${page.previewKey}`;
+    try {
+      const sharp = await cleaner.pagePicture(piece, page);
+      if (turn !== sharpening || signal.aborted || place.key !== key) return;
+      const made = URL.createObjectURL(sharp);
+      pictureAddresses.push(made);
+      place.image.src = made;
+    } catch (error) {
+      console.error('The page couldn’t be drawn large:', error);
+    }
+  }
+
+  // Draws everything as the piece and the number say now. stay: the strip is left where it is, as long as the
+  // piece has as many pages as before (a page that finishes cleaning must not stop a swipe).
+  function draw({ stay = false } = {}) {
     if (!piece) return;
     const pages = piece.pages || [];
     if (pages.length === 0) {
@@ -201,215 +281,80 @@ export function viewerScreen({ host, address, signal, cleaner }) {
       return;
     }
     number = Math.min(Math.max(1, number), pages.length);
-    const page = pages[number - 1];
-    count.textContent = `Page ${number} of ${pages.length}`;
-    previous.setAttribute('aria-disabled', String(number === 1));
-    next.setAttribute('aria-disabled', String(number === pages.length));
     for (const [made, kind] of [[cleanTab, 'clean'], [photoTab, 'photo']]) made.setAttribute('aria-selected', String(shownKind === kind));
-    document.title = `Page ${number} · ${piece.title} · Tutti Score Scanner`;
-
-    const thisDraw = ++drawing;
-    fillSide(before, pages[number - 2], thisDraw);
-    fillSide(after, pages[number], thisDraw);
-    // A page being retaken still has its old clean page: that is shown until the new one is ready.
-    const retaking = Boolean(page.retakeKey) && Boolean(page.cleanKey) && !page.failed;
-    const showClean = shownKind === 'clean' && !page.failed && (!isWaiting(page) || retaking);
-    note.textContent = '';
-    if (page.retakeKey) note.textContent = 'The new photo is being cleaned. This page is replaced once it’s ready.';
-    else if (shownKind === 'clean' && isWaiting(page)) note.textContent = 'This page is still being cleaned. Its photo is shown.';
-    if (shownKind === 'clean' && page.failed) note.textContent = 'This page couldn’t be cleaned. Its photo is shown.';
-    stage.dataset.shows = showClean ? 'clean' : 'photo';
-    picture.alt = showClean ? `Page ${number}, cleaned` : `Page ${number}, photo`;
-    const first = showClean ? await pictureFromFile(page.previewKey) : await uprightPhoto(page);
-    if (thisDraw !== drawing || signal.aborted) return;
-    if (first) picture.src = first;
-    if (!showClean) return;
-    // The sharper copy, drawn by the worker, only for a page that stays on screen a moment
-    // (flicking past ten pages must not ask the worker for ten large drawings).
-    await new Promise((resolve) => setTimeout(resolve, SHARP_AFTER));
-    if (thisDraw !== drawing || signal.aborted) return;
-    try {
-      const sharp = await cleaner.pagePicture(piece, page);
-      if (thisDraw !== drawing || signal.aborted) return;
-      const made = URL.createObjectURL(sharp);
-      pictureAddresses.push(made);
-      picture.src = made;
-    } catch (error) {
-      console.error('The page couldn’t be drawn large:', error);
-    }
-  }
-
-  // A page beside this one, shown while sliding: its small preview (or its photo on the Photo tab).
-  async function fillSide(image, page, thisDraw) {
-    image.removeAttribute('src');
-    image.hidden = !page;
-    if (!page) return;
-    const clean = shownKind === 'clean' && page.previewKey && !page.failed && (!isWaiting(page) || Boolean(page.retakeKey && page.cleanKey));
-    if (clean && ready.has(page.previewKey)) {
-      image.src = ready.get(page.previewKey);
-      return;
-    }
-    const made = clean ? await pictureFromFile(page.previewKey) : await uprightPhoto(page);
-    if (thisDraw === drawing && made && !signal.aborted) image.src = made;
-  }
-
-  function turnTo(wanted) {
-    if (!piece) return;
-    const pages = piece.pages || [];
-    if (wanted < 1 || wanted > pages.length || wanted === number) return;
-    number = wanted;
-    goTo(`/piece/${encodeURIComponent(pieceId)}/view/${number}`, null, { replace: true });
-    draw();
-  }
-
-
-  // --- Sliding -----------------------------------------------------------------------
-  // The track's place follows the finger, so it is set here; how it settles is in the CSS.
-  function placeTrack(across) {
-    track.style.transform = across ? `translateX(${across}px)` : '';
-  }
-
-  // Finishes a slide toward the page before (direction -1) or after (1), or back (0).
-  // pages: how many pages a flick carries on through; each later one slides a little slower,
-  // so the flick runs out like a spun wheel.
-  let settling = false;
-  async function settle(direction, pages = 1) {
-    const all = (piece && piece.pages) || [];
-    if (direction !== 0) pages = Math.max(0, Math.min(pages, direction > 0 ? all.length - number : number - 1));
-    if (direction === 0 || pages === 0) {
-      await slide(0, 0, SLIDE_TIMES[SLIDE_TIMES.length - 1], 'ease-out');
-      return;
-    }
-    if (reducedMotion()) {
-      placeTrack(0);
-      turnTo(number + direction * pages);
-      return;
-    }
-    settling = true;
-    for (let step = 0; step < pages && !signal.aborted; step += 1) {
-      const last = step === pages - 1;
-      // From fast to slow: the first steps take the shortest time, the last the longest.
-      const share = pages === 1 ? 1 : step / (pages - 1);
-      const time = SLIDE_TIMES[0] + share * (SLIDE_TIMES[SLIDE_TIMES.length - 1] - SLIDE_TIMES[0]);
-      await slide(direction, -direction * stage.clientWidth, time, last ? 'ease-out' : 'linear');
-    }
-    settling = false;
-  }
-
-  // One slide of the track to `to` pixels over `time` milliseconds; with a direction, the page
-  // beside then becomes this page and the track jumps back to the middle.
-  function slide(direction, to, time, easing) {
-    return new Promise((resolve) => {
-      if (reducedMotion()) {
-        placeTrack(0);
-        if (direction) turnTo(number + direction);
-        resolve();
-        return;
-      }
-      // How long this slide takes changes from step to step of a flick, so it is set here.
-      track.style.transitionDuration = `${Math.round(time)}ms`;
-      track.style.transitionTimingFunction = easing;
-      track.classList.add('scanner-viewer-track-settling');
-      placeTrack(to);
-      let finished = false;
-      const done = () => {
-        if (finished) return;
-        finished = true;
-        track.removeEventListener('transitionend', done);
-        clearTimeout(safety);
-        track.classList.remove('scanner-viewer-track-settling');
-        track.style.transitionDuration = '';
-        track.style.transitionTimingFunction = '';
-        if (direction) {
-          // The page beside becomes this page before the track jumps back, so nothing flickers.
-          const beside = direction > 0 ? after : before;
-          if (beside.src) picture.src = beside.src;
-          turnTo(number + direction);
-        }
-        placeTrack(0);
-        // One frame for the new pages beside to be put in place before the next step starts.
-        requestAnimationFrame(() => resolve());
-      };
-      // A track already where it is sent never fires transitionend: the safety finishes it.
-      const safety = setTimeout(done, time + SETTLE_SPARE);
-      track.addEventListener('transitionend', done);
-    });
+    const asMany = places.length === pages.length;
+    layOutPlaces(pages.length);
+    showNumber();
+    if (!stay || !asMany) placeOnPage(false);
   }
 
   function reducedMotion() {
     return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
-  previous.addEventListener('click', () => { if (!settling) settle(-1); }, { signal });
-  next.addEventListener('click', () => { if (!settling) settle(1); }, { signal });
+  // The number follows the strip as it moves; the address only once it is at rest.
+  let heading = false;           // an arrow has sent the strip to a page: the number is that page's already
+  let restTimer = 0;
+  let stripWidth = 0;
+  strip.addEventListener('scroll', () => {
+    if (!piece || strip.clientWidth !== stripWidth) return;   // (the window changed its size: placed anew below)
+    clearTimeout(restTimer);
+    restTimer = setTimeout(atRest, AT_REST);
+    if (!heading) followStrip();
+  }, { signal, passive: true });
+
+  function followStrip() {
+    const nearest = Math.min(places.length, Math.max(1, Math.round(strip.scrollLeft / step()) + 1));
+    if (nearest === number) return;
+    number = nearest;
+    showNumber();
+  }
+
+  function atRest() {
+    if (signal.aborted || !piece) return;
+    heading = false;
+    followStrip();
+    goTo(`/piece/${encodeURIComponent(pieceId)}/view/${number}`, null, { replace: true });
+  }
+
+  function turnBy(pages) {
+    if (!piece) return;
+    const wanted = Math.min(piece.pages.length, Math.max(1, number + pages));
+    if (wanted === number) return;
+    heading = true;
+    number = wanted;
+    showNumber();
+    placeOnPage(true);
+  }
+
+  // A finger on the strip takes over from an arrow's glide.
+  strip.addEventListener('touchstart', () => { heading = false; }, { signal, passive: true });
+
+  // The window turned or changed its size: the same page stays on screen.
+  const sizeWatcher = new ResizeObserver(() => {
+    if (strip.clientWidth === stripWidth) return;
+    stripWidth = strip.clientWidth;
+    if (piece) placeOnPage(false);
+  });
+  sizeWatcher.observe(strip);
+  signal.addEventListener('abort', () => { sizeWatcher.disconnect(); clearTimeout(restTimer); });
+
+  // Zoomed in with two fingers, one finger moves about the page and never turns it.
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', () => {
+      strip.toggleAttribute('data-zoomed', window.visualViewport.scale > 1.05);
+    }, { signal });
+  }
+
+  previous.addEventListener('click', () => turnBy(-1), { signal });
+  next.addEventListener('click', () => turnBy(1), { signal });
   done.addEventListener('click', () => goTo(`/piece/${encodeURIComponent(pieceId)}`), { signal });
   document.addEventListener('keydown', (event) => {
     if (event.target.closest && event.target.closest('input, textarea, [contenteditable]')) return;
-    if (settling) return;
-    if (event.key === 'ArrowLeft') settle(-1);
-    if (event.key === 'ArrowRight') settle(1);
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();      // (or the browser would scroll the strip a little as well)
+    turnBy(event.key === 'ArrowLeft' ? -1 : 1);
   }, { signal });
-
-  // A finger: once it has clearly gone sideways the track follows it; up and down is left to the
-  // page, and two fingers (zooming) never slide.
-  let swipe = null;
-  stage.addEventListener('touchstart', (event) => {
-    if (settling || event.touches.length !== 1) {
-      swipe = null;
-      return;
-    }
-    const touch = event.touches[0];
-    swipe = { x: touch.clientX, y: touch.clientY, time: event.timeStamp, sliding: false, across: 0, recent: [] };
-  }, { signal, passive: true });
-  stage.addEventListener('touchmove', (event) => {
-    if (!swipe) return;
-    if (event.touches.length > 1 || (window.visualViewport && window.visualViewport.scale > 1.05)) {
-      swipe = null;
-      placeTrack(0);
-      return;
-    }
-    const touch = event.touches[0];
-    const across = touch.clientX - swipe.x, down = touch.clientY - swipe.y;
-    if (!swipe.sliding) {
-      if (Math.abs(across) < SLIDE_STARTS) return;
-      if (Math.abs(across) < SWIPE_SLANT * Math.abs(down)) {
-        swipe = null;               // going up or down: not a slide
-        return;
-      }
-      swipe.sliding = true;
-    }
-    if (event.cancelable) event.preventDefault();
-    const pages = (piece && piece.pages) || [];
-    const atEnd = (across > 0 && number === 1) || (across < 0 && number === pages.length);
-    swipe.across = atEnd ? across * EDGE_GIVE : across;
-    placeTrack(swipe.across);
-    // The finger's last moves, to tell how fast it was going when it let go.
-    swipe.recent.push({ x: touch.clientX, time: event.timeStamp });
-    while (swipe.recent.length > 2 && event.timeStamp - swipe.recent[0].time > SPEED_WINDOW) swipe.recent.shift();
-  }, { signal, passive: false });
-  const letGo = (event) => {
-    if (!swipe) return;
-    const { sliding, across, recent } = swipe;
-    swipe = null;
-    if (!sliding) return;
-    // Speed in pixels per millisecond over the finger's last moves.
-    let speed = 0;
-    if (recent.length >= 2) {
-      const first = recent[0], last = recent[recent.length - 1];
-      if (last.time > first.time && event.timeStamp - last.time < SPEED_WINDOW) speed = (last.x - first.x) / (last.time - first.time);
-    }
-    const flicked = Math.abs(speed) >= FLICK_SPEED && Math.sign(speed) === Math.sign(across);
-    const far = Math.abs(across) > stage.clientWidth * SLIDE_SHARE;
-    if (!flicked && !far) {
-      settle(0);
-      return;
-    }
-    // A flick carries on through more pages the faster it was; a slow drag turns one page.
-    const pages = flicked ? Math.max(1, Math.round(Math.abs(speed) / SPEED_PER_PAGE)) : 1;
-    settle(across < 0 ? 1 : -1, Math.min(pages, MOST_PAGES_PER_FLICK));
-  };
-  stage.addEventListener('touchend', letGo, { signal });
-  stage.addEventListener('touchcancel', () => { swipe = null; settle(0); }, { signal });
 
   // --- The page's ⋯: Turn upside down, Retake this page, Delete page (Doop frames 4c, 4d) ---
   turnEntry.entry.addEventListener('click', async () => {
@@ -458,7 +403,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     host.library.get(pieceId).then((found) => {
       if (!found || signal.aborted) return;
       piece = found;
-      draw();
+      draw({ stay: true });
     });
   });
   signal.addEventListener('abort', stopListening);
@@ -466,7 +411,9 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   // The address changed to another page of the same piece (Back, a link): show it here.
   function update(newAddress) {
     if (newAddress.sub !== 'view' || newAddress.id !== pieceId) return false;
-    number = Math.max(1, parseInt(newAddress.subId, 10) || 1);
+    const wanted = Math.max(1, parseInt(newAddress.subId, 10) || 1);
+    if (wanted === number) return true;          // (the strip's own coming to rest)
+    number = wanted;
     draw();
     return true;
   }

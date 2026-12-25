@@ -1,5 +1,5 @@
 // remembered.js — small choices the scanner keeps from one visit to the next (so far: whether the camera
-// screen's Auto is on). They are kept through the host, as one small file beside the photos, so the module
+// screen's Auto is on, and which side its round button stands on). They are kept through the host, as one small file beside the photos, so the module
 // itself never touches the browser's storage (host-contract.js). Settings (step 8) can build on this.
 //
 //   recall(host, name, otherwise)  → Promise of the value kept under name, or `otherwise` when there is none

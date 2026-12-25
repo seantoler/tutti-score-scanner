@@ -9,7 +9,8 @@ import { writeFile } from 'node:fs/promises';
 import { crc32, deflateSync } from 'node:zlib';
 import { fakePhoto } from '../engine/test/fake-music.mjs';
 
-const { rgba, width, height } = fakePhoto({ staves: 10, tilt: 0.01 });
+// (tilted no more than this: its lines, thinner than print, break into steps, and at 0.01 the page was taken for two)
+const { rgba, width, height } = fakePhoto({ staves: 10, tilt: 0.005 });
 
 // One part of a .png file: its length, its name, what it holds, and its check number.
 function part(name, bytes) {

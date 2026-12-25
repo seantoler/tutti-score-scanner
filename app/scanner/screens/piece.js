@@ -13,7 +13,7 @@
 //
 // Tapping a page opens it large in the viewer (screens/viewer.js). Putting
 // pages in order happens here, not on a screen of its own (Sean, Dec 11,
-// 2026; Doop frame 3h): Reorder beside "Pages", or holding a page, starts
+// 2026; Doop frame 3h): Reorder beside "Pages" (Done then takes its place), or holding a page, starts
 // it; then pages are dragged to their places (or moved with the arrow keys)
 // and Done ends it. Each move is saved as it is made.
 //
@@ -110,7 +110,12 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   const pagesHeading = element('div', 'scanner-pages-heading');
   const reorderButton = element('button', 'button-link scanner-reorder-button', 'Reorder');
   reorderButton.type = 'button';
-  pagesHeading.append(element('h2', '', 'Pages'), reorderButton);
+  // Done takes Reorder's place while pages are being put in order (Sean, Dec 25, 2026: at the foot of a large
+  // screen, far from the pages, it was confusing).
+  const reorderDone = button('filled', 'Done');
+  reorderDone.classList.add('scanner-reorder-done');
+  reorderDone.hidden = true;
+  pagesHeading.append(element('h2', '', 'Pages'), reorderButton, reorderDone);
   const reorderNote = element('p', 'muted scanner-reorder-note', 'Drag a page to its place.');
   reorderNote.hidden = true;
   const grid = element('ol', 'scanner-page-grid');
@@ -246,10 +251,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     addList.append(row);
   }
   addMenu.append(addList);
-  const reorderDone = button('filled', 'Done');
-  reorderDone.classList.add('scanner-reorder-done');
-  reorderDone.hidden = true;
-  bar.append(exportButton, exportMenu, addPages, addMenu, reorderDone);
+  bar.append(exportButton, exportMenu, addPages, addMenu);
 
   root.append(titleRow, details, editDetails, pagesHeading, reorderNote, grid, moveNews, bar);
 
