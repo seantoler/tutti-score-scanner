@@ -1732,3 +1732,38 @@ The pretend camera is not a camera: these times say that everything runs, not ho
 **Found by looking at the pictures:** in the first version every check passed, and the camera's picture could not be seen: the web view gives its background color to a layer inside it, which lay over the camera. The test now counts the outline's own pixels on the screen (about 30,000 to 40,000).
 
 **Not measured yet:** anything that needs a real camera. docs/IPHONE.md lists what to try by hand.
+
+## The first photos from the iPad app (Dec 25, 2026)
+
+Sean's first four photos with the app's own iPad camera (`test-photos/ipad-test-1/`: Red Ryder Carbine Action BB Gun, pp. 58 and 59; two of them with nobody holding the page flat). The camera did its part: 28 looks a second, ready again after 0.2 s, 5.8 s of cleaning a page, and all four photos upright. The engine had three faults.
+
+**1. Three of the four pages came out upside down.** The engine judges which way up the music is from the clefs, and turned the photos over on the word of 3 staves in 5, 5 in 7 and 3 in 4. Now the top of the frame is the top of the page, unless at least 7 clear staves in 8 say otherwise (`detectLayout`). Measured on 126 test photos taken upright or upside down:
+
+| | before | now |
+| --- | --- | --- |
+| Upright photos turned over by mistake | 4 | 0 |
+| The 2 photos really taken upside down, put right | 2 | 2 |
+| All 126 turned upside down on purpose: left that way | 12 | 40 |
+
+The last row is the price: a photo from the gallery that is upside down is more often left so (Turn upside down is in the page's menu). Photos lying on their side are judged as before; one of about 35 is still turned the wrong way (`lights-ipad` p. 2).
+
+**2. A gray line down the side by the fold.** Two causes. The page leaned in the photo, so the fold beside the title lay farther in than the music at the foot of the page, and was never looked at; it is now also looked for close beside the print's own outline, where the page's side is clearly darker than the facing page (`sheet-edges.js`; without that last condition a printed brace passed for a fold). And the paper's own darkening down into the binding was taken for ink: it is now measured and evened out before the page is cleaned (`fold-shade.js`). Shade only gets lighter away from the fold; a barline there does not, so it stays. (The first version also wiped soft, pale letters in the shade as grain: "(New Guide Note)" on piano p. 42 lost its end. Found by looking at every changed page; the limit is now close to the paper's own brightness, and a pale mark next to a letter at a fold is kept.)
+
+**3. A staff's end bent up by one line.** In dim light the second, looser look for staves takes the paper between the lines for ink, and its traces run along beams. Three strays in five can't be outvoted. Such a staff is known by its lines (over 40 in 100 of the points outvoted) and is read again as a comb of five lines moved along together, on what is darker than the paper just above and below it, in any light (`staff-comb.js`). This was also the bent staff end on cdc-ipad p. 1.
+
+**All 169 phone and tablet photos, before and after, every changed page looked at:** 143 pages unchanged. 26 changed: gray lines along the side gone, strips of the facing page gone, staves straight that were bent. No print lost.
+
+| `engine/tools/level.mjs`: how far a line rises or falls, 9 lines in 10 within | before | now |
+| --- | --- | --- |
+| cdc-ipad p. 4 (dim; 7 staves had not been read), staff lines | 14.6 px | 1.1 px |
+| the same, lines of words | 10.2 px | 3.6 px |
+| white-christmas-v2 p. 2, lines of words | 9.4 px | 1.2 px |
+| cdc-ipad p. 1, staff lines | 2.5 px | 1.3 px |
+
+Two pages read worse by more than 0.7 px: dec22-piano p. 4 (0.9 to 1.3 px, two more lines of words counted), and where-are-you-christmas-v2 p. 2, whose page is the same (the measuring tool took one more mark for words). `check` 10 of 10, `check:model` 12 of 12, `check:ruler` 24 of 25 with no new miss, as before. Time a page is the same.
+
+**Tests:** 9 new.
+
+**The app's screens** stood left of the middle on the iPad, in a column as narrow as Tutti Studio's Settings. On its own the scanner now fills the page.
+
+**Sideways books (Piano Adventures Primer), tried on a made-up one** (the top of a real page's photo): it comes through the right way up, but small in the middle of an upright 9 x 12 sheet, and its staves are not read, so they stay a little bent. It needs a sheet of its own shape and real photos to work with. **Still to be done.**

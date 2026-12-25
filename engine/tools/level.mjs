@@ -30,12 +30,14 @@ const INK = 160, LONG_RUN = 40, THIN = 8, LONG_LINE = 12 * SPACE;
 function pagesOf(pdf) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'level-'));
   execFileSync('pdftoppm', ['-gray', '-scale-to-x', String(WIDTH), '-scale-to-y', '-1', pdf, path.join(folder, 'p')]);
-  return fs.readdirSync(folder).filter(name => name.endsWith('.pgm')).sort().map(name => {
+  const pages = fs.readdirSync(folder).filter(name => name.endsWith('.pgm')).sort().map(name => {
     const raw = fs.readFileSync(path.join(folder, name)); let at = 0; const fields = [];
     while (fields.length < 4) { while (raw[at] === 0x20 || raw[at] === 0x0a) at++; let word = ''; while (raw[at] !== 0x20 && raw[at] !== 0x0a) word += String.fromCharCode(raw[at++]); fields.push(word); }
     at++;
     return { page: raw.subarray(at), W: +fields[1], H: +fields[2] };
   });
+  fs.rmSync(folder, { recursive: true });
+  return pages;
 }
 
 // How far a curve rises or falls over [from, to]: its highest point less its lowest.
