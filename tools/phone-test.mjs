@@ -206,19 +206,21 @@ async function tryTheViewer() {
   check('the viewer opens', await until(`Boolean(document.querySelector('.scanner-viewer-place'))`, 30000));
   await wait(1500);
   const [width, height] = await inPage('[innerWidth * devicePixelRatio, innerHeight * devicePixelRatio]');
+  await inPage(`document.querySelector('.scanner-viewer-strip').addEventListener('touchmove', () => { window.scannerMoves = (window.scannerMoves || 0) + 1; }, { passive: true })`);
   const swipe = async (from, to, time) => {
     adb(`shell input swipe ${Math.round(from * width)} ${Math.round(height / 2)} ${Math.round(to * width)} ${Math.round(height / 2)} ${time}`);
     await wait(2500);
     return inPage(`(() => {
       const strip = document.querySelector('.scanner-viewer-strip'), places = [...document.querySelectorAll('.scanner-viewer-place')];
       const page = 1 + places.findIndex((place) => Math.abs(place.offsetLeft - strip.scrollLeft) < 2);
-      return { page, told: document.querySelector('.scanner-viewer-count').textContent, address: location.hash.split('/').pop() };
+      return { page, at: Math.round(strip.scrollLeft), moves: window.scannerMoves, told: document.querySelector('.scanner-viewer-count').textContent, address: location.hash.split('/').pop() };
     })()`);
   };
   const agree = ({ page, told, address }) => page > 0 && told.startsWith(`Page ${page} of`) && Number(address) === page;
   const slow = await swipe(0.85, 0.2, 500);
   check('a swipe turns to the next page', slow.page === 2 && agree(slow), JSON.stringify(slow));
-  const quick = await swipe(0.85, 0.2, 90);
+  // (not quicker than this: a slow emulated phone handed a swipe of 90 ms to the page as no movement at all)
+  const quick = await swipe(0.85, 0.2, 200);
   check('a quick swipe glides on and rests on a page', quick.page > 2 && agree(quick), JSON.stringify(quick));
   const back = await swipe(0.2, 0.85, 500);
   check('and back again', back.page < quick.page && back.page > 0 && agree(back), JSON.stringify(back));
