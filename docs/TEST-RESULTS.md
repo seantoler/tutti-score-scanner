@@ -1868,3 +1868,28 @@ The eight real clips: still one photo of a whole, still page in each of the six 
 - In the small picture that says which way the music runs, the distance between staff lines was read as 3 pixels, because on a page crowded with keyboards and pictures neighboring rows are the most alike of all. It is now the distance where the likeness has a peak.
 - The finished page is asked again whether it stands on its head (`engine/src/way-up.js`), by its staves and by its words: more letters reach up out of a line (h, t, d, capitals) than down out of it (g, p). On 183 pages of the test photos, as they are and turned over, none that stood upright was taken for upside down, and all but one of the others were caught. "Lights" p. 2 from the iPad, upside down in our own results until now, comes out upright. It takes about a tenth of a second here, two tenths where the words are asked. Of the 197 pages of all the sets, 190 are as they were and 7 changed: p. 35, "Lights" p. 2, and five where a false staff is gone, their lines a hair elsewhere and nothing else to see; no staff that is one was lost.
 
+## Dec 26, 2026: right-hand pages with Auto and no hands
+
+Sean's test of the evening before: 11 photos on the iPad and 11 on the Pixel 6 (pp. 13 to 21 of the Primer lesson book, pp. 145 to 153 of a vocal book; right-hand pages only; one extra photo on each device of a page that had looked strange). His hand touched the book in none of them.
+
+**Auto:** all 22 photos took themselves. The iPad looked 27 times a second and cleaned a page in 6.3 seconds (5.2 to 8.4). The Pixel looked 7 to 22 times a second and took 17.8 seconds a page (9.0 to 28.3).
+
+**Page 13 of the Primer ("Three Little Kittens") was poor in all three photos: lying on its side, with a strip of the facing page.** The app turns a photo by its staves, and this page has none: piano keys, boxes, pictures and words. Now a page with little music is asked by its words (`engine/src/words-turn.js`): letters stand in rows, and more of them reach up out of their row (h, t, d, capitals) than down (g, p). All three photos now come out upright, whole and in color. Over all 218 photos, no other photo's direction changes for the worse. The first version did turn one page of music on its side (p. 145 from the first Auto evening, whose faint note heads were taken for letters); that came out in the comparison of all pages. Lines that nearly all run one way now settle which way the music runs.
+
+**Page 153 on the Pixel was small, in a corner of its sheet.** The light fell so evenly on the book that the fold hardly showed, and a line on the facing page was taken for it. A faint step in brightness close beside the music now counts as the fold when it shows along at least three quarters of the page.
+
+**Thin marks down the right margin** (most pages of the vocal book). They were the edges of the leaves under the page: the app took the page to end where the whole book ends. It now ends at the page's own edge where that can be seen, a little inside the book's (9 of the 11 vocal-book photos). A few specks are left on p. 147 from the Pixel.
+
+**The light blue box on p. 21 had lost its color.** It is so pale that only parts of it counted as colored. A large colored patch is now judged again with all the tint it runs on to. Both devices' photos keep the box.
+
+| All 219 pages of the test sets | |
+| --- | --- |
+| As they were | 180 |
+| Sean's 22 new photos: changed | 17, all looked at: 4 put right (p. 13 three times, p. 153), p. 21 with its box twice, the others with cleaner margins or a hair's shift |
+| Other pages changed | 22, all looked at: the page set a little differently on its sheet, two page numbers back (pp. 48 and 50 of "Do You Hear What I Hear"), one stray mark gone |
+
+In one of them (piano3, p. 3) a gray box that runs over the curled edge of the page now shows more of its words, and more of its smudge.
+
+`npm run check` 10 of 10, `check:model` 12 of 12, the ruler 24 of 25 with the one known miss, 241 tests.
+
+**Still wrong:** small colored words keep their color only in part ("Forte and Piano Rhythms" half red, half black; "1-2-3-4" black). Color is only kept for areas at least 20 pixels thick, and those letters are thinner. Gray patches behind "Kitten Conversation" on p. 13 are print showing through from the back of the leaf.

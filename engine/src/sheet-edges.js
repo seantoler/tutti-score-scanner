@@ -10,7 +10,9 @@
  * each column, outward from the print above and below:
  *
  *   an edge     the paper gives way to something dark (darker than DARK of the paper) that stays dark;
- *   a fold      the paper darkens into a valley (deeper than VALLEY of the paper) and is bright again beyond it.
+ *   a fold      the paper darkens into a valley (deeper than VALLEY of the paper) and is bright again beyond it;
+ *   a leaf      the page ends a little before the table does, with the edges of the leaves under it showing in between
+ *               (a thick book lying open): a crease as at a fold, close beside the edge of the whole stack.
  *
  * Each side keeps the kind most of its rows agree on; a smooth curve is fitted to those places, again without the
  * ones far from it (a finger, a clip, a shadow), and each place is then found to the pixel in the full photo.
@@ -34,7 +36,9 @@ const OFF_CURVE = 3;        // small pixels: a place this far from its side's cu
 const CLEAR_OF_PRINT = 0.005; // an edge or fold lies outside the print by at least this share of the photo's width
 const CLEAR_OF_OUTLINE = -OFF_CURVE; // the same for a fold looked for close beside the print's own outline: it may touch the outline, within
                             // the error both are measured with (one reading of a line's end, a pixel too far, undid a clear fold)...
-const ROLLED = 0.14;        // ...where the page's own side must be darker than the facing page by this share of the paper
+const ROLLED = 0.14;        // ...where the page's own side must be darker than the facing page by this share of the paper,
+const NEARLY_ALL = 0.75;    // or a fainter step (EVEN_LIGHT) that shows in this share of the bands: a fold in even light (Dec 26, 2026),
+const EVEN_LIGHT = 0.035;   // where the paper either side stays apart by this much, though it jumps by STEP at the fold itself
 // A fold that shows only as a crease (no shadow): looked for band by band down the page, beside the print on a side
 // where no edge was found, as the first place where the paper is darker all the way down the band than just
 // either side of it (the middle value down the band: a column of side text, broken into letters, does not darken it).
@@ -46,6 +50,8 @@ const CREASE_REACH = 0.22;  // looked for within this share of the photo's width
 const CREASE_LIGHT = 0.7;   // a crease is shading: the paper stays above this share of its brightness there (a printed line, a box's border, is darker)
 const FOLD_LEAN = 0.08;     // a fold runs nearly straight up and down the page (it leans at most this much: about 5 degrees)
 const STEP = 0.07;          // or the fold shows as a step: the facing page lies at another angle to the light, this share brighter or darker
+
+const LEAVES = 0.06;        // the edges of the leaves under a page take up at most this share of the photo's width
 
 // Where the paper ends, for leaving out what lies past it (beyondPaper), in photo pixels:
 const PAST_FOLD = 2;        // past the fold's own line by this much, the facing page
@@ -61,7 +67,7 @@ const TABLE_SEEN = 26;      // ...and at least this many places of the patch are
  * print.places ([x, y, ...], optional): places the print reaches. With them the fold is looked for beside the print's own
  * outline too: on a page that leans in the photo, the fold beside the title can lie farther in than the music at the foot
  * of the page reaches (Dec 25, 2026).
- * Returns { top, bottom, left, right }: for each side null, or { kind: 'edge' | 'fold', points: [x, y, ...] }
+ * Returns { top, bottom, left, right }: for each side null, or { kind: 'edge' | 'fold' | 'leaf', points: [x, y, ...] }
  * (places in the photo, along the side, about every 8 photo pixels). */
 // known (optional): { side, points }, a fold found already (a sideways book's: open-book.js). It is that side's fold, and no other is looked for.
 // onGround (optional): (x, y) of the photo, whether a colored ground with words on it lies there (written-tints.js): its edge is no fold.
@@ -128,7 +134,8 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
   //   close: looked for close beside the print's own outline, and only where the page rolls down into the binding: its own
   //          side is shaded, and the facing page beyond is lighter by ROLLED. (A brace or a barline printed there has the
   //          same paper on both sides.) Otherwise: past the farthest the print reaches anywhere on that side.
-  const creaseOf = (name, close) => {
+  //   faint: for close, a step in even light
+  const creaseOf = (name, close, faint) => {
     const outward = name === 'left' ? -1 : 1, reach = Math.round(CREASE_REACH * sw), places = [];
     const height = (box.y1 - box.y0) / BANDS;
     for (let band = 0; band < BANDS; band++) {
@@ -148,8 +155,8 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
         const dip = here === Math.min(profile[d - 1], here, profile[d + 1]) && before - here >= CREASE && after - here >= CREASE && here > CREASE_LIGHT;
         const rise = profile[d + 2] - profile[d - 2], steepest = d >= 3 && d + 3 < profile.length && Math.abs(rise) >= Math.abs(profile[d + 1] - profile[d - 3]) && Math.abs(rise) >= Math.abs(profile[d + 3] - profile[d - 1]);
         // (a step: the brightness changes here, by most of the difference between the two sides, and they stay apart)
-        const step = steepest && Math.abs(after - before) >= STEP && Math.abs(rise) >= 0.6 * Math.abs(after - before) && Math.sign(rise) === Math.sign(after - before);
-        if (close && after - before < ROLLED) continue;
+        const step = steepest && Math.abs(faint ? rise : after - before) >= STEP && Math.abs(rise) >= 0.6 * Math.abs(after - before) && Math.sign(rise) === Math.sign(after - before);
+        if (close && after - before < (faint ? EVEN_LIGHT : ROLLED)) continue;
         if (onGround) {   // (an edge of a printed ground: ground on one side and paper on the other)
           const x = from + outward * d, y = (y0 + y1) / 2;
           if (onGround((x - CREASE_SIDE) * SMALL, y * SMALL) !== onGround((x + CREASE_SIDE) * SMALL, y * SMALL)) continue;
@@ -162,15 +169,15 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
   // a crease-fold on a side: every band offers its places (the fold, but also side text, the facing page's print);
   // the fold is the straight run through places of at least LEAST_BANDS bands, the one nearest the print; then a
   // gentle curve through its places, and row by row the darkest place near that curve in the full photo
-  const creaseFold = (name, close = false) => {
-    const all = creaseOf(name, close), outward = name === 'left' ? -1 : 1;
-    if (new Set(all.map(p => p.band)).size < LEAST_BANDS) return null;
+  const creaseFold = (name, close = false, faint = false) => {
+    const all = creaseOf(name, close, faint), leastBands = faint ? NEARLY_ALL * BANDS : LEAST_BANDS, outward = name === 'left' ? -1 : 1;
+    if (new Set(all.map(p => p.band)).size < leastBands) return null;
     let best = null;
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) {
       const a = all[i], b = all[j]; if (a.band === b.band) continue;
       const slope = (b.at - a.at) / (b.along - a.along); if (Math.abs(slope) > FOLD_LEAN) continue;   // (a fold runs up and down the page)
       const on = all.filter(p => Math.abs(a.at + slope * (p.along - a.along) - p.at) <= OFF_CURVE), bands = new Set(on.map(p => p.band)).size;
-      if (bands < LEAST_BANDS) continue;
+      if (bands < leastBands) continue;
       const middle = on.reduce((sum, p) => sum + p.at, 0) / on.length;
       if (!best || middle * outward < best.middle * outward - OFF_CURVE || (Math.abs(middle - best.middle) <= OFF_CURVE && bands > best.bands)) best = { on, middle, bands };
     }
@@ -181,7 +188,7 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
       if (!curve) return null;
       places = all.filter(p => Math.abs(p.at - curve(p.along)) <= OFF_CURVE);
     }
-    if (new Set(places.map(p => p.band)).size < LEAST_BANDS) return null;
+    if (new Set(places.map(p => p.band)).size < leastBands) return null;
     // ...and the fold lies wholly beyond the print
     const printSide = name === 'left' ? box.x0 : box.x1;
     for (let y = box.y0; y <= box.y1; y += 4) if ((close ? (curve(y) - outline[name](y)) * outward < CLEAR_OF_OUTLINE : (curve(y) - printSide) * outward < CLEAR_OF_PRINT * sw)) return null;
@@ -204,8 +211,9 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
   // the fold is the one with the more paper beyond it, the facing page
   // (close beside the print first: what is found there has the stronger evidence, and what the wider search finds on the same
   // side may be a mark out on the facing page)
-  const foldAt = name => (outline && creaseFold(name, true)) || creaseFold(name);
+  const foldAt = name => (outline && (creaseFold(name, true) || creaseFold(name, true, true))) || creaseFold(name);
   const folds = known ? { left: null, right: null, [known.side]: { kind: 'fold', points: known.points } } : { left: foldAt('left'), right: foldAt('right') };
+  let other = null;   // the crease on the side away from the fold
   if (folds.left && folds.right) {
     const paperBeyond = name => {
       const fold = folds[name], outward = name === 'left' ? -1 : 1; let count = 0;
@@ -215,7 +223,8 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
       }
       return count / (fold.points.length / 2);
     };
-    if (paperBeyond('left') >= paperBeyond('right')) folds.right = null; else folds.left = null;
+    const away = paperBeyond('left') >= paperBeyond('right') ? 'right' : 'left';
+    other = { name: away, points: folds[away].points }; folds[away] = null;
   }
   for (const [name, side] of Object.entries(sides)) {
     if (side.rows && folds[name]) { out[name] = folds[name]; continue; }
@@ -260,6 +269,12 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
       points.push(side.rows ? at : line, side.rows ? line : at);
     }
     out[name] = points.length >= 12 ? { kind, points } : null;
+    // the crease that is not the fold, close inside the edge of the whole book: this page's own edge, on top of the leaves
+    if (out[name] && other && other.name === name) {
+      const stack = edgeAt(points, true), gaps = []; for (let k = 0; k < other.points.length; k += 2) gaps.push((stack(other.points[k + 1]) - other.points[k]) * outward);
+      gaps.sort((a, b) => a - b);
+      if (gaps[0] > 0 && gaps[gaps.length >> 1] <= LEAVES * w) out[name] = { kind: 'leaf', points: other.points };
+    }
   }
   return out;
 }
@@ -318,7 +333,7 @@ export function beyondPaper(toPhoto, flat, edges, photo) {
   for (const name of ['left', 'right', 'top', 'bottom']) {
     const upright = name === 'left' || name === 'right', outward = name === 'left' || name === 'top' ? -1 : 1;
     const edge = edges[name], at = edge && edgeAt(edge.points, upright); if (!at) continue;
-    sides.push({ upright, outward, ends: edge.kind === 'fold' ? foldEnds(at, photo.h, outward) : cutEnds(at, photo, upright, outward) });
+    sides.push({ upright, outward, ends: edge.kind === 'fold' ? foldEnds(at, photo.h, outward * PAST_FOLD) : edge.kind === 'leaf' ? foldEnds(at, photo.h, -outward * SOFT) : cutEnds(at, photo, upright, outward) });
   }
   if (!sides.length) return;
   // Nearly all of the picture lies well inside the paper. The map runs evenly within each of its cells (step x step
@@ -347,10 +362,10 @@ export function beyondPaper(toPhoto, flat, edges, photo) {
   }
 }
 
-// Where the paper ends at each row of the photo along a fold: a little beyond the fold's own line.
-function foldEnds(at, count, outward) {
+// Where the paper ends at each row of the photo along a fold (a little beyond the fold's own line) or a leaf's edge (a little inside it).
+function foldEnds(at, count, past) {
   const ends = new Float32Array(count);
-  for (let along = 0; along < count; along++) ends[along] = at(along) + outward * PAST_FOLD;
+  for (let along = 0; along < count; along++) ends[along] = at(along) + past;
   return ends;
 }
 

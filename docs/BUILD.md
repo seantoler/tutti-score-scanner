@@ -277,4 +277,9 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 - **The message stands at the picture's foot** in these apps, not in its middle: the level guide's crosses are there.
 - The camera itself decides (`AutoShutter`, on the frames it looks at anyway) and tells the page, which takes the photo as if the button were pressed (`host-contract.js`, `watch`).
 - **Sean's first evening with it (Dec 25):** all 21 photos took themselves, none blurred, but the outline ran past the fold on right-hand pages and the wait kept starting over. Both changed the same evening: the outline stops at a fold in flat light too, a trembling side or a moment's movement no longer starts the wait over, and the wait is half a second (docs/TEST-RESULTS.md).
-- **For Sean to try:** right-hand pages, without a finger on the fold.
+- **Right-hand pages without a hand on the book (Sean, the same night):** 22 of 22 photos took themselves. What came out wrong was in the cleaning, and is put right: a page without music lying on its side, a fold hardly to be seen, marks from the leaves under the page, a pale blue box (docs/TEST-RESULTS.md, Dec 26).
+
+## Next for the page's own tools (Dec 26, 2026)
+
+- **Rotate** in place of Turn upside down: a quarter turn a tap, since some pages are wider than tall (Sean). Doop frame 4e, waiting for his approval.
+- **An Edit view** for one page (rotate, an eraser for stray marks, the page's corners dragged into place) has no phase of its own in docs/NATIVE-PLAN.md. Proposed to Sean: after faster cleaning, before his teacher friends get the app. It needs its own Doop screens.

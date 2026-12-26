@@ -104,6 +104,21 @@ test('a light tinted box with print on it is found, and drawn as tint with the p
   assert.deepEqual(pixel(inColor, 600, 150), [0, 0, 0]); assert.deepEqual(pixel(inColor, 600, 300), [255, 255, 255]); assert.deepEqual(pixel(inColor, 100, 700), [255, 255, 255]);
 });
 
+test('a tint so pale that only parts of it count as colored is found whole', () => {
+  // The light blue box of the Primer book's p. 21: its color goes a little above and below what counts as clearly colored, so
+  // only the inner part of it did here, and at that part's outline hardly anything changes.
+  const pale = (x, y) => { const inside = Math.min(x - 250, 849 - x, y - 460, 859 - y), strength = inside > 40 ? 0.115 : 0.085; return [1 - strength, 1 - strength / 3, 1]; };
+  const page = madeUpPage(({ set }) => { for (let y = 460; y < 860; y++) for (let x = 250; x < 850; x++) set(x, y, pale(x, y)); });
+  const color = printedColor(page);
+  assert.ok(color, 'the box was left out');
+  const kept = color.regions.find(region => region.w > 580 && region.h > 380);
+  assert.ok(kept, `the box was kept in part only: ${color.regions.map(region => `${region.w} x ${region.h}`)}`);
+  assert.ok(kept.x >= 230 && kept.y >= 440 && kept.x + kept.w <= 870 && kept.y + kept.h <= 880, 'more than the box was kept');
+  // the same color fading out into the paper on every side has no outline: a glow or a reflection, not print
+  const glow = madeUpPage(({ set }) => { for (let y = 200; y < 1400; y++) for (let x = 200; x < 1000; x++) { const s = 0.13 * Math.max(0, 1 - Math.hypot((x - 600) / 390, (y - 800) / 590)); set(x, y, [1 - s, 1 - s / 3, 1]); } });
+  assert.equal(printedColor(glow), null);
+});
+
 test('a small strongly colored picture is found, and drawn from the photo', () => {
   const page = madeUpPage(({ set }) => { for (let y = 0; y < 130; y++) for (let x = -y / 2; x < y / 2; x++) set(700 + x, 1000 + y, MAGENTA); });
   const color = printedColor(page);

@@ -10,6 +10,7 @@
  *      colored;
  *   2. candidates count only where they form an area (thin lines and the soft edges of letters do not);
  *   3. areas close together (the panels of a framed box) are judged as one group;
+ *      (a pale tint may show only in part: a large colored group is judged once more with all the tint it runs on to);
  *   4. a group is print when it keeps clear of the sheet's sides and of anything erased, when paper steps to tint
  *      within a few cells at its outline (a shadow fades out instead), and when it is colored: strongly, or
  *      weakly over a large area. (Blurred noteheads are gray blobs with sharp outlines; they are small and have
@@ -93,10 +94,14 @@ export function printedColor({ photo, toPhoto, toFlat, bad, gray, paperSides = [
   if (!groups.count) return null;
   const found = [], paint = new Uint8Array(count);
   for (let g = 1; g <= groups.count; g++) {
-    const judged = judgeGroup(groups, g, { w, h, big, off, edge, light, color, ground });
+    let judged = judgeGroup(groups, g, { w, h, big, off, edge, light, color, ground }), from = groups, at = g;
     if (!judged) continue;
+    if (!judged.print && !judged.touchesEdge && judged.color >= STRONG_COLOR && judged.cells >= WEAK_COLOR_CELLS) {
+      const whole = wholeTint(groups, g, { w, h, big, off, color }), again = whole && judgeGroup(whole, 1, { w, h, big: whole.tint, off, edge, light, color, ground });
+      if (again && again.print) { judged = again; from = whole; at = 1; for (let i = 0; i < count; i++) if (whole.tint[i]) big[i] = 1; }
+    }
     found.push(judged);
-    if (judged.print) paintGroup(groups, g, { w, h, off, light, color, ground: judged.ground ? grow(ground, w, h, 2) : null }, paint);
+    if (judged.print) paintGroup(from, at, { w, h, off, light, color, ground: judged.ground ? grow(ground, w, h, 2) : null }, paint);
   }
   if (!found.some(group => group.print)) return null;
   return { regions: drawRegions(paint, w, h, pageW, pageH, { photo, toPhoto, toFlat, bad, paper, gray, tinted: big, light }), found };
@@ -227,6 +232,27 @@ function judgeGroup(groups, g, { w, h, big, off, edge, light, color, ground }) {
   const colored = groupColor >= STRONG_COLOR || (groupColor >= WEAK_COLOR && cells >= WEAK_COLOR_CELLS);
   return { box: [bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1], cells, touchesEdge, step, color: groupColor, print: !touchesEdge && step >= OUTLINE_STEP && colored, ...(onGround ? { ground: true } : {}) };
 }
+/* The whole of a pale tint that a group is only part of. A tint about as strong as CLEARLY_COLORED (the light blue box of the
+ * Primer book's p. 21, Dec 26, 2026) has cells a little above it and a little below, so the group is a ragged part of the box and
+ * its outline lies inside it, where nothing changes. So the group takes in every cell with some color of its own that it runs on
+ * to, and is then judged at the outline of that: paper steps to a printed tint there, a shadow has no color, and a hand
+ * runs on to the side. Returns it as one group (1), with tint: its cells, or null.
+ */
+function wholeTint(groups, g, { w, h, big, off, color }) {
+  const tint = new Uint8Array(w * h), waiting = [];
+  const enter = i => { if (!tint[i] && !off[i] && color[i] > OWN_COLOR) { tint[i] = 1; waiting.push(i); } };
+  for (let i = 0; i < w * h; i++) if (big[i] && groups.label[i] === g) enter(i);
+  while (waiting.length) {
+    const i = waiting.pop(), x = i % w;
+    if (x > 0) enter(i - 1);
+    if (x < w - 1) enter(i + 1);
+    if (i >= w) enter(i - w);
+    if (i < w * (h - 1)) enter(i + w);
+  }
+  const whole = components(shrink(grow(tint, w, h, GROUP_REACH), w, h, GROUP_REACH), w, h);
+  return whole.count === 1 ? { ...whole, tint } : null;
+}
+
 // Marks a group's cells for painting, and with them what the group and ink shut in: a stretch of a tinted panel
 // that the light caught (too pale to be a candidate) is closed off by the rest of the panel and its black frame.
 // Cells that can be reached from outside the group's box without crossing the group or ink are not shut in.
