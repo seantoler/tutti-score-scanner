@@ -34,8 +34,8 @@
 //       → { type: 'previewed', job, preview }   the page drawn again when the
 //         piece's other pages change the shared staff width, or larger for the
 //         viewer (shrink 2: 1350 × 1800 instead of 675 × 900; the other way round for a page of a sideways book).
-//   { type: 'turn', job, page, staffWidths }
-//       → { type: 'turned', job, data, preview }   the page turned upside down (exactly:
+//   { type: 'turn', job, page, staffWidths, quarters }
+//       → { type: 'turned', job, data, preview }   the page turned clockwise by that many quarters (exactly:
 //         nothing is redrawn), as a cleaned page's data and its new small preview.
 //
 // Every failure answers { type: 'failed', job, message }.
@@ -53,7 +53,7 @@
 
 import { processImage, compose, composeColor, composeTintsAsPaper, detectLayout, downscale, buildPdf, deflate, toBits600, DPI } from '../../engine/src/score-engine.js';
 import { packRegions, unpackRegions, downscaleColor } from '../../engine/src/color-layer.js';
-import { turnedUpsideDown } from '../../engine/src/turn-page.js';
+import { turnedByQuarters, asWholeSheet } from '../../engine/src/turn-page.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
 import { sheetFor, sheetOfPage } from '../../engine/src/sheet-size.js';
 import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
@@ -385,10 +385,15 @@ async function redraw(message) {
   postMessage({ type: 'previewed', job: message.job, preview });
 }
 
-// A cleaned page turned upside down (the viewer's "Turn upside down"), for a page the engine stood on its
-// head. Answers as a cleaned page does: its data (pixels and colored places handed over) and a new preview.
+// A cleaned page turned clockwise by quarters (the viewer's Rotate). Answers as a cleaned page does: its data (pixels and
+// colored places handed over) and a new preview.
 async function turn(message) {
-  const data = pageData(turnedUpsideDown(pageFrom(message.page)));
+  let page = pageFrom(message.page);
+  if (!page.pre) {   // (cleaned without the flattening model: turned as the sheet it stands on)
+    const [W, H] = sheetPixels(page);
+    page = asWholeSheet(page, { gray: compose(page, W, H, sharedStaffWidth(message.staffWidths)), W, H });
+  }
+  const data = pageData(turnedByQuarters(page, message.quarters));
   const preview = await previewOf(data, sharedStaffWidth(message.staffWidths));
   const handOver = [data.pixels];
   if (data.colorPixels) handOver.push(data.colorPixels);

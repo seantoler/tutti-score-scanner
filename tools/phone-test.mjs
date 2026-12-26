@@ -223,12 +223,17 @@ async function tryTheViewer() {
     })()`);
   };
   const agree = ({ page, told, address }) => page > 0 && told.startsWith(`Page ${page} of`) && Number(address) === page;
-  const slow = await swipe(0.85, 0.2, 500);
+  let slow = await swipe(0.85, 0.2, 500);
+  if (slow.page === 1) {
+    // (an overloaded emulated phone handed on 4 of a swipe's movements, and the page sprang back: Dec 26, 2026)
+    console.log('  the slow swipe was lost; swiping again');
+    slow = await swipe(0.85, 0.2, 500);
+  }
   // (an overloaded emulated phone hands on few of a swipe's movements, and the page then glides one farther: Dec 25, 2026)
   check('a swipe turns the page and rests on one', slow.page > 1 && agree(slow), JSON.stringify(slow));
   // (not quicker than this: a slow emulated phone handed a swipe of 90 ms to the page as no movement at all)
   let quick = await swipe(0.85, 0.2, 200);
-  if (quick.page === slow.page) {
+  for (let more = 0; more < 2 && quick.page === slow.page; more += 1) {
     // (an overloaded emulated phone can lose most of so short a swipe: Dec 25, 2026)
     console.log('  the quick swipe was lost; swiping again');
     quick = await swipe(0.85, 0.2, 200);

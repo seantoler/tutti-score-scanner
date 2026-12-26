@@ -968,6 +968,17 @@
   -webkit-touch-callout: none;
 }
 
+/* A page just turned by Rotate, until its own turned picture is there. Lying on its side, its width runs down the screen. */
+.score-scanner .scanner-viewer-picture[data-turned="90"] { rotate: 90deg; }
+.score-scanner .scanner-viewer-picture[data-turned="180"] { rotate: 180deg; }
+.score-scanner .scanner-viewer-picture[data-turned="270"] { rotate: 270deg; }
+
+.score-scanner .scanner-viewer-picture:is([data-turned="90"], [data-turned="270"]) {
+  flex-shrink: 0;
+  max-width: none;
+  width: min(100cqh, calc(100cqw * var(--page-shape, 0.75)));
+}
+
 .score-scanner .scanner-viewer-picture:not([src]) {
   visibility: hidden;
 }

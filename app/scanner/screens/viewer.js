@@ -11,8 +11,8 @@
 // tablet does. (Until Dec 25, 2026 the sliding was worked out here; Sean: "It moves a little too fast with no
 // real sense of motion.") Only the pages near the one on screen have their pictures.
 //
-// ⋯ at the right of the bar (Doop frames 4c and 4d) holds Turn upside down (for a page that came
-// out standing on its head), Retake this page (the camera for one photo, frame 7c) and Delete page
+// ⋯ at the right of the bar (Doop frames 4c and 4e) holds Rotate (a quarter turn to the right; the menu stays
+// open, so tapping again turns the page further), Retake this page (the camera for one photo, frame 7c) and Delete page
 // (asks first). A page being retaken keeps showing its old clean
 // page, with a note, until the new photo is cleaned; the screen follows the cleaner.
 //
@@ -110,7 +110,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     row.append(entry);
     return { entry, row };
   }
-  const turnEntry = menuEntry('turn', 'Turn upside down', 'For a page that came out the wrong way up.');
+  const turnEntry = menuEntry('turn', 'Rotate', 'A quarter turn to the right. Tap again to turn it further.');
   const retakeEntry = menuEntry('camera', 'Retake this page', 'A new photo takes its place.');
   const deleteEntry = menuEntry('trash', 'Delete page', '', true);
   const pageMenuList = element('ul', 'menu-list');
@@ -171,8 +171,9 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   }
 
   // --- The strip of pages ----------------------------------------------------------------
-  // One place per page: { holder, image, key }. key says which picture is shown or on its way, so a page
-  // is only filled anew when its picture is another one.
+  // One place per page: { holder, image, key, pageId, rotation }. key says which picture is shown or on its way, so a page
+  // is only filled anew when its picture is another one. pageId, rotation: whose picture is in it, and
+  // that page's rotation when it was made.
   let places = [];
 
   function layOutPlaces(howMany) {
@@ -188,7 +189,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
       image.addEventListener('load', () => image.style.setProperty('--page-shape', image.naturalWidth / image.naturalHeight), { signal });
       holder.append(image);
       strip.append(holder);
-      places.push({ holder, image, key: '' });
+      places.push({ holder, image, key: '', pageId: '', rotation: 0 });
     }
   }
 
@@ -202,12 +203,57 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     const clean = showsClean(page);
     const key = clean ? `clean:${page.previewKey}` : `photo:${page.photoKey}:${page.rotation || 0}`;
     place.image.alt = clean ? `Page ${itsNumber}, cleaned` : `Page ${itsNumber}, photo`;
-    if (place.key === key) return;
+    if (place.key === key) { showTurn(place, page); return; }
     place.key = key;
     const made = clean ? await pictureFromFile(page.previewKey) : await uprightPhoto(page);
+    if (made && place.image.dataset.turned) await ready(made);
     if (place.key !== key || signal.aborted) return;
     if (made) place.image.src = made;
     else place.image.removeAttribute('src');
+    place.pageId = page.id;
+    place.rotation = page.rotation || 0;
+    showTurn(place, page);
+  }
+
+  // Waits until a picture can be shown at once, so that a turned page's new picture and its place change together.
+  async function ready(address) {
+    const picture = new Image();
+    picture.src = address;
+    await picture.decode().catch(() => {});
+  }
+
+  // --- Rotate ----------------------------------------------------------------------------
+  // The page on screen turns at the tap. Its files are turned behind it by the cleaner, which may have a photo
+  // to finish first; taps made meanwhile are done together afterwards.
+  const wantedRotation = new Map();   // page id → the rotation the taps have asked for, until the page has it
+
+  function showTurn(place, page) {
+    const wanted = wantedRotation.has(page.id) ? wantedRotation.get(page.id) : page.rotation || 0;
+    const further = place.pageId === page.id ? (wanted - place.rotation + 360) % 360 : 0;
+    if (further) place.image.dataset.turned = String(further); else delete place.image.dataset.turned;
+  }
+
+  async function rotatePage(page) {
+    const underWay = wantedRotation.has(page.id);
+    wantedRotation.set(page.id, ((underWay ? wantedRotation.get(page.id) : page.rotation || 0) + 90) % 360);
+    showTurn(places[number - 1], page);
+    if (underWay) return;
+    try {
+      let rotation = page.rotation || 0;
+      while (wantedRotation.get(page.id) !== rotation) {
+        const wanted = wantedRotation.get(page.id);
+        if (!await cleaner.turnPage(pieceId, page.id, ((wanted - rotation + 360) % 360) / 90)) break;
+        rotation = wanted;
+      }
+    } catch (error) {
+      console.error('The page couldn’t be turned:', error);
+      if (!signal.aborted) host.toast({ kind: 'error', text: 'The page couldn’t be turned. Try again.' });
+    }
+    wantedRotation.delete(page.id);
+    const found = await host.library.get(pieceId);
+    if (!found || signal.aborted) return;
+    piece = found;
+    draw({ stay: true });
   }
 
   // Pictures for the pages near this one; the others let theirs go.
@@ -356,20 +402,16 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     turnBy(event.key === 'ArrowLeft' ? -1 : 1);
   }, { signal });
 
-  // --- The page's ⋯: Turn upside down, Retake this page, Delete page (Doop frames 4c, 4d) ---
-  turnEntry.entry.addEventListener('click', async () => {
-    pageMenu.hidePopover();
+  // --- The page's ⋯: Rotate, Retake this page, Delete page (Doop frames 4c, 4e) ---
+  turnEntry.entry.addEventListener('click', () => {
     const page = piece && (piece.pages || [])[number - 1];
     if (!page) return;
-    try {
-      const turned = await cleaner.turnPage(pieceId, page.id);
-      if (signal.aborted) return;
-      // (a turned page is drawn again when the cleaner tells of the change, below)
-      if (!turned) host.toast({ kind: 'info', text: 'This page can be turned once it has been cleaned.' });
-    } catch (error) {
-      console.error('The page couldn’t be turned:', error);
-      if (!signal.aborted) host.toast({ kind: 'error', text: 'The page couldn’t be turned. Try again.' });
+    if (!page.clean || page.retakeKey || page.failed) {
+      pageMenu.hidePopover();
+      host.toast({ kind: 'info', text: 'This page can be turned once it has been cleaned.' });
+      return;
     }
+    rotatePage(page);
   }, { signal });
 
   retakeEntry.entry.addEventListener('click', () => {

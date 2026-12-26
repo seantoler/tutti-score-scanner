@@ -1,8 +1,9 @@
-// Tests for turning a cleaned page upside down (engine/src/turn-page.js), on made-up pages. Run with:  npm test
+// Tests for turning a cleaned page, by quarters and upside down (engine/src/turn-page.js), on made-up pages. Run with:  npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { turnedUpsideDown } from '../src/turn-page.js';
+import { turnedUpsideDown, turnedByQuarters, asWholeSheet } from '../src/turn-page.js';
 import { compose, composeColor } from '../src/score-engine.js';
+import { sheetOfPage } from '../src/sheet-size.js';
 
 // A made-up page of 6 x 4 pixels, each pixel a different gray, with one colored place of 2 x 1 pixels.
 function madeUpPage() {
@@ -60,4 +61,39 @@ test('the finished sheet of a turned page is the finished sheet turned, in gray 
   const turnedByHand = [];
   for (let i = 8 * 4 - 1; i >= 0; i--) turnedByHand.push(color[i * 3], color[i * 3 + 1], color[i * 3 + 2]);
   assert.deepEqual([...colorOfTurned], turnedByHand);
+});
+
+test('a quarter turn, clockwise: the left side becomes the top, and the page changes its shape', () => {
+  const page = madeUpPage(), turned = turnedByQuarters(page, 1);
+  assert.equal(turned.W, 4); assert.equal(turned.H, 6);
+  assert.deepEqual([...turned.buf.subarray(0, 4)], [180, 120, 60, 0], 'the left column, from its foot up, is now the top row');
+  const region = turned.color.regions[0];
+  assert.deepEqual([region.x, region.y, region.w, region.h], [3, 1, 1, 2]);
+  assert.deepEqual([...region.rgb], [200, 10, 10, 10, 200, 10]); assert.deepEqual([...region.alpha], [255, 128]);
+  // the print lay 1 from the left, 3 wide, and from row 1 to row 3
+  assert.deepEqual([turned.X0, turned.Wr, turned.ct, turned.cb], [1, 2, 1, 4]);
+  assert.equal(page.W, 6, 'the page handed in is not changed');
+});
+
+test('two quarters are half a turn, and four give back the page, byte for byte', () => {
+  const page = madeUpPage(), half = turnedByQuarters(page, 2), over = turnedUpsideDown(page);
+  assert.deepEqual([...half.buf], [...over.buf]);
+  for (const name of ['W', 'H', 'X0', 'Wr', 'ct', 'cb']) assert.equal(half[name], over[name], name);
+  assert.deepEqual(half.color, over.color);
+  assert.deepEqual(turnedByQuarters(turnedByQuarters(page, 1), 3), page);
+});
+
+test('an upright page turned by a quarter is set on a wide sheet, pixel for pixel', () => {
+  const W = 270, H = 360, page = { buf: Uint8Array.from({ length: W * H }, (_, i) => (i * 7) % 256), W, H, X0: 20, Wr: 230, ct: 30, cb: 330, pre: true, once: true };
+  const turned = turnedByQuarters(page, 3);
+  assert.deepEqual(sheetOfPage(page), { pageW: 9, pageH: 12 }); assert.deepEqual(sheetOfPage(turned), { pageW: 12, pageH: 9 });
+  assert.deepEqual(compose(turned, H, W, 200), turned.buf);
+});
+
+test('a page cleaned without the model is turned as the sheet it stands on', () => {
+  const page = { ...madeUpPage(), pre: false, color: undefined };
+  assert.throws(() => turnedByQuarters(page, 1));
+  const gray = compose(page, 90, 120, 60), whole = asWholeSheet(page, { gray, W: 90, H: 120 });
+  assert.deepEqual(compose(whole, 90, 120, 40), gray, 'the sheet looks as it did');
+  assert.equal(turnedByQuarters(whole, 1).W, 120);
 });
