@@ -34,8 +34,8 @@
 //                 printed color also colorRegions: where its colored places are
 //   colorKey      only on a page with printed color (a tinted box, a picture): the pixels of
 //                 its colored places, laid over the page in previews and in the PDF
-//   turned        true on a page turned upside down by hand (the viewer's "Turn upside down"):
-//                 its clean copy, preview and colored places were turned, and its rotation with them
+//   rotation      how the photo is turned, in degrees clockwise, to stand as the page does. The viewer's
+//                 Rotate turns the clean copy, the preview and the colored places, and this with them
 //   previewKey    a small PNG of the page as it will look in the PDF
 //   previewWidth  the staff width that preview was drawn with
 //   failed        instead, when it couldn't be cleaned: the engine's reason
@@ -383,7 +383,6 @@ export function createCleaner(host) {
         delete base.previewKey;
         delete base.previewWidth;
         delete base.colorKey;
-        delete base.turned;
         delete base.cleaning;
         base.taken = base.retakeTaken;   // (the new photo's times; none when the device's own camera took it)
         delete base.retakeTaken;
@@ -607,18 +606,18 @@ export function createCleaner(host) {
     return answer.preview;
   }
 
-  // Turns one cleaned page upside down, for a page that came out standing on its head: its clean copy,
+  // Turns one cleaned page clockwise by so many quarter turns (the viewer's Rotate): its clean copy,
   // its colored places and its preview are turned (exactly, nothing is redrawn) and take the old ones'
-  // place; the photo is shown the other way up too. Answers true when the page was turned, false when
+  // place; the photo is shown turned too. Answers true when the page was turned, false when
   // there is nothing to turn yet (the page is still being cleaned, is being retaken, or failed).
-  async function turnPage(pieceId, pageId) {
+  async function turnPage(pieceId, pageId, quarters) {
     const piece = await host.library.get(pieceId);
     const page = piece && (piece.pages || []).find((candidate) => candidate.id === pageId);
     if (!page || !page.clean || !page.cleanKey || page.retakeKey || page.failed) return false;
     const kept = await keptPage(page);
     if (!kept) throw new Error('This cleaned page is missing from this device.');
     const widths = (piece.pages || []).filter((other) => other.clean).map((other) => sizeOf(other.clean));
-    const answer = await ask({ type: 'turn', page: kept.data, staffWidths: widths }, () => {}, kept.handOver);
+    const answer = await ask({ type: 'turn', page: kept.data, staffWidths: widths, quarters }, () => {}, kept.handOver);
     const { pixels, colorPixels, ...measurements } = answer.data;
     const made = { cleanKey: `clean-${newId()}`, previewKey: `preview-${newId()}` };
     await host.files.put(made.cleanKey, new Blob([pixels]));
@@ -635,7 +634,7 @@ export function createCleaner(host) {
       old = { cleanKey: now.cleanKey, previewKey: now.previewKey, colorKey: now.colorKey };
       const pages = fresh.pages.map((candidate) => {
         if (candidate.id !== pageId) return candidate;
-        const changed = { ...candidate, cleanKey: made.cleanKey, clean: measurements, previewKey: made.previewKey, rotation: ((candidate.rotation || 0) + 180) % 360, turned: !candidate.turned };
+        const changed = { ...candidate, cleanKey: made.cleanKey, clean: measurements, previewKey: made.previewKey, rotation: ((candidate.rotation || 0) + 90 * quarters) % 360 };
         if (made.colorKey) changed.colorKey = made.colorKey; else delete changed.colorKey;
         return changed;
       });

@@ -16,8 +16,8 @@ function standInWorkers() {
       if (message.type === 'warm') { setTimeout(() => this.answer({ job: message.job, type: 'warm', ready: true }), 1); return; }
       if (message.type === 'preview') { setTimeout(() => this.answer({ job: message.job, type: 'preview', preview: new Blob(['preview']) }), 2); return; }
       if (message.type === 'turn') {
-        // (the stand-in turns the three pixels round and hands the colored places back as they came)
-        const pixels = new Uint8Array([...new Uint8Array(message.page.pixels)].reverse()).buffer;
+        // (the stand-in moves the three pixels on by one for each quarter turn and hands the colored places back as they came)
+        const old = [...new Uint8Array(message.page.pixels)], pixels = new Uint8Array(old.map((_, i) => old[(i + message.quarters) % old.length])).buffer;
         const { pixels: _old, ...rest } = message.page;
         setTimeout(() => this.answer({ job: message.job, type: 'turned', data: { ...rest, pixels }, preview: new Blob(['turned preview']) }), 2);
         return;
@@ -200,27 +200,26 @@ test('a page without printed color has no color file', async () => {
   assert.ok(piece.pages.every((page) => page.colorKey === undefined && page.clean.colorRegions === undefined));
 });
 
-test('a page turned upside down: its turned copy takes the place of the old one, and nothing is left behind', async () => {
+test('a page turned: its turned copy takes the place of the old one, and nothing is left behind', async () => {
   let before = null, turned = null, again = null, notYet = null;
   const { host } = await cleanPiece(2, '', {
     withColor: true,
     afterwards: async (cleaner, host, piece) => {
       before = structuredClone(piece.pages[0]);
-      turned = await cleaner.turnPage('piece-1', 'page-1');
+      turned = await cleaner.turnPage('piece-1', 'page-1', 1);
       const fresh = host.pieces.get('piece-1');
       fresh.pages[1].retakeKey = 'photo-new'; host.pieces.set('piece-1', fresh);
-      notYet = await cleaner.turnPage('piece-1', 'page-2');
-      again = await cleaner.turnPage('piece-1', 'page-1');
+      notYet = await cleaner.turnPage('piece-1', 'page-2', 1);
+      again = await cleaner.turnPage('piece-1', 'page-1', 3);
     },
   });
   assert.equal(turned, true); assert.equal(again, true);
   assert.equal(notYet, false, 'a page being retaken is not turned');
   const page = host.pieces.get('piece-1').pages[0];
-  assert.equal(page.rotation, 0, 'turned twice: the photo is the way it was');
-  assert.equal(page.turned, false);
+  assert.equal(page.rotation, 0, 'turned all the way round: the photo is the way it was');
   assert.notEqual(page.cleanKey, before.cleanKey); assert.notEqual(page.previewKey, before.previewKey); assert.notEqual(page.colorKey, before.colorKey);
   for (const key of [before.cleanKey, before.previewKey, before.colorKey]) assert.equal(host.files.get ? await host.files.get(key) : null, null, 'the old files are gone');
-  assert.deepEqual([...new Uint8Array(await (await host.files.get(page.cleanKey)).arrayBuffer())], [1, 2, 3], 'turned twice: the pixels as they were');
+  assert.deepEqual([...new Uint8Array(await (await host.files.get(page.cleanKey)).arrayBuffer())], [2, 3, 1], 'the worker was asked for one quarter, then for three');
   assert.deepEqual(page.clean.colorRegions, before.clean.colorRegions);
   assert.equal(page.clean.pixels, undefined); assert.equal(page.clean.colorPixels, undefined);
   // every file the piece names is there, and nothing else is left behind but the photos
@@ -228,13 +227,13 @@ test('a page turned upside down: its turned copy takes the place of the old one,
   for (const key of named) assert.ok(await host.files.get(key), `${key} is kept`);
 });
 
-test('a page turned once: rotation moves by half a turn and the page says it was turned', async () => {
+test('a page turned once: its rotation moves by as many quarters', async () => {
   let turned = null;
-  const { host } = await cleanPiece(1, '', { afterwards: async (cleaner) => { turned = await cleaner.turnPage('piece-1', 'page-1'); } });
+  const { host } = await cleanPiece(1, '', { afterwards: async (cleaner) => { turned = await cleaner.turnPage('piece-1', 'page-1', 1); } });
   const page = host.pieces.get('piece-1').pages[0];
-  assert.equal(turned, true); assert.equal(page.rotation, 180); assert.equal(page.turned, true);
+  assert.equal(turned, true); assert.equal(page.rotation, 90);
   assert.equal(page.colorKey, undefined, 'a page without color still has none');
-  assert.deepEqual([...new Uint8Array(await (await host.files.get(page.cleanKey)).arrayBuffer())], [3, 2, 1]);
+  assert.deepEqual([...new Uint8Array(await (await host.files.get(page.cleanKey)).arrayBuffer())], [2, 3, 1]);
 });
 
 

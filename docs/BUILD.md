@@ -281,5 +281,9 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 
 ## Next for the page's own tools (Dec 26, 2026)
 
-- **Rotate** in place of Turn upside down: a quarter turn a tap, since some pages are wider than tall (Sean). Doop frame 4e, waiting for his approval.
-- **An Edit view** for one page (rotate, an eraser for stray marks, the page's corners dragged into place) has no phase of its own in docs/NATIVE-PLAN.md. Proposed to Sean: after faster cleaning, before his teacher friends get the app. It needs its own Doop screens.
+- **Rotate** (Doop frame 4e, approved Dec 26) has taken Turn upside down's place in the page's ⋯, since some pages are wider than tall (Sean). A tap turns the page a quarter to the right; the menu stays open, so more taps turn it further.
+  - The page turns on the screen at once. Its files are turned behind it (`engine/src/turn-page.js`, `turnedByQuarters`), which can have to wait for a photo being cleaned; taps made meanwhile are done together.
+  - Nothing is redrawn: four quarter turns give back the same page, byte for byte. A turned page goes on a sheet of its new shape (12 x 9 or 9 x 12) in the PDF. The Photo tab shows the photo turned the same way.
+  - A page cleaned without the flattening model has no sheet of its own, so it is turned as the sheet it stands on.
+- **Seen on the way:** four of the engine's newer files were missing from the list the web app keeps for offline use, so after a first visit it couldn't have cleaned a photo offline until it had cleaned one online. They are on it now, and a test compares the list with what the cleaning worker needs (`engine/test/offline-files.test.mjs`).
+- **An Edit view** for one page (rotate, an eraser for stray marks, the page's corners dragged into place) comes after faster cleaning and before his teacher friends get the app (decided with Sean, Dec 26). It needs its own Doop screens.
