@@ -8,7 +8,8 @@
 //                    model's answer for the picture and then for its mirror image (each 2 x 45 x 31 floats), as base64
 //                    text; cores and milliseconds, and how the phone is doing (powerSaver, and heat from 0,
 //                    cool, to 6), for the test log: both slow everything down.
-//   warm()           loads the model, so that the first page doesn't wait for it
+//   warm()           loads the model, so that the first page doesn't wait for it. Answer: { roomForTwo }: whether the phone has
+//                    memory and cores enough to clean two photos at once (about 0.5 GB more than one: cleaner.js, allowTwo)
 //
 // The model comes with the app; nothing is fetched and nothing leaves the phone.
 
@@ -17,6 +18,7 @@ package io.github.seantoler.tuttiscorescanner
 import ai.onnxruntime.OnnxTensor
 import ai.onnxruntime.OrtEnvironment
 import ai.onnxruntime.OrtSession
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
 import android.os.PowerManager
@@ -41,7 +43,7 @@ class FlattenerPlugin : Plugin() {
     private val power get() = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
     @PluginMethod
-    fun warm(call: PluginCall) = work(call) { model(); JSObject() }
+    fun warm(call: PluginCall) = work(call) { model(); JSObject().put("roomForTwo", roomForTwo()) }
 
     @PluginMethod
     fun run(call: PluginCall) = work(call) {
@@ -54,6 +56,11 @@ class FlattenerPlugin : Plugin() {
         JSObject().put("answers", Base64.encodeToString(answers.array(), Base64.NO_WRAP))
             .put("cores", CORES).put("milliseconds", SystemClock.elapsedRealtime() - began).put("powerSaver", power?.isPowerSaveMode ?: false)
             .put("heat", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power?.currentThermalStatus ?: 0 else 0)
+    }
+
+    private fun roomForTwo(): Boolean {
+        val memory = ActivityManager.MemoryInfo().also { (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(it) }
+        return memory.totalMem >= MEMORY_FOR_TWO && Runtime.getRuntime().availableProcessors() >= CORES_FOR_TWO
     }
 
     private fun work(call: PluginCall, job: () -> JSObject) {
@@ -107,6 +114,9 @@ class FlattenerPlugin : Plugin() {
     }
 
     private companion object {
+        /** A phone sold with 6 GB says a little less of itself. */
+        const val MEMORY_FOR_TWO = 5_500_000_000L
+        const val CORES_FOR_TWO = 8
         const val TAG = "Flattener"
 
         /** Where `npm run android` puts the web app's copy of the model. */

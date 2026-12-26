@@ -60,7 +60,13 @@ export function testLog({ piece, photos, about = null, now = new Date() }) {
   });
   if (cleaned.length > 1) {
     const sum = cleaned.reduce((first, second) => first + second, 0);
+    // (from the first begun to the last done, without the waits between; two cleaned at once share their time)
+    const spans = photos.map((photo) => (piece.pages || []).find((page) => page.photoKey === photo.key)).filter((page) => page && page.cleaning)
+      .map(({ cleaning }) => [Date.parse(cleaning.startedAt), Date.parse(cleaning.startedAt) + cleaning.total]).sort((first, second) => first[0] - second[0]);
+    let worked = 0, until = 0;
+    for (const [from, to] of spans) { worked += Math.max(0, to - Math.max(from, until)); until = Math.max(until, to); }
     lines.push('', `All ${cleaned.length} photos: ${seconds(sum)} of cleaning, ${seconds(sum / cleaned.length)} each on average (${seconds(Math.min(...cleaned))} to ${seconds(Math.max(...cleaned))})`);
+    if (worked < 0.95 * sum) lines.push(`Some were cleaned two at once: done in ${seconds(worked)}, a photo every ${seconds(worked / cleaned.length)}`);
   }
   return `${lines.join('\r\n')}\r\n`;
 }

@@ -274,6 +274,8 @@ async function tryTheFlattener() {
   const found = await inPage(FLATTEN);
   // (1 is half the picture's width: 0.001 of that is a quarter of a pixel of the model's small picture)
   check('the flattening model runs on the phone itself, and answers as it does in the web view', found && found.count === 5580 && found.spread > 0.3 && found.apart < 0.001, JSON.stringify(found));
+  const ready = await inPage(`window.Capacitor.nativePromise('Flattener', 'warm')`);
+  check('the phone says whether it has room to clean two photos at once', Boolean(ready) && typeof ready.roomForTwo === 'boolean', JSON.stringify(ready));
 }
 
 mkdirSync(pictures, { recursive: true });

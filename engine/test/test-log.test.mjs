@@ -57,3 +57,15 @@ test('a page still waiting, one that failed, one without the model, and one from
   assert.match(text, /done before the app kept times/);
   assert.doesNotMatch(text, /undefined|NaN|All \d/);
 });
+
+test('photos cleaned two at once: how long all of them really took', () => {
+  const at = (second) => ({ startedAt: `2026-12-26T08:00:${String(second).padStart(2, '0')}.000Z` });
+  const piece = { title: 'Two', pages: [
+    { id: 'a', photoKey: 'one', cleanKey: 'c1', cleaning: cleaning(10000, at(0)) },
+    { id: 'b', photoKey: 'two', cleanKey: 'c2', cleaning: cleaning(10000, at(4)) },
+    { id: 'c', photoKey: 'three', cleanKey: 'c3', cleaning: cleaning(10000, at(30)) },
+  ] };
+  const log = (keys) => testLog({ piece, photos: keys.map((key) => ({ key, name: `${key}.jpg`, bytes: 1e6 })) });
+  assert.match(log(['one', 'two', 'three']), /two at once: done in 24\.0 s, a photo every 8\.0 s/);
+  assert.doesNotMatch(log(['one', 'three']), /two at once/);
+});
