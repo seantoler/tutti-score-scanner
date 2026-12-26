@@ -81,7 +81,7 @@ final class CameraNumbersTest: XCTestCase {
 
     /// How a phone is held, in degrees: the person faces `faces`, the phone is raised from flat by `raised`, turned left on its
     /// own glass by `spun`, and leans over to its right by `leans`.
-    private struct Pose {
+    private struct Pose: Equatable {
         var faces = 0.0, raised = 0.0, spun = 0.0, leans = 0.0
 
         func toward(_ to: Pose, _ share: Double) -> Pose {
@@ -112,7 +112,8 @@ final class CameraNumbersTest: XCTestCase {
             let readings = Int(step.seconds * 50)
             for at in 1...readings {
                 time += 0.02
-                way.next(from.toward(step.to, Double(at) / Double(min(readings, 25))).reading, time: time)
+                let share = Double(at) / Double(min(readings, 25))
+                way.next(from.toward(step.to, share).reading, time: time, turning: share <= 1 && step.to != from ? 1 : 0)
             }
             from = step.to
             return way.turn
@@ -141,6 +142,17 @@ final class CameraNumbersTest: XCTestCase {
     func testAPersonWhoTurnsRoundTakesThePhoneAlong() {
         XCTAssertEqual(held([(1, Pose(raised: 70)), (1, Pose(faces: 90, raised: 70)), (1, Pose(faces: 90)), (1, Pose(faces: 90, spun: 90))]), [0, 0, 0, 1])
         XCTAssertEqual(held([0, 15, 30, 45, 60].map { (seconds: 4.0, to: Pose(faces: $0)) }), [0, 0, 0, 0, 0])
+    }
+
+    func testAPhoneAtRestIsHeldAsBeforeHoweverItsReadingsDrift() {
+        var way = HeldWay(turn: 0)
+        for at in 0...1000 {
+            way.next(Pose(faces: 0.4 * Double(at)).reading, time: 0.02 * Double(at), turning: 0.01)
+            XCTAssertEqual(way.turn, 0)
+        }
+        // (and a turn after that still counts)
+        for at in 1...50 { way.next(Pose(faces: 400, spun: 1.8 * Double(at)).reading, time: 20 + 0.02 * Double(at), turning: 1.5) }
+        XCTAssertEqual(way.turn, 1)
     }
 
     func testOpenedSidewaysUpsideDownOrFlat() {

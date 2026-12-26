@@ -248,8 +248,9 @@ class ScannerCameraPlugin : Plugin() {
         // The photo is kept the way the phone is held. A phone with a gyroscope knows that also flat above the page (HeldWay);
         // elsewhere gravity tells while it is held up, and flat the photo goes the way the screen does (PhotoTurn).
         if (onAPhone) {
-            val way = Holding(context, stood) { now -> heldThisWay(now) }
+            val way = Holding(context, stood, { turning.speed }) { now -> heldThisWay(now) }
             if (way.works) {
+                turning.start()
                 holding = way.also { it.start() }
                 return
             }

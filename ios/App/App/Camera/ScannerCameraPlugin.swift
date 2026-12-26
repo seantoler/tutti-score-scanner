@@ -205,12 +205,13 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         motion.startDeviceMotionUpdates(to: .main) { [weak self] now, _ in
             guard let self, let box = self.box, let now else { return }
             let pull = now.gravity, turn = now.rotationRate
-            self.held.turns(at: (turn.x * turn.x + turn.y * turn.y + turn.z * turn.z).squareRoot())
+            let turning = (turn.x * turn.x + turn.y * turn.y + turn.z * turn.z).squareRoot()
+            self.held.turns(at: turning)
             box.level?.show(x: pull.x, y: pull.y, z: pull.z)
             if self.way != nil {
                 // (Apple's matrix goes from the room to the device; HeldWay asks for the other way, row by row)
                 let place = now.attitude.rotationMatrix
-                self.way?.next([place.m11, place.m21, place.m31, place.m12, place.m22, place.m32, place.m13, place.m23, place.m33], time: now.timestamp)
+                self.way?.next([place.m11, place.m21, place.m31, place.m12, place.m22, place.m32, place.m13, place.m23, place.m33], time: now.timestamp, turning: turning)
                 self.sayHowItIsHeld()
             } else {
                 self.photoTurn = PhotoTurn.of(degrees: PhotoTurn.degrees(x: pull.x, y: pull.y), screen: box.turn, before: self.photoTurn)

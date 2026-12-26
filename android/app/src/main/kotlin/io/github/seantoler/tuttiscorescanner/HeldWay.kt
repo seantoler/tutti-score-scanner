@@ -9,6 +9,8 @@
 //   - flat, the side of the phone that points ahead is up.
 // A phone that leans sideways for a moment on its way to the page doesn't look ahead then, so it isn't taken for one held
 // sideways (Sean's Pixel 6, Dec 23, 2026: every photo after such a lean came out sideways); a lean that lasts is believed.
+// A phone's own sense of where ahead lies can drift. So one that lies flat and isn't being turned is held as before, whatever
+// the readings say (Dec 26, 2026: GitHub's pretend phone drifted a quarter turn while it lay still).
 
 package io.github.seantoler.tuttiscorescanner
 
@@ -26,10 +28,16 @@ class HeldWay(turn: Int) {
     var turn = turn
         private set
 
-    private class Direction(val x: Double, val y: Double)
+    private class Direction(val x: Double, val y: Double) {
+        fun turnedBy(degrees: Double): Direction {
+            val by = degrees * PI / 180
+            return Direction(x * cos(by) - y * sin(by), x * sin(by) + y * cos(by))
+        }
+    }
 
     private var ahead: Direction? = null
     private var last: Double? = null
+    private var lastFlat: Int? = null   // (how far it was turned at the last reading, lying flat)
     private var steepSince: Double? = null
     private var wanted = turn
     private var wantedSince = 0.0
@@ -37,8 +45,9 @@ class HeldWay(turn: Int) {
     /**
      * A reading of the phone's place in the room. [r]: nine numbers, row by row, that turn a direction on the phone (to its
      * right, to its top, out of its glass) into one in the room (two along the floor, then up). [time]: in seconds.
+     * [turning]: how fast the phone is being turned, in radians a second.
      */
-    fun next(r: FloatArray, time: Double): Int {
+    fun next(r: FloatArray, time: Double, turning: Double): Int {
         val passed = last?.let { min(LONGEST_STEP, time - it) } ?: 0.0
         last = time
         val rightUp = r[6].toDouble()
@@ -49,7 +58,7 @@ class HeldWay(turn: Int) {
         val look = along(-r[2].toDouble(), -r[5].toDouble())
         val before = ahead ?: (if (steep) look else upSide(r)) ?: return turn
         ahead = before
-        val says = if (steep) heldUp(rightUp, topUp, look, before, time) else flat(r, before, passed)
+        val says = if (steep) heldUp(rightUp, topUp, look, before, time) else flat(r, before, passed, turning)
         if (says != wanted) {
             wanted = says
             wantedSince = time
@@ -59,6 +68,7 @@ class HeldWay(turn: Int) {
     }
 
     private fun heldUp(rightUp: Double, topUp: Double, look: Direction?, before: Direction, time: Double): Int {
+        lastFlat = null
         val says = PhotoTurn.of(degrees(-rightUp, topUp), turn, turn)
         val looksAhead = look != null && look.x * before.x + look.y * before.y >= LOOKS_AHEAD
         if (says != turn && !looksAhead && time - (steepSince ?: time) < BELIEVED_AFTER) return turn
@@ -66,16 +76,19 @@ class HeldWay(turn: Int) {
         return says
     }
 
-    private fun flat(r: FloatArray, before: Direction, passed: Double): Int {
+    private fun flat(r: FloatArray, before: Direction, passed: Double, turning: Double): Int {
         val right = before.x * r[0] + before.y * r[3]
         val top = before.x * r[1] + before.y * r[4]
         val turned = degrees(-right, top)
+        val restedAt = lastFlat
+        if (restedAt != null && turning < RESTS) {
+            ahead = before.turnedBy((restedAt - turned).toDouble())
+            return PhotoTurn.of(restedAt, turn, turn)
+        }
+        lastFlat = turned
         // A person who walks round the page slowly takes "ahead" along: it follows the way the phone is held.
         val off = Math.floorMod(turned + 90 * turn + 180, 360) - 180
-        if (abs(off) < 45) {
-            val by = -off * passed / FOLLOWS_IN * PI / 180
-            ahead = Direction(before.x * cos(by) - before.y * sin(by), before.x * sin(by) + before.y * cos(by))
-        }
+        if (abs(off) < 45) ahead = before.turnedBy(-off * passed / FOLLOWS_IN)
         return PhotoTurn.of(turned, turn, turn)
     }
 
@@ -104,6 +117,8 @@ class HeldWay(turn: Int) {
         const val BELIEVED_AFTER = 4.0
         /** A new way must last this many seconds. */
         const val SETTLES = 0.25
+        /** Turned more slowly than this (radians a second, about 3 degrees), the phone is at rest. */
+        const val RESTS = 0.05
         /** Seconds in which "ahead" follows a slowly turning phone (most of the way). */
         const val FOLLOWS_IN = 4.0
         const val LONGEST_STEP = 0.2

@@ -33,7 +33,7 @@ class HeldWayTest {
                 val share = at / min(readings, 25).toDouble()
                 fun between(a: Double, b: Double) = a + (b - a) * min(1.0, share)
                 time += 0.02
-                way.next(reading(Pose(between(from.faces, to.faces), between(from.raised, to.raised), between(from.spun, to.spun), between(from.leans, to.leans))), time)
+                way.next(reading(Pose(between(from.faces, to.faces), between(from.raised, to.raised), between(from.spun, to.spun), between(from.leans, to.leans))), time, if (share <= 1 && to != from) 1.0 else 0.0)
             }
             from = to
             way.turn
@@ -68,6 +68,16 @@ class HeldWayTest {
         assertEquals(listOf(0, 0, 0, 1), held(1.0 to Pose(raised = 70.0), 1.0 to Pose(faces = 90.0, raised = 70.0), 1.0 to Pose(faces = 90.0), 1.0 to Pose(faces = 90.0, spun = 90.0)))
         val slowly = listOf(0.0, 15.0, 30.0, 45.0, 60.0).map { 4.0 to Pose(faces = it) }
         assertEquals(listOf(0, 0, 0, 0, 0), held(*slowly.toTypedArray()))
+    }
+
+    @Test
+    fun aPhoneAtRestIsHeldAsBeforeHoweverItsReadingsDrift() {
+        val way = HeldWay(0)
+        val drifts = (0..1000).map { way.next(reading(Pose(faces = 0.4 * it)), 0.02 * it, 0.01) }
+        assertEquals(setOf(0), drifts.toSet())
+        // (and a turn after that still counts)
+        val turned = (1..50).map { way.next(reading(Pose(faces = 400.0, spun = 1.8 * it)), 20 + 0.02 * it, 1.5) }
+        assertEquals(1, turned.last())
     }
 
     @Test

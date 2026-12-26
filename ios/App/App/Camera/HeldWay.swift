@@ -23,9 +23,12 @@ struct HeldWay {
     /// Seconds in which "ahead" follows a slowly turning phone (most of the way).
     private static let followsIn = 4.0
     private static let longestStep = 0.2
+    /// Turned more slowly than this (radians a second, about 3 degrees), the phone is at rest.
+    private static let rests = 0.05
 
     private var ahead: Direction?
     private var last: Double?
+    private var lastFlat: Double?   // (how far it was turned at the last reading, lying flat)
     private var steepSince: Double?
     private var wanted: Int
     private var wantedSince = 0.0
@@ -37,7 +40,8 @@ struct HeldWay {
 
     /// A reading of the phone's place in the room. `r`: nine numbers, row by row, that turn a direction on the phone (to its
     /// right, to its top, out of its glass) into one in the room (two along the floor, then up). `time`: in seconds.
-    mutating func next(_ r: [Double], time: Double) {
+    /// `turning`: how fast the phone is being turned, in radians a second.
+    mutating func next(_ r: [Double], time: Double, turning: Double) {
         let passed = last.map { min(Self.longestStep, time - $0) } ?? 0
         last = time
         let isSteep = hypot(r[6], r[7]) >= Self.steep
@@ -46,7 +50,7 @@ struct HeldWay {
         let look = Self.along(-r[2], -r[5])
         guard let before = ahead ?? (isSteep ? look : upSide(r)) else { return }
         ahead = before
-        let says = isSteep ? heldUp(r, look, before, time) : flat(r, before, passed)
+        let says = isSteep ? heldUp(r, look, before, time) : flat(r, before, passed, turning)
         if says != wanted {
             wanted = says
             wantedSince = time
@@ -55,6 +59,7 @@ struct HeldWay {
     }
 
     private mutating func heldUp(_ r: [Double], _ look: Direction?, _ before: Direction, _ time: Double) -> Int {
+        lastFlat = nil
         let says = PhotoTurn.of(degrees: Self.degrees(-r[6], r[7]), screen: turn, before: turn)
         let isAhead = look.map { $0.x * before.x + $0.y * before.y >= Self.looksAhead } ?? false
         if says != turn, !isAhead, time - (steepSince ?? time) < Self.believedAfter { return turn }
@@ -62,15 +67,17 @@ struct HeldWay {
         return says
     }
 
-    private mutating func flat(_ r: [Double], _ before: Direction, _ passed: Double) -> Int {
+    private mutating func flat(_ r: [Double], _ before: Direction, _ passed: Double, _ turning: Double) -> Int {
         let right = before.x * r[0] + before.y * r[3], top = before.x * r[1] + before.y * r[4]
         let turned = Self.degrees(-right, top)
+        if let lastFlat, turning < Self.rests {
+            ahead = Self.turned(before, by: lastFlat - turned)
+            return PhotoTurn.of(degrees: lastFlat, screen: turn, before: turn)
+        }
+        lastFlat = turned
         // A person who walks round the page slowly takes "ahead" along: it follows the way the phone is held.
         let off = (turned + 90 * Double(turn) + 180).truncatingRemainder(dividingBy: 360) - 180
-        if abs(off) < 45 {
-            let by = -off * passed / Self.followsIn * .pi / 180
-            ahead = (x: before.x * cos(by) - before.y * sin(by), y: before.x * sin(by) + before.y * cos(by))
-        }
+        if abs(off) < 45 { ahead = Self.turned(before, by: -off * passed / Self.followsIn) }
         return PhotoTurn.of(degrees: turned, screen: turn, before: turn)
     }
 
@@ -84,6 +91,11 @@ struct HeldWay {
         default: (right, top) = (0, 1)
         }
         return Self.along(right * r[0] + top * r[1], right * r[3] + top * r[4])
+    }
+
+    private static func turned(_ from: Direction, by degrees: Double) -> Direction {
+        let by = degrees * .pi / 180
+        return (x: from.x * cos(by) - from.y * sin(by), y: from.x * sin(by) + from.y * cos(by))
     }
 
     private static func along(_ x: Double, _ y: Double) -> Direction? {
