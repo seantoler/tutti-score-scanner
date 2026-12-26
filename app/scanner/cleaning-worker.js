@@ -14,8 +14,9 @@
 //       photo: the photo's Blob; otherWidths: the sizes ({ Wr, pre, ct, cb })
 //       of the piece's pages already cleaned, so the preview is sized like them.
 //       → { type: 'progress', job, fraction }   now and then, 0 to 1
-//       → { type: 'cleaned', job, rotation, pages: [{ side, error } or
-//            { side, data, preview }] }
+//       → { type: 'cleaned', job, pages: [{ side, error } or
+//            { side, rotation, data, preview }] }
+//         rotation: how the photo is turned (degrees clockwise) to stand the way the page reads;
 //         plus timing: { total, read, model, draw, engine, preview } in milliseconds (draw: the flat copy drawn after the
 //         model has answered), usedModel, threads, native (true when the host ran the model), phone (what the host said of the phone then), and the photo's own
 //         size (photoWidth, photoHeight).
@@ -340,7 +341,9 @@ async function clean(message) {
       pages.push({ ...page, side: keep || (flat.facing ? otherSide(flat.facing) : parts.length === 1 ? 'single' : index === 0 ? 'left' : 'right') });
       share(1);
     }
-    if (parts.length > layout.parts.length) pages.sort((first, second) => first.side.localeCompare(second.side));   // left before right
+    // (the photo was upside down and the engine turned both its pages over: then left was right)
+    if (pages.length > 1 && pages.every((page) => page.turnedOver)) for (const page of pages) page.side = otherSide(page.side);
+    if (pages.length > 1) pages.sort((first, second) => first.side.localeCompare(second.side));   // left before right
     drawTime -= modelTime;
   } else {
     // The engine reports each stage; each report moves the bar a little toward 90%.
@@ -363,7 +366,7 @@ async function clean(message) {
     }
     const data = pageData(page);
     const preview = await previewOf(data, staffWidth);
-    answer.push({ side: page.side, data, preview, staffWidth });
+    answer.push({ side: page.side, rotation: (layout.rot + (page.turnedOver ? 180 : 0)) % 360, data, preview, staffWidth });
     handOver.push(data.pixels);
     if (data.colorPixels) handOver.push(data.colorPixels);
   }
@@ -374,7 +377,7 @@ async function clean(message) {
     total: readTime + workTime + previewTime, read: readTime, model: modelTime, draw: drawTime, engine: workTime - modelTime - drawTime, preview: previewTime,
     usedModel: Boolean(infer), threads: infer ? infer.threads : 0, native: Boolean(infer && infer.native), phone: (infer && infer.phone) || null, photoWidth, photoHeight,
   };
-  postMessage({ type: 'cleaned', job, rotation: layout.rot, pages: answer, timing }, handOver);
+  postMessage({ type: 'cleaned', job, pages: answer, timing }, handOver);
 }
 
 async function redraw(message) {

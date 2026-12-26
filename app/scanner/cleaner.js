@@ -328,7 +328,7 @@ export function createCleaner(host) {
         const previewKey = `preview-${newId()}`;
         await host.files.put(cleanKey, new Blob([pixels]));
         await host.files.put(previewKey, result.preview);
-        const made = { cleanKey, clean: measurements, previewKey, previewWidth: result.staffWidth, side: result.side, rotation: answer.rotation };
+        const made = { cleanKey, clean: measurements, previewKey, previewWidth: result.staffWidth, side: result.side, rotation: result.rotation };
         if (colorPixels) {
           made.colorKey = `color-${newId()}`;
           await host.files.put(made.colorKey, new Blob([colorPixels]));

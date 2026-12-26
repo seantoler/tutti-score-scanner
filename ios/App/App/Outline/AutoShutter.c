@@ -10,6 +10,7 @@
 #define CALM 0.045f       // ...and in its calm moments less than this: the photo waits for one...
 #define WAITS 1.0         // ...this many seconds at most
 #define HOLD AUTO_HOLD    // seconds that everything must stay as it should be
+#define MOMENT 0.25       // seconds: something in the way for no longer than this only holds the wait up
 #define LENS 0.72f        // how far the picture moves for a turn of one radian
 #define RIM 0.015f        // of the picture: this near its rim is on it
 #define CUT_OFF 0.35f     // of a side's points on the rim: the picture cuts the page there
@@ -36,7 +37,7 @@ struct AutoShutter {
     bool seen[KEPT];                           // (whether a page was seen in that look)
     float pictures[KEPT][COARSE * COARSE];
     int newest, looks;
-    double seen_at, still_since;
+    double seen_at, ready_at, held;            // (held: seconds that nothing was in the way, up to the look at ready_at)
     bool still, there;
     int state;
     float filled;
@@ -67,6 +68,11 @@ static int waits(AutoShutter *a, int why) {
     return a->state = why;
 }
 
+// Something is in the way that may be over in a moment.
+static int holds_up(AutoShutter *a, int why, double time) {
+    return a->still && time - a->ready_at <= MOMENT ? (a->state = AUTO_READY) : waits(a, why);
+}
+
 // --- Movement ----------------------------------------------------------------------------------------
 
 // The newest look that is at least as old as this (and saw a page), or -1.
@@ -78,13 +84,13 @@ static int look_before(const AutoShutter *a, double when, bool with_page) {
     return -1;
 }
 
-// How fast three in four of the outline's points move, at most.
+// How fast half of the outline's points move, at most. (When the page moves, all do; when one side is hard to read, only that one trembles.)
 static float speed_of(const AutoShutter *a, const float *now, const float *then, double passed) {
     double far[POINTS];
     float longer = (float) more(a->width, a->height);
     for (int p = 0; p < POINTS; p++) far[p] = hypot(scaled(now[2 * p] - then[2 * p], (float) a->width), scaled(now[2 * p + 1] - then[2 * p + 1], (float) a->height)) / longer;
     sort_doubles(far, POINTS);
-    return (float) (far[3 * POINTS / 4] / most_of(0.001, passed));
+    return (float) (far[POINTS / 2] / most_of(0.001, passed));
 }
 
 static void coarse(const AutoShutter *a, const uint8_t *gray, float *into) {
@@ -278,24 +284,23 @@ int auto_shutter_next(AutoShutter *a, const uint8_t *gray, int width, int height
     a->there = true;
     a->seen_at = time;
     if (a->locked && !a->happened) return waits(a, AUTO_TAKEN);
-    if (is_cut(seen)) return waits(a, AUTO_CUT);
-    if (area_of(seen) < SMALL) return waits(a, AUTO_FAR);
+    if (is_cut(seen)) return holds_up(a, AUTO_CUT, time);
+    if (area_of(seen) < SMALL) return holds_up(a, AUTO_FAR, time);
     cells_of(a, gray, seen, a->page);
     a->has_page = true;
-    if (paper(a->page) < DIM) return waits(a, AUTO_DARK);
+    if (paper(a->page) < DIM) return holds_up(a, AUTO_DARK, time);
     float speed = most(then >= 0 && time - a->times[then] <= AGO + GONE ? speed_of(a, seen, a->outlines[then], time - a->times[then]) : 9, LENS * turning);
     bool moves = speed > STILL;
     // (a page in motion is not compared: its print is blurred; and it is taken for the one that has its photo until it lies still)
-    if (a->locked && (moves || is_taken(a))) return waits(a, AUTO_TAKEN);
-    if (moves) return waits(a, AUTO_MOVING);
-    if (!focused) return waits(a, AUTO_FOCUSING);
-    if (!a->still) {
-        a->still = true;
-        a->still_since = time;
-    }
-    double held = time - a->still_since;
-    a->filled = (float) least_of(1, held / HOLD);
-    if (a->filled == 1 && speed > CALM && held < HOLD + WAITS) a->filled = 0.99f;
+    if (moves) return holds_up(a, a->locked ? AUTO_TAKEN : AUTO_MOVING, time);
+    if (a->locked && is_taken(a)) return waits(a, AUTO_TAKEN);
+    if (!focused) return holds_up(a, AUTO_FOCUSING, time);
+    if (!a->still) a->held = 0;
+    else if (a->ready_at == a->times[(a->newest - 1 + KEPT) % KEPT]) a->held += time - a->ready_at;   // (not the time that something was in the way)
+    a->still = true;
+    a->ready_at = time;
+    a->filled = (float) least_of(1, a->held / HOLD);
+    if (a->filled == 1 && speed > CALM && a->held < HOLD + WAITS) a->filled = 0.99f;
     return a->state = AUTO_READY;
 }
 

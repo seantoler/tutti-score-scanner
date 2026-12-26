@@ -114,7 +114,7 @@ for (const f of files) {
       // frame: where the whole photo lies in the cut-out's pixels (the middle of the whole photo is where the lens looked)
       const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, fold: flat.fold, frame: { x: -crop.x0, y: 0, w: full.w, h: full.h } } : undefined;
       // LOG=1 and NO_JOINT=1: see the top of this file
-      const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model|Curled sheet|Paper's edges|Colored things|Tone:|Staves not|Shade in/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
+      const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model|Curled sheet|Paper's edges|Colored things|Tone:|Staves not|Shade in|upside down|Not staves/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
       const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, ...(ownSize ? {} : sheetFor(flat.w, flat.h)), parts: [[0, 1]], profile: opt.profile, preflattened: true, source, lens, camera: !process.env.NO_CAMERA, words: !process.env.NO_WORDS, leans: !process.env.NO_LEANS, sheet: !process.env.NO_SHEET, edges: !process.env.NO_EDGES, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
       // EDGES_DUMP=folder: the photo the page was drawn from (a quarter size, gray) and the paper's edges found in it, to look at
       if (process.env.EDGES_DUMP && source && pg.straightened && pg.straightened.paperEdges) {
@@ -128,7 +128,8 @@ for (const f of files) {
       if (process.env.LOG && pg.color) for (const group of pg.color.found) console.log(`  ${path.basename(f)}: color ${group.print ? 'kept' : 'left'}: ${group.cells} cells at ${group.box.join(',')}, step ${group.step.toFixed(2)}, color ${group.color.toFixed(3)}${group.touchesEdge ? ', at the edge' : ''}`);
       out.push({ ...pg, side: side || (flat.facing ? (flat.facing === 'left' ? 'right' : 'left') : parts.length === 1 ? 'single' : i ? 'right' : 'left') });
     }
-    if (whole.length > parts.length) out.sort((a, b) => a.side.localeCompare(b.side));   // (left before right)
+    if (out.length > 1 && out.every(p => p.turnedOver)) for (const p of out) p.side = p.side === 'left' ? 'right' : 'left';   // (the photo was upside down: so were its two sides)
+    if (out.length > 1) out.sort((a, b) => a.side.localeCompare(b.side));   // (left before right)
   } else out = processImage(full.data, full.w, full.h, { layout: 'auto', eraseColor: true, pageW, pageH, parts, profile: opt.profile, preflattened: opt.flat });
   for (const p of out) {
     if (p.error) console.log(`${path.basename(f)} (${p.side}): skipped, ${p.error}`);

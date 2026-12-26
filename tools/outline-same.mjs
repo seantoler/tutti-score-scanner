@@ -20,7 +20,8 @@ const AS_GOOD_AS_SAME = 0.0002;   // of the picture: a twentieth of a pixel. (On
 // --- Made-up frames ------------------------------------------------------------------------------
 //
 // A page with a title and staves on a table, seen by a camera that moves: it slides, turns, comes closer, leaves the picture
-// on one side; its top edge curls; a hand comes in; it lies beside a facing page. Each scene is a clip of its own.
+// on one side; its top edge curls; a hand comes in; it lies beside a facing page, the fold dark or hardly
+// to be seen; it nearly reaches the picture's rim. Each scene is a clip of its own.
 
 const SCENES = [
   { name: 'a page held still', turn: 0, move: () => ({}) },
@@ -32,6 +33,8 @@ const SCENES = [
   { name: 'an open book', turn: 0, move: (t) => ({ facing: true, x: -40, curl: 6, angle: 0.05 * t }) },
   { name: 'on a pale table', turn: 0, move: (t) => ({ table: 214 - 8 * t, curl: 8, x: 20 * t }) },
   { name: 'a book on a pale table, off the picture', turn: 0, move: (t) => ({ table: 205, facing: true, x: -60 - 40 * t, angle: -0.06 }) },
+  { name: 'an open book in flat light', turn: 0, move: (t) => ({ facing: true, valley: 12, x: 20 + 10 * t }) },
+  { name: 'close to the rim of the picture', turn: 90, move: (t) => ({ x: 78 + 14 * t }) },
 ];
 const FRAMES = 24;
 
@@ -44,7 +47,7 @@ function chance() {
 
 function frame(scene, n) {
   const time = n / 15;
-  const { x = 0, angle = 0, size = 1, curl = 0, hand = 0, facing = false, table = 0 } = scene.move(time);
+  const { x = 0, angle = 0, size = 1, curl = 0, hand = 0, facing = false, valley = 60, table = 0 } = scene.move(time);
   const sideways = scene.turn === 90 || scene.turn === 270;
   const wide = 480;
   const high = 640;   // upright; the camera gives it turned
@@ -59,7 +62,7 @@ function frame(scene, n) {
     if (hand && py > high - 150 - hand && px > 120 && px < 200) return [190, 140, 120];
     const across = facing && u > 150 && u < 440;
     if (Math.abs(v) > 200 || (Math.abs(u) > 150 && !across)) return table ? [table, table - 2, table - 6] : [70, 55, 45];
-    const fold = facing ? 60 * Math.exp(-(((u - 150) / 5) ** 2)) : 0;
+    const fold = facing ? valley * Math.exp(-(((u - 150) / 5) ** 2)) : 0;
     const title = v > -180 && v < -165 && Math.abs(u) < 70 && Math.floor(u / 5) % 2 === 0;
     const staff = v > -140 && (v + 140) % 60 < 25 && (v + 140) % 6 < 1.2 && Math.abs(u) < 130;
     const paper = (title || staff ? 50 : 225) - fold;

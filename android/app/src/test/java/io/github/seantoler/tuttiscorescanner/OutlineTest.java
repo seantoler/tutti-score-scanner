@@ -68,6 +68,31 @@ public class OutlineTest {
     }
 
     @Test
+    public void aFaintFoldIsTheFoldWhenTheStavesRunUpToIt() {
+        // flat light: the fold at x = 170 is hardly darker than the paper, and the facing page runs off the picture;
+        // staves on both (from so far away, bands of pale gray)
+        byte[] gray = picture((px, py) -> px >= 30 && py >= 40 && py <= 280);
+        for (int d = 0; d <= 4; d++) { ink(gray, 170 - d, 170 - d, 40, 280, PAPER - 6 + d); ink(gray, 170 + d, 170 + d, 40, 280, PAPER - 6 + d); }
+        for (int staff = 60; staff < 270; staff += 30) { ink(gray, 42, 158, staff, staff + 12, PAPER - 8); ink(gray, 186, 239, staff, staff + 12, PAPER - 8); }
+        float[] outline = new PageOutline(W, H).trace(gray, corners(34, 44, 172, 43, 170, 277, 33, 276));
+        for (int p = 0; p < PageOutline.POINTS; p++) assertEquals("the fold", 171, x(outline, 1, p), 4f);
+        // a page cut by the picture's upper rim, in a faint shadow that lies between two staves, is no such thing
+        gray = picture((px, py) -> px >= 30 && px <= 210 && py <= 280);
+        for (int d = 0; d <= 4; d++) { ink(gray, 30, 210, 50 - d, 50 - d, PAPER - 6 + d); ink(gray, 30, 210, 50 + d, 50 + d, PAPER - 6 + d); }
+        for (int staff = 4; staff < 270; staff += 30) ink(gray, 42, 198, staff, staff + 12, PAPER - 8);
+        outline = new PageOutline(W, H).trace(gray, corners(34, 50, 207, 52, 207, 277, 33, 276));
+        for (int p = 0; p < PageOutline.POINTS; p++) assertEquals("the picture's rim", 0, y(outline, 0, p), 2f);
+    }
+
+    @Test
+    public void aPageThatEndsJustInsideThePictureIsNotCut() {
+        // five pixels of the table can still be seen past the right side; the model puts that side on the rim
+        byte[] gray = picture((px, py) -> px >= 40 && px <= 234 && py >= 40 && py <= 280);
+        float[] outline = new PageOutline(W, H).trace(gray, corners(42, 42, 238, 41, 239, 279, 41, 278));
+        for (int p = 0; p < PageOutline.POINTS; p++) assertEquals("the right side", 234.5f, x(outline, 1, p), 1.5f);
+    }
+
+    @Test
     public void aPageThatRunsOffThePictureIsOutlinedToThePicturesRim() {
         // the page's top is out of the picture; staff lines and a long rest's bar lie where the model put the corners
         byte[] gray = picture((px, py) -> px >= 30 && px <= 210 && py <= 250);
