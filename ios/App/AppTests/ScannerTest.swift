@@ -202,7 +202,8 @@ final class ScannerTest: XCTestCase {
         let button = autoButton(in: page)
         find(button, "the Auto button", within: 60)
         if button.label.hasSuffix(on ? "off" : "on") { button.tap() }
-        wait(for: [expectation(for: NSPredicate(format: "label == %@", on ? "Auto: on" : "Auto: off"), evaluatedWith: button)], timeout: 20)
+        // (so long because an overloaded pretend iPad once took 19 seconds only to find the button again: Dec 26, 2026)
+        wait(for: [expectation(for: NSPredicate(format: "label == %@", on ? "Auto: on" : "Auto: off"), evaluatedWith: button)], timeout: 60)
     }
 
     // How many pages the camera screen says the piece has.
