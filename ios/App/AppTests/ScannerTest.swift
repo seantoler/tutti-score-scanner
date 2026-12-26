@@ -162,6 +162,7 @@ final class ScannerTest: XCTestCase {
         page.buttons["Take photos"].tap()
         let shutter = page.buttons["Take a photo"]
         find(shutter, "the camera screen's shutter", within: 60)
+        if UIDevice.current.userInterfaceIdiom == .phone { return theButtonsTurnWhereTheyStand(in: page) }
         auto(false, in: page)
         sleep(3)
         let before = pages(in: page)   // (Auto may have been quicker)
@@ -177,6 +178,26 @@ final class ScannerTest: XCTestCase {
         print("MEASURED: the screen stood at \(stood)")
         XCTAssertEqual(Set(stood.prefix(2)), [90, 270], "The camera didn't notice the device being turned end over end.")
         XCTAssertEqual(stood.last, 0, "The camera didn't notice the device being upright again.")
+    }
+
+    // An iPhone's camera screen stays upright, and each button turns where it stands (Doop frame 7h).
+    private func theButtonsTurnWhereTheyStand(in page: XCUIElement) {
+        let done = page.buttons["Done"], upright = done.frame, shutter = page.buttons["Take a photo"].frame
+        XCTAssertGreaterThan(upright.width, upright.height)
+        for (name, orientation) in [("On its left side", UIDeviceOrientation.landscapeLeft), ("End over end", .landscapeRight)] {
+            XCUIDevice.shared.orientation = orientation
+            wait(for: [expectation(for: NSPredicate { _, _ in done.frame.height > done.frame.width }, evaluatedWith: nil)], timeout: 30)
+            sleep(2)
+            picture(name)
+            XCTAssertGreaterThan(app.frame.height, app.frame.width, "The iPhone's screen turned.")
+            XCTAssertEqual(page.buttons["Take a photo"].frame.midX, shutter.midX, accuracy: 2, "The round button moved.")
+            XCTAssertGreaterThan(done.frame.midX, shutter.midX, "Done left its side of the phone.")
+        }
+        XCUIDevice.shared.orientation = .portrait
+        wait(for: [expectation(for: NSPredicate { _, _ in done.frame.width > done.frame.height }, evaluatedWith: nil)], timeout: 30)
+        picture("Upright again")
+        done.tap()
+        find(page.buttons["Take photos"], "the piece's own screen", within: 60)
     }
 
     // How the camera says the screen stood at the last photo (a test build's line under the picture), once that many are kept.

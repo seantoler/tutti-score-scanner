@@ -61,6 +61,9 @@
 //                            outline too): heard({ waitsFor }) says what stands in the way of a photo each time
 //                            that changes ('looking', 'taken', 'cut', 'far', 'dark', 'moving', 'focusing',
 //                            'ready'), heard({ now: true }) that a photo may take itself (optional),
+//                          (A phone's native camera keeps the screen upright. Its host puts data-camera-held="left" or
+//                            "right" on the page's root while the phone is held with its top to the left or right, and
+//                            scanner.css turns each button where it stands.)
 //                          auto(on) → tells such a camera whether photos take themselves,
 //                          close() }, or { problem: 'refused' | 'unavailable' } when there is none
 //                          (refused: with allowIn, the words for where to allow it).

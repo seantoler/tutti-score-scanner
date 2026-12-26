@@ -86,7 +86,8 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
 - **The app's native parts** are in `android/app/src/main/kotlin/`: `ScannerCameraPlugin.kt` (the
   camera; its top says what the page can ask of it), `LevelView.kt` (the level guide) and `Level.kt`
   (its arithmetic, tested by `LevelTest.kt`), `PhotoTurn.kt` (which way up a photo is kept, tested by
-  `PhotoTurnTest.kt`). The outline round the page: `PageLooker.kt` (frame by frame),
+  `PhotoTurnTest.kt`), `Holding.kt` and `HeldWay.kt` (which way the phone is held, also flat above a page: the screen stays
+  upright and the page turns its buttons, Doop frame 7h; the arithmetic, tested by `HeldWayTest.kt`, is the iPhone's too). The outline round the page: `PageLooker.kt` (frame by frame),
   `PageCorners.kt` (the page-corner model, run by ONNX Runtime) and `OutlineView.kt` (the drawing); its
   arithmetic is plain Java in `android/app/src/main/java/` (`FrameReader`, `PageOutline`, `PageKeeper`, `OutlineFollower`, `OutlineGlide`,
   tested by `OutlineTest.java`; `AutoShutter`, which says when a photo may take itself, tested by `AutoShutterTest.java`; `Turning.kt` reads the gyroscope for it), so that it can be measured on a computer on frames from real clips.

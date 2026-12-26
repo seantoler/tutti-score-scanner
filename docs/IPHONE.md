@@ -31,13 +31,14 @@ The web page's camera screen is the same as on Android and asks the same things 
 | `Camera/PretendCamera.swift` | Stands in for it on GitHub's pretend devices; never in the real app |
 | `Camera/PageLooker.swift` | Looks for the page in one frame after another |
 | `Camera/PageCorners.c` | The page-corner model |
+| `Camera/HeldWay.swift` | Which way an iPhone is held, also flat above a page: its screen stays upright and the page turns its buttons (Doop frame 7h). The Android app's `HeldWay.kt`: change both or neither |
 | `Camera/OutlineView.swift`, `LevelView.swift` | Draw the outline and the crosses |
 | `Outline/*.c` | Follow the page's edges, keep the outline calm, glide it between looks, and say when a photo may take itself (`AutoShutter.c`) |
 
 - **The outline is the Android app's, carried over into C.** Swift can call C as it is, and C can be tried on any computer. `node tools/outline-same.mjs` gives both the same frames and compares every answer; GitHub runs it on every push. On 4,846 frames of Sean's own clips not one number differed (Dec 24, 2026). Change both or neither.
 - **ONNX Runtime**, which runs the page-corner model, is Microsoft's own file from NuGet, the same version as on Android. `node tools/onnxruntime-apple.mjs` fetches it when the app is built and takes only the exact file that was checked. Microsoft's Swift package and its place on GitHub went away in November 2026.
 
-**To try by hand on a real device:** does the outline keep to the page, also held sideways? Do the crosses meet when the device lies flat above the page? Does a tap focus there? Are photos the right way up, taken upright, sideways and flat? After a photo, a test version says under the picture how quickly it was ready and how many looks a second the outline manages.
+**To try by hand on a real device:** does the outline keep to the page, also held sideways? Do the crosses meet when the device lies flat above the page? Does a tap focus there? Are photos the right way up, taken upright, sideways and flat? On an iPhone, do the camera's buttons turn with the phone, also flat above a page? After a photo, a test version says under the picture how quickly it was ready and how many looks a second the outline manages.
 
 ## Setting up TestFlight (Sean, once)
 

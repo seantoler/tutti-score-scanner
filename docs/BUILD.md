@@ -298,4 +298,8 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 
 ## The camera screen, phone held sideways (Dec 26, 2026)
 
-- Sean: everything stays on its side of the phone and turns to stand upright, for books wider than tall. Doop frame 7h, waiting for his approval. The photo itself already comes out the right way up however the phone is held.
+- **Built** for Android phones and iPhones from Doop frame 7h (approved by Sean, Dec 26): everything stays on its side of the phone and turns to stand upright, for books wider than tall. The title and the tip are left out while it is held so.
+- **How:** a phone's screen now stays upright while the camera is open. The app feels how the phone is held (`HeldWay.kt`, `HeldWay.swift`: change both or neither) and tells the page, which turns each button where it stands (`app/css/scanner.css`, `data-camera-held`).
+- **Flat above a page** gravity says nothing about which way a phone is turned, so the gyroscope tells how far it has been turned since it was last held up. A photo is kept that same way up. If it is ever wrong, holding the phone up for a moment puts it right.
+- **An iPad** (and an Android tablet) keeps its own sideways screen, unchanged: drawn as it is in Doop frame 7i.
+- **For Sean to try:** turn the phone above a wide book, both ways, held up and flat: do the buttons follow at once, and never turn by themselves?
