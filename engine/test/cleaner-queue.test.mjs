@@ -43,8 +43,8 @@ function standInWorkers() {
         // (asked for in a test: the page has printed color, one colored place of 1 x 2 pixels)
         const color = state.withColor ? { colorRegions: [{ x: 4, y: 5, w: 1, h: 2, lightTint: false }], colorPixels: new Uint8Array([9, 8, 7, 6, 5, 4, 255, 255]).buffer } : {};
         this.answer({
-          job: message.job, type: 'cleaned', rotation: 0,
-          pages: [{ side: 'single', data: { pixels, W: 10, H: 10, Wr: 8, pre: true, ct: 1, cb: 9, ...color }, preview: new Blob(['p']), staffWidth: 8 }],
+          job: message.job, type: 'cleaned',
+          pages: [{ side: 'single', rotation: 0, data: { pixels, W: 10, H: 10, Wr: 8, pre: true, ct: 1, cb: 9, ...color }, preview: new Blob(['p']), staffWidth: 8 }],
           timing: { total: 10, read: 1, model: 4, engine: 5, preview: 0, usedModel: !state.noModel, threads: state.noModel ? 0 : 1 },
         });
       }, 12 + 7 * (message.job % 3)); // photos take different times, so they do not finish in the order they began

@@ -42,6 +42,10 @@ public final class PageOutline {
     private static final float ALL_ALONG = 0.3f;    // a valley shows at all but this share of its places (fingers); a printed bar does not
     private static final float FOLD_SURE = 5f;      // a valley or change this strong is the fold...
     private static final float FOLD_CLEAR = 10f;    // ...but when the page seems to run on to the picture's rim, only one this strong
+    private static final float BESIDE = 0.03f;      // ...or one no farther than this from the model's line...
+    private static final float MOSTLY_UP = 0.6f;    // ...when the page's lines run up to it at least this much (linesRunUp)...
+    private static final float FOLD_FAINT = 2f;     // ...or a faint one, when they plainly do and the model has this side well inside the picture:
+    private static final float WELL_INSIDE = 0.07f; // so far from the rim at both ends
     private static final float AS_BRIGHT = 0.97f;   // the facing page is this share as bright as the paper just inside
     private static final float NEARLY_ALL = 0.85f;  // of the way out to the rim, when the page runs off the picture
     private static final float NARROWEST = 0.2f;    // a page's width is at least this share of its height (or the other way round)
@@ -343,8 +347,7 @@ public final class PageOutline {
         if (((x0 + x1) / 2 - mx) * ox + ((y0 + y1) / 2 - my) * oy < 0) { ox = -ox; oy = -oy; }
         Side side = new Side();
         float rim = RIM * shorter;
-        if (alongRim(x0, x1, width, rim)) return straight(side, x0 < width / 2f ? 0 : width - 1, y0, x0 < width / 2f ? 0 : width - 1, y1);
-        if (alongRim(y0, y1, height, rim)) return straight(side, x0, y0 < height / 2f ? 0 : height - 1, x1, y0 < height / 2f ? 0 : height - 1);
+        boolean atRim = alongRim(x0, x1, width, rim) || alongRim(y0, y1, height, rim);
 
         int reach = Math.max(6, Math.round((close ? 0.6f : 1f) * REACH * shorter)), window = Math.max(3, Math.round(WINDOW * shorter)), places = 2 * reach + 1;
         float[][] step = new float[STEPS][places];
@@ -370,13 +373,14 @@ public final class PageOutline {
             strengths[k] = step[k][path[k]];
         }
         float strength = middle(strengths);
-        if (strength >= SURE && !paperBeyond(side, ox, oy)) {
+        if (strength >= SURE && (atRim ? tableBeyond(side, ox, oy) : !paperBeyond(side, ox, oy))) {
             // A faint edge that a straight line follows as well is straight: its bends are fingers, or chance. (The fold
             // beside a facing page in its own shade looks like this. A clear edge keeps its shape.)
             if (strength < CLEAR) straighten(side, step, strength, x0, y0, dx, dy, ox, oy, reach);
             return side;
         }
-        return fold(side, x0, y0, x1, y1, ox, oy);
+        // (close to the picture's rim, with no table to be seen in between: the page goes on past the picture)
+        return atRim ? onRim(side, x0, y0, x1, y1, ox, oy) : fold(side, x0, y0, x1, y1, ox, oy);
     }
 
     // A step counts by its size, but one far above the others (white paper on a black mat) hardly more than a clear one, or
@@ -413,6 +417,20 @@ public final class PageOutline {
             if (brightest >= AS_BRIGHT * paper) again++;
         }
         return seen > STEPS / 2 && again > 0.6f * seen;
+    }
+
+    // Between this side and the picture's rim there is something darker than paper, all the way: the page ends here, however
+    // little of the table can be seen.
+    private boolean tableBeyond(Side side, float ox, float oy) {
+        float inside = 0.03f * shorter, window = Math.max(3, Math.round(WINDOW * shorter));
+        int table = 0;
+        for (int k = 1; k < STEPS - 1; k++) {
+            float x = side.places[2 * k], y = side.places[2 * k + 1], paper = STILL_PAPER * at(clean, x - inside * ox, y - inside * oy);
+            boolean dark = true;
+            for (float d = window; dark && inside(x + d * ox, y + d * oy); d++) dark = at(clean, x + d * ox, y + d * oy) < paper;
+            if (dark) table++;
+        }
+        return table > 0.6f * STEPS;
     }
 
     private static boolean alongRim(float a, float b, int size, float rim) {
@@ -482,7 +500,15 @@ public final class PageOutline {
             float score = Math.max(ranked(valley, count, ALL_ALONG), 0.6f * Math.abs(middle(change, count))) - 0.05f * (Math.abs(a) + Math.abs(b));
             if (score > best) { best = score; bestA = stride * a; bestB = stride * b; }
         }
-        if (best < FOLD_CLEAR && runsOff(x0, y0, x1, y1, ox, oy)) return onRim(side, x0, y0, x1, y1, ox, oy);
+        if (best < FOLD_CLEAR && runsOff(x0, y0, x1, y1, ox, oy)) {
+            // The model, which looks at the whole picture, ends the page here. It is the fold, in flat light, when there is a valley
+            // right beside the model's line, or a faint one anywhere near a side that is well inside the picture, and the music
+            // and the words run up to this side.
+            float lines = linesRunUp(x0, y0, x1, y1, ox, oy);
+            boolean beside = best >= FOLD_SURE && Math.max(Math.abs(bestA), Math.abs(bestB)) <= BESIDE * shorter && lines >= MOSTLY_UP;
+            boolean faint = best >= FOLD_FAINT && Math.min(fromRim(x0, y0, ox, oy), fromRim(x1, y1, ox, oy)) >= WELL_INSIDE * shorter && lines >= 1;
+            if (!beside) return faint ? straight(side, x0, y0, x1, y1) : onRim(side, x0, y0, x1, y1, ox, oy);
+        }
         if (best >= FOLD_SURE) {
             // the page ends where the valley begins: from its middle back in, to halfway up the slope
             float in = 0;
@@ -521,6 +547,23 @@ public final class PageOutline {
             if (bright >= NEARLY_ALL * places && last >= Math.min(3, places)) runs++;
         }
         return runs > seen / 2;
+    }
+
+    // How far a place is from the picture's rim, the way out.
+    private float fromRim(float x, float y, float ox, float oy) {
+        return Math.abs(ox) > Math.abs(oy) ? (ox > 0 ? width - 1 - x : x) : (oy > 0 ? height - 1 - y : y);
+    }
+
+    // How much the lines on the page, staves and words, run up to this side and not along it: more than 1 when they do. They do at
+    // the fold of a book of music. The model also invents a side, most often between two staves, when the page is cut by the picture's upper or lower rim.
+    private float linesRunUp(float x0, float y0, float x1, float y1, float ox, float oy) {
+        float length = Math.max(1, (float) Math.hypot(x1 - x0, y1 - y0)), ux = (x1 - x0) / length, uy = (y1 - y0) / length, along = 0, out = 0;
+        for (float d = 0.04f * shorter; d < 0.3f * shorter; d += 2) for (float t = 0.08f * length; t < 0.92f * length; t += 2) {
+            float x = x0 + t * ux - d * ox, y = y0 + t * uy - d * oy, here = at(raw, x, y);
+            along += Math.abs(at(raw, x + 2 * ux, y + 2 * uy) - here);
+            out += Math.abs(at(raw, x - 2 * ox, y - 2 * oy) - here);
+        }
+        return along / Math.max(1, out);
     }
 
     private Side onRim(Side side, float x0, float y0, float x1, float y1, float ox, float oy) {

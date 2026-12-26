@@ -276,4 +276,5 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 - **The round button always works**, whatever the message says. To take the same page again: the round button.
 - **The message stands at the picture's foot** in these apps, not in its middle: the level guide's crosses are there.
 - The camera itself decides (`AutoShutter`, on the frames it looks at anyway) and tells the page, which takes the photo as if the button were pressed (`host-contract.js`, `watch`).
-- **For Sean to try:** ten pages in the hand. How many took themselves, how many were blurred? The test log says of each photo whether it took itself.
+- **Sean's first evening with it (Dec 25):** all 21 photos took themselves, none blurred, but the outline ran past the fold on right-hand pages and the wait kept starting over. Both changed the same evening: the outline stops at a fold in flat light too, a trembling side or a moment's movement no longer starts the wait over, and the wait is half a second (docs/TEST-RESULTS.md).
+- **For Sean to try:** right-hand pages, without a finger on the fold.

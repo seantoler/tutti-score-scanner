@@ -23,7 +23,9 @@ import { marksAlongEdge, nextToLetter } from './edge-marks.js';
 import { evenFoldShade } from './fold-shade.js';
 import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below } from './compiled-passes.js';
 import { staffShape } from './staff-shape.js';
-import { wasRead, readTogether } from './staff-comb.js';
+import { wayUp } from './way-up.js';
+import { turnedUpsideDown } from './turn-page.js';
+import { arePrinted, wasRead, readTogether } from './staff-comb.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
 
 const DPI = 300;
@@ -444,7 +446,8 @@ function flattenPage(src, opt, log) {
   // On a page from the model, a staff whose five lines were not read as a staff (dim light; the tracing went over to beams
   // and slurs) is read again with its lines followed together (staff-comb.js). (opt.readAgain: false leaves it, for comparing)
   if (opt.preflattened && opt.readAgain !== false && staves.length >= 2) {
-    const xm = w / 2, middle = st => interp(xm, st[2].x, st[2].y), read = staves.map(st => { const { om, od } = placeOf(st); return wasRead(st, om, od); });
+    const xm = w / 2, middle = st => interp(xm, st[2].x, st[2].y), printed = (st, usual) => arePrinted(g, w, h, st, placeOf(st).od, usual);
+    const read = staves.map(st => { const { om, od } = placeOf(st); return wasRead(st, om, od) && printed(st, 0); });
     // the page's line gap, from the staves that were read
     const gapsRead = staves.filter((_, k) => read[k]).map(st => placeOf(st).od), usual = gapsRead.length ? median(gapsRead) : d;
     const unread = read.filter(was => !was).length; let again = 0;
@@ -456,7 +459,9 @@ function flattenPage(src, opt, log) {
       staves[k] = lines; again++;
     }
     if (unread) log(`Staves not read at first: ${unread}, read again: ${again}`);
-    staves.sort((a, b) => middle(a) - middle(b));
+    // (what is still no five printed lines never was a staff: blank paper under a keyboard, a line of words)
+    const real = staves.filter(st => printed(st, usual)); if (real.length < staves.length) log(`Not staves after all: ${staves.length - real.length}`);
+    staves.splice(0, staves.length, ...real); staves.sort((a, b) => middle(a) - middle(b));
   }
   // opt.preflattened: a flattening model has already unrolled the whole sheet. The staff lines then only
   // do fine straightening up and down; the page keeps the model's own width, edges and proportions, so a
@@ -835,6 +840,7 @@ function flattenPage(src, opt, log) {
   // page drawn from the flat copy, above, was only for finding things.
   let straightened = null;   // what the joint correction went by (its stats), when it ran
   let camera = null;         // what the page model went by (its stats), when it was used
+  let stavesOnPage = [];     // the staves as findLines settled on them
   let color = null;          // printed color to lay over the page (opt.keepColor), when there is any
   if (toFlat) {
     log('Drawing the page from the photo');
@@ -863,6 +869,7 @@ function flattenPage(src, opt, log) {
       const wordLines = opt.words === false ? [] : findWordLines(v, OW, HT, lines.staves, spacing * sy);
       if (wordLines.length) log(`Lines of words: ${wordLines.length} found`);
       lines.wordLines = wordLines;
+      stavesOnPage = lines.staves;
       // which way the letters of each word lean (letter-lean.js), so that the correction can stand them upright
       // (opt.leans: false leaves it out, for comparing)
       const leans = opt.leans === false || !wordLines.length ? [] : letterLeans(v, OW, HT, wordLines, lines.staves, spacing * sy, lines.uprights);
@@ -973,7 +980,13 @@ function flattenPage(src, opt, log) {
   }
   const page = { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre, once: !!toFlat, straightened, camera };
   if (color) page.color = color;
-  return page;
+  // Is the page upside down? Asked again of the finished page, where the print is plain (way-up.js), and then it is turned over.
+  // (opt.wayUp: false leaves it out, for comparing.)
+  if (!toFlat || opt.wayUp === false) return page;
+  const asked = wayUp(v, OW, HT, { staves: stavesOnPage, space: spacing * sy, askStaves: stavesSay });
+  if (!asked.onItsHead) return page;
+  log(`The page is upside down (staves ${asked.staves === null ? 'too few' : asked.staves}, words ${asked.words.join(' against ')}): turned over`);
+  return { ...turnedUpsideDown(page), turnedOver: true };
 }
 
 
@@ -1027,8 +1040,15 @@ function layoutScan(rgba, w, h) {
     while (y < h) { if (!hl[y * w + x]) { y++; continue; } let e = y; while (e < h && hl[e * w + x]) e++; if (e - y > 3) for (let k = y; k < e; k++) hl[k * w + x] = 0; y = e; } }
   // staff spacing from the autocorrelation of the line rows
   const rp = new Float64Array(h); for (let y = 0; y < h; y++) { let c = 0; const o = y * w; for (let x = 0; x < w; x++) c += hl[o + x]; rp[y] = c; }
+  // (a peak: rows a staff space apart are more alike than rows a little nearer or farther. On a page crowded with keyboards,
+  // boxes and pictures the nearest rows of all are the most alike, and that says nothing: a Primer page photographed sideways
+  // was taken for one without music, or not, by a hair. Dec 25, 2026. Where there is no peak, the most alike.)
+  const alike = []; for (let lag = 2; lag <= Math.min(41, h >> 3); lag++) { let s = 0; for (let y = 0; y + lag < h; y++) s += rp[y] * rp[y + lag]; alike[lag] = s; }
   let d = 0, best = -1;
-  for (let lag = 3; lag <= Math.min(40, h >> 3); lag++) { let s = 0; for (let y = 0; y + lag < h; y++) s += rp[y] * rp[y + lag]; if (s > best) { best = s; d = lag; } }
+  for (const peaksOnly of [true, false]) for (let lag = 3; lag < alike.length - 1 && (peaksOnly || !d); lag++) {
+    if (peaksOnly && !(alike[lag] > alike[lag - 1] && alike[lag] >= alike[lag + 1])) continue;
+    if (alike[lag] > best) { best = alike[lag]; d = lag; }
+  }
   const on = (y, x) => y >= 0 && y < h && (ink[y * w + x] || (y > 0 && ink[(y - 1) * w + x]) || (y < h - 1 && ink[(y + 1) * w + x]));
   const staff = new Uint8Array(n), colCount = new Float64Array(w), rowStaff = new Uint8Array(h);
   for (let y = 0; y < h; y++) { const o = y * w;
@@ -1134,6 +1154,13 @@ function readStaves(S, a, b, useInk) {
 function whichWayUp(S, a, b) {
   const strict = readStaves(S, a, b, false), loose = readStaves(S, a, b, true);
   return loose.staves > strict.staves ? loose : strict;
+}
+// The same question of a small copy of a finished page, whose staves run across it (way-up.js): { score, staves } as readStaves has them.
+function stavesSay(rgba, w, h) {
+  const inkWas = INK_T; INK_T = 215;
+  const S = layoutScan(rgba, w, h), runs = S.tot < 2.5 * w ? [] : findRuns(S.colCount, w).sort((p, q) => q.m - p.m), said = runs.length ? whichWayUp(S, runs[0].a, runs[0].b) : { score: 0, staves: 0 };
+  INK_T = inkWas;
+  return said;
 }
 function detectLayout(rgba, w, h) {
   INK_T = 215;

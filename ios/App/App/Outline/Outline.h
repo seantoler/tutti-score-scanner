@@ -93,7 +93,7 @@ bool outline_glide_moves(const OutlineGlide *glide, double now);
 // --- AutoShutter: when a photo may take itself, never the same page twice --------------------------------
 
 /** Seconds that everything must stay as it should be before a photo takes itself. */
-#define AUTO_HOLD 0.7
+#define AUTO_HOLD 0.5
 
 /** What is still in the way of a photo, in this order; or nothing (AUTO_READY). */
 enum { AUTO_LOOKING, AUTO_TAKEN, AUTO_CUT, AUTO_FAR, AUTO_DARK, AUTO_MOVING, AUTO_FOCUSING, AUTO_READY };

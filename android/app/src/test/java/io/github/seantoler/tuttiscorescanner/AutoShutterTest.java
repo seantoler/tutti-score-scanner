@@ -106,6 +106,7 @@ public class AutoShutterTest {
         assertEquals("a page that slides about", 0, photos);
         byte[] still = page(1, 30, 30, 180, 250, 1);
         float[] seen = outline(30, 30, 180, 250);
+        for (int k = 0; k < 6; k++) look(still, seen, 0.3f, true);   // (a moment, which only holds the wait up)
         for (int k = 0; k < 40; k++) assertEquals("a phone that turns", AutoShutter.MOVING, look(still, seen, 0.3f, true));
         for (int k = 0; k < 40; k++) assertEquals("the lens at work", AutoShutter.FOCUSING, look(still, seen, 0.01f, false));
         assertEquals(0, photos);
@@ -121,6 +122,28 @@ public class AutoShutterTest {
         assertEquals("waits", 0, photos);
         for (int k = 0; k < 14; k++) look(still, seen, 0.09f, true);
         assertEquals("goes ahead all the same", 1, photos);
+    }
+
+    @Test
+    public void aSideThatIsHardToReadDoesNotHoldThePhotoUp() {
+        byte[] still = page(1, 30, 30, 180, 250, 1);
+        // the right side read now here, now 7 pixels farther out, and at one look on the picture's rim
+        for (int k = 0; k < 20; k++) look(still, outline(30, 30, k == 7 ? 210 : k % 2 == 0 ? 180 : 187, 250), 0.01f, true);
+        assertEquals(1, photos);
+    }
+
+    @Test
+    public void aMomentsMovementHoldsTheWaitUpAndDoesNotStartItOver() {
+        hold(1, 2);
+        turnThePage();
+        hold(2, 0.3);
+        assertEquals("not yet", 1, photos);
+        byte[] still = page(2, 30, 30, 180, 250, 1);
+        float[] seen = outline(30, 30, 180, 250);
+        for (int k = 0; k < 3; k++) look(still, seen, 0.2f, true);
+        assertEquals("nothing is taken while it moves", 1, photos);
+        hold(2, 0.2);
+        assertEquals("and then it goes on from where it was", 2, photos);
     }
 
     @Test

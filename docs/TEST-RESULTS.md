@@ -1837,3 +1837,34 @@ The first try compared the pages as they are: pages 2 and 3 of one song came to 
 **Both apps answer the same** on all 3,721 frames of the six clips, and on the made-up ones GitHub tries. A look takes about 1 ms more. Tests: 7 for AutoShutter, 1 for the test log; GitHub's pretend iPhone and iPad take a page's photo by themselves, once, though the page stays in view.
 
 **Not measured:** the pass mark itself (9 in 10 tries in the hand, no blurred photo kept). The test log now says for each photo whether it took itself and how fast the device was turning.
+
+## Dec 25, 2026 (evening): Sean's first evening with Auto
+
+11 pages on the iPad, 10 on the Pixel 6, all left to Auto (the Primer lesson book and a vocal book, an open book each time). All 21 photos took themselves and none was blurred. But Sean had to help: on right-hand pages the outline "almost always" took in what could be seen of the page beside it, with "Move back: the whole page must fit", until he put a finger on the fold or pressed the page flat; the wait started over whenever the outline trembled; and it was longer than he liked.
+
+**The outline ran past the fold.** The page-corner model had it right in his screenshot; the step after it, which follows the edges, overruled it. The fold in flat light was not dark enough for that step (its valley 8.8 shades of gray, 10 asked for), so it took the page to run on to the picture's rim. A finger or a pressed page made the fold darker. Measured on every phone photo we have (196, each as one camera frame; the whole page is in nearly all of them):
+
+| | Before | Now |
+| --- | --- | --- |
+| Photos called "cut off by the picture" | 67 | 25 (in most of these a side really lies on the rim, or a hand hides the fold) |
+| The same photos cropped so that a side of the page really is cut off (1,535): taken for whole | 40 | 61 |
+| The 75 camera frames marked by hand: 95 in 100 points within 1% | 65 | 67 |
+
+A fold in flat light is now told from a page that really is cut off by two things: a valley, though a faint one, and the music and the words running up to the side (at a fold they do; the side the model makes up when the picture cuts a page lies mostly between two staves, along them). A page that ends just inside the picture, with only a sliver of the table to be seen, is no longer called cut off either. (Three of the hand-made marks had the page's side on the picture's rim where the enlarged frame shows table beyond it; they were corrected, and both columns are measured with the corrected ones.)
+
+**The wait.** Half of the outline's points now say how fast the page moves (it was three quarters: one trembling side was enough to stop the wait), something in the way for less than a quarter of a second only holds the wait up, and the wait itself is 0.5 seconds (it was 0.7). Sean's 21 photos, each shown to the code as a hand-held camera would see it for 3 seconds:
+
+| | Before | Now |
+| --- | --- | --- |
+| Took itself | 12 of 21 in 1 second; 3 not at all | 20 of 21 in 1 second (most in 0.7), the last in 2.1 |
+| 14 of them made harder (right-hand pages, the fold's shade evened out, more shake) | 8 of 14 | 13 of 14 |
+
+The eight real clips: still one photo of a whole, still page in each of the six where there is one, up to 10 seconds sooner. Java and C give the same answers on the made-up frames and on the clips' 3,721.
+
+**A page covered in smudges** (iPad, p. 35 of the Primer: a keyboard above one large staff). The staff finder had seen four "staves" in the blank paper under the keyboard, and the page's tone was set as if that paper were ink. Now the five lines of a staff must be printed alike. On the 1,813 staves found in all the photos, a real one's middle line is at least 0.54 as dark as its darkest line; in blank paper it was 0.22 at most (one more had five lines hardly there at all, in a third of the page's line gap, and goes by that).
+
+**A page on its head** (Pixel, p. 37, photographed sideways). Two things:
+
+- In the small picture that says which way the music runs, the distance between staff lines was read as 3 pixels, because on a page crowded with keyboards and pictures neighboring rows are the most alike of all. It is now the distance where the likeness has a peak.
+- The finished page is asked again whether it stands on its head (`engine/src/way-up.js`), by its staves and by its words: more letters reach up out of a line (h, t, d, capitals) than down out of it (g, p). On 183 pages of the test photos, as they are and turned over, none that stood upright was taken for upside down, and all but one of the others were caught. "Lights" p. 2 from the iPad, upside down in our own results until now, comes out upright. It takes about a tenth of a second here, two tenths where the words are asked. Of the 197 pages of all the sets, 190 are as they were and 7 changed: p. 35, "Lights" p. 2, and five where a false staff is gone, their lines a hair elsewhere and nothing else to see; no staff that is one was lost.
+

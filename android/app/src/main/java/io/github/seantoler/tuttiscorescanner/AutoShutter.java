@@ -19,7 +19,10 @@
 // much has happened in the picture since the photo, it is the same page whatever the outline does.
 //
 // How fast the page moves is measured in lengths of the picture's longer side a second: from where its outline was a tenth of
-// a second ago, and from the device's own turning (gyroscope), which counts even where the outline is slow to follow.
+// a second ago, and from the device's own turning (gyroscope), which counts even where the outline is slow to follow. When the
+// page moves, all of its outline does; when one side of it is hard to read (a fold in flat light), only that side trembles, so
+// half of the outline's points say how fast it goes. And something in the way for no more than a moment only holds the wait up:
+// it does not start over (Dec 25, 2026, Sean's first evening with it).
 //
 // In plain Java, with nothing of Android in it, so that it can be measured on a computer on frames from real clips. The
 // iPhone and iPad app has the same in C (ios/App/App/Outline/AutoShutter.c): change both or neither (tools/outline-same.mjs).
@@ -36,7 +39,8 @@ public final class AutoShutter {
     private static final float STILL = 0.08f;        // of the picture's longer side a second: a page held in the hand moves less than this...
     private static final float CALM = 0.045f;        // ...and in its calm moments less than this: the photo waits for one...
     private static final double WAITS = 1.0;         // ...this many seconds at most
-    public static final double HOLD = 0.7;           // seconds that everything must stay as it should be
+    public static final double HOLD = 0.5;           // seconds that everything must stay as it should be
+    private static final double MOMENT = 0.25;       // seconds: something in the way for no longer than this only holds the wait up
     private static final float LENS = 0.72f;         // how far the picture moves for a turn of one radian (a phone's or a tablet's main camera, near enough)
     private static final float RIM = 0.015f;         // of the picture: this near its rim is on it
     private static final float CUT_OFF = 0.35f;      // of a side's points on the rim: the picture cuts the page there
@@ -58,7 +62,7 @@ public final class AutoShutter {
     private final float[][] outlines = new float[KEPT][];      // (null where no page was seen)
     private final float[][] pictures = new float[KEPT][COARSE * COARSE];
     private int newest = -1, looks;
-    private double seenAt, stillSince;
+    private double seenAt, readyAt, held;                       // (held: seconds that nothing was in the way, up to the look at readyAt)
     private boolean still, there;
     private int state = LOOKING;
     private float filled;
@@ -97,18 +101,20 @@ public final class AutoShutter {
         there = true;
         seenAt = time;
         if (locked && !happened) return waits(TAKEN);
-        if (isCut(seen)) return waits(CUT);
-        if (area(seen) < SMALL) return waits(FAR);
+        if (isCut(seen)) return holdsUp(CUT, time);
+        if (area(seen) < SMALL) return holdsUp(FAR, time);
         page = cells(gray, seen);
-        if (paper(page) < DIM) return waits(DARK);
+        if (paper(page) < DIM) return holdsUp(DARK, time);
         float speed = Math.max(then >= 0 && time - times[then] <= AGO + GONE ? speed(seen, outlines[then], time - times[then]) : 9, LENS * turning);
         boolean moves = speed > STILL;
         // (a page in motion is not compared: its print is blurred; and it is taken for the one that has its photo until it lies still)
-        if (locked && (moves || isTaken())) return waits(TAKEN);
-        if (moves) return waits(MOVING);
-        if (!focused) return waits(FOCUSING);
-        if (!still) { still = true; stillSince = time; }
-        double held = time - stillSince;
+        if (moves) return holdsUp(locked ? TAKEN : MOVING, time);
+        if (locked && isTaken()) return waits(TAKEN);
+        if (!focused) return holdsUp(FOCUSING, time);
+        if (!still) held = 0;
+        else if (readyAt == times[(newest - 1 + KEPT) % KEPT]) held += time - readyAt;   // (not the time that something was in the way)
+        still = true;
+        readyAt = time;
         filled = (float) Math.min(1, held / HOLD);
         if (filled == 1 && speed > CALM && held < HOLD + WAITS) filled = 0.99f;
         return state = READY;
@@ -134,6 +140,11 @@ public final class AutoShutter {
         filled = 0;
     }
 
+    // Something is in the way that may be over in a moment.
+    private int holdsUp(int why, double time) {
+        return still && time - readyAt <= MOMENT ? state = READY : waits(why);
+    }
+
     private int waits(int why) {
         still = false;
         filled = 0;
@@ -151,13 +162,13 @@ public final class AutoShutter {
         return -1;
     }
 
-    // How fast three in four of the outline's points move, at most.
+    // How fast half of the outline's points move, at most.
     private float speed(float[] now, float[] then, double passed) {
         double[] far = new double[POINTS];
         float longer = Math.max(width, height);
         for (int p = 0; p < POINTS; p++) far[p] = Math.hypot((now[2 * p] - then[2 * p]) * width, (now[2 * p + 1] - then[2 * p + 1]) * height) / longer;
         Arrays.sort(far);
-        return (float) (far[3 * POINTS / 4] / Math.max(0.001, passed));
+        return (float) (far[POINTS / 2] / Math.max(0.001, passed));
     }
 
     private void coarse(byte[] gray, float[] into) {

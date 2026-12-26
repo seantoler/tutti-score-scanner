@@ -2,7 +2,7 @@
 // Made-up pictures.  npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readTogether, wasRead } from '../src/staff-comb.js';
+import { arePrinted, readTogether, wasRead } from '../src/staff-comb.js';
 
 const W = 1800, H = 600, GAP = 20, MIDDLE = 300;
 const rise = x => 12 * Math.sin(x / 500);   // the staff's own gentle curve
@@ -38,4 +38,13 @@ test('beams with no staff are not a staff', () => {
 test('five traces that went their own ways were not read as a staff', () => {
   const strays = [0, 1, 2, 3, 4].map(k => ({ x: [100, 500, 900, 1300, 1700], y: [260, 290, 300, 310, 340].map((y, i) => y + (k - 2) * (i - 2) * 9 + k * 4) }));
   assert.equal(wasRead(strays, 300, GAP), false);
+});
+
+test('five traces in blank paper, with one dark thing among them, are no staff', () => {
+  const xs = Array.from({ length: 50 }, (_, i) => 160 + 30 * i), traces = [-2, -1, 0, 1, 2].map(k => ({ x: xs, y: xs.map(x => MIDDLE + rise(x) + k * GAP) }));
+  assert.equal(arePrinted(dimStaff({ beams: false }), W, H, traces, GAP, GAP), true, 'a staff in dim light is one');
+  const paper = dimStaff({ beams: false, staff: false });
+  for (const x of xs) for (let r = -1; r <= 1; r++) for (let c = -15; c < 15; c++) paper[(Math.round(MIDDLE + rise(x)) + r) * W + x + c] = 8;   // (the foot of a keyboard, say)
+  assert.equal(arePrinted(paper, W, H, traces, GAP, GAP), false);
+  assert.equal(arePrinted(dimStaff({ beams: false, staff: false }), W, H, traces, GAP / 3, GAP), false, 'nothing there at all, and far too small');
 });

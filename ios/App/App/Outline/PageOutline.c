@@ -25,6 +25,10 @@ _Static_assert(OUTLINE_NUMBERS == 8 * OUTLINE_POINTS, "an outline is four sides 
 #define ALL_ALONG 0.3f        // a valley shows at all but this share of its places (fingers); a printed bar does not
 #define FOLD_SURE 5.0f        // a valley or change this strong is the fold...
 #define FOLD_CLEAR 10.0f      // ...but when the page seems to run on to the picture's rim, only one this strong
+#define BESIDE 0.03f          // ...or one no farther than this from the model's line...
+#define MOSTLY_UP 0.6f        // ...when the page's lines run up to it at least this much (lines_run_up)...
+#define FOLD_FAINT 2.0f       // ...or a faint one, when they plainly do and the model has this side well inside the picture:
+#define WELL_INSIDE 0.07f     // so far from the rim at both ends
 #define AS_BRIGHT 0.97f       // the facing page is this share as bright as the paper just inside
 #define NEARLY_ALL 0.85f      // of the way out to the rim, when the page runs off the picture
 #define NARROWEST 0.2f        // a page's width is at least this share of its height (or the other way round)
@@ -215,6 +219,20 @@ static bool paper_beyond(const PageOutline *o, const Side *side, float ox, float
     return seen > STEPS / 2 && again > 0.6f * seen;
 }
 
+// Between this side and the picture's rim there is something darker than paper, all the way: the page ends here, however
+// little of the table can be seen.
+static bool table_beyond(const PageOutline *o, const Side *side, float ox, float oy) {
+    float in = 0.03f * o->shorter, window = more(3, nearest(WINDOW * o->shorter));
+    int table = 0;
+    for (int k = 1; k < STEPS - 1; k++) {
+        float x = side->places[2 * k], y = side->places[2 * k + 1], paper = STILL_PAPER * at(o, o->clean, x - in * ox, y - in * oy);
+        bool dark = true;
+        for (float d = window; dark && inside(o, x + d * ox, y + d * oy); d++) dark = at(o, o->clean, x + d * ox, y + d * oy) < paper;
+        if (dark) table++;
+    }
+    return table > 0.6f * STEPS;
+}
+
 static float mean(const float *values, int length, float from, float to) {
     int a = more(0, nearest(from)), b = fewer(length - 1, nearest(to));
     float sum = 0;
@@ -248,6 +266,23 @@ static bool runs_off(const PageOutline *o, float x0, float y0, float x1, float y
         if (bright >= NEARLY_ALL * places && last >= fewer(3, places)) runs++;
     }
     return runs > SEEN / 2;
+}
+
+// How far a place is from the picture's rim, the way out.
+static float from_rim(const PageOutline *o, float x, float y, float ox, float oy) {
+    return fabsf(ox) > fabsf(oy) ? (ox > 0 ? o->width - 1 - x : x) : (oy > 0 ? o->height - 1 - y : y);
+}
+
+// How much the lines on the page, staves and words, run up to this side and not along it: more than 1 when they do. They do at
+// the fold of a book of music. The model also invents a side, most often between two staves, when the page is cut by the picture's upper or lower rim.
+static float lines_run_up(const PageOutline *o, float x0, float y0, float x1, float y1, float ox, float oy) {
+    float length = most(1, (float) hypot(x1 - x0, y1 - y0)), ux = (x1 - x0) / length, uy = (y1 - y0) / length, along = 0, out = 0;
+    for (float d = 0.04f * o->shorter; d < 0.3f * o->shorter; d += 2) for (float t = 0.08f * length; t < 0.92f * length; t += 2) {
+        float x = x0 + t * ux - d * ox, y = y0 + t * uy - d * oy, here = at(o, o->raw, x, y);
+        along += fabsf(at(o, o->raw, x + 2 * ux, y + 2 * uy) - here);
+        out += fabsf(at(o, o->raw, x - 2 * ox, y - 2 * oy) - here);
+    }
+    return along / most(1, out);
 }
 
 static void on_rim(const PageOutline *o, Side *side, float x0, float y0, float x1, float y1, float ox, float oy) {
@@ -285,7 +320,19 @@ static void fold(PageOutline *o, Side *side, float x0, float y0, float x1, float
         float score = most(ranked(valley, count, ALL_ALONG), 0.6f * fabsf(middle(change, count))) - 0.05f * (abs(a) + abs(b));
         if (score > best) { best = score; best_a = stride * a; best_b = stride * b; }
     }
-    if (best < FOLD_CLEAR && runs_off(o, x0, y0, x1, y1, ox, oy)) { on_rim(o, side, x0, y0, x1, y1, ox, oy); return; }
+    if (best < FOLD_CLEAR && runs_off(o, x0, y0, x1, y1, ox, oy)) {
+        // The model, which looks at the whole picture, ends the page here. It is the fold, in flat light, when there is a valley
+        // right beside the model's line, or a faint one anywhere near a side that is well inside the picture, and the music
+        // and the words run up to this side.
+        float lines = lines_run_up(o, x0, y0, x1, y1, ox, oy);
+        bool beside = best >= FOLD_SURE && most(fabsf(best_a), fabsf(best_b)) <= BESIDE * shorter && lines >= MOSTLY_UP;
+        bool faint = best >= FOLD_FAINT && least(from_rim(o, x0, y0, ox, oy), from_rim(o, x1, y1, ox, oy)) >= WELL_INSIDE * shorter && lines >= 1;
+        if (!beside) {
+            if (faint) straight(side, x0, y0, x1, y1);
+            else on_rim(o, side, x0, y0, x1, y1, ox, oy);
+            return;
+        }
+    }
     if (best < FOLD_SURE) { straight(side, x0, y0, x1, y1); return; }
     // the page ends where the valley begins: from its middle back in, to halfway up the slope
     float in = 0, bottom = profile(o, span, zero, best_a, best_b, 0), top = profile(o, span, zero, best_a, best_b, -near);
@@ -303,8 +350,7 @@ static void find_side(PageOutline *o, const float *corners, int s, bool close, S
     float mx = (corners[0] + corners[2] + corners[4] + corners[6]) / 4, my = (corners[1] + corners[3] + corners[5] + corners[7]) / 4;
     if (((x0 + x1) / 2 - mx) * ox + ((y0 + y1) / 2 - my) * oy < 0) { ox = -ox; oy = -oy; }
     float rim = RIM * shorter;
-    if (along_rim(x0, x1, width, rim)) { float x = x0 < width / 2.0f ? 0 : width - 1; straight(side, x, y0, x, y1); return; }
-    if (along_rim(y0, y1, height, rim)) { float y = y0 < height / 2.0f ? 0 : height - 1; straight(side, x0, y, x1, y); return; }
+    bool at_rim = along_rim(x0, x1, width, rim) || along_rim(y0, y1, height, rim);
 
     int reach = more(6, nearest((close ? 0.6f : 1.0f) * REACH * shorter)), window = more(3, nearest(WINDOW * shorter)), places = 2 * reach + 1;
     float *step = o->step, *sums = o->line;
@@ -330,12 +376,14 @@ static void find_side(PageOutline *o, const float *corners, int s, bool close, S
         strengths[k] = step[k * places + path[k]];
     }
     float strength = middle(strengths, STEPS);
-    if (strength >= SURE && !paper_beyond(o, side, ox, oy)) {
+    if (strength >= SURE && (at_rim ? table_beyond(o, side, ox, oy) : !paper_beyond(o, side, ox, oy))) {
         // A faint edge that a straight line follows as well is straight: its bends are fingers, or chance.
         if (strength < CLEAR) straighten(o, side, strength, x0, y0, dx, dy, ox, oy, reach);
         return;
     }
-    fold(o, side, x0, y0, x1, y1, ox, oy);
+    // (close to the picture's rim, with no table to be seen in between: the page goes on past the picture)
+    if (at_rim) on_rim(o, side, x0, y0, x1, y1, ox, oy);
+    else fold(o, side, x0, y0, x1, y1, ox, oy);
 }
 
 // --- Where two sides meet ------------------------------------------------------------------------

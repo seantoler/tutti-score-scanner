@@ -26,6 +26,10 @@ const ON = 0.5;           // the comb is still on the staff
 const LOST = 5;           // this many readings in a row off the staff, and it has ended
 const BESIDE = 0.28;      // "just above and below" a line: this share of a line gap away
 const DARKER = 0.93;      // a line is darker than this share of the paper there
+const PAPER_AWAY = 7;     // pixels above and below a line's middle, where there is paper on any staff
+const PRINTED_ALIKE = 0.35;   // a staff's middle line is at least this much as dark as its darkest
+const HARDLY_THERE = 0.1; // lines less than this much darker than the paper...
+const TOO_SMALL = 0.5;    // ...in less than this share of the page's line gap are no staff
 const LEAST_WIDTH = 0.5;  // a staff runs over at least this share of the page
 
 /* Whether a staff's five traced lines were read as a staff: at most MOST_LEFT_OUT of their points outvoted. */
@@ -33,6 +37,28 @@ export function wasRead(lines, middle, gap) {
   const points = agreeingPoints(lines, middle, gap);
   return points.left <= MOST_LEFT_OUT * points.allX.length;
 }
+
+/* Whether five traced lines are five printed lines, and not blank paper with one dark thing in it. On a page of words and
+ * piano keys the finder saw "staves" in the paper under a keyboard; the page was then cleaned as if its paper were ink, and
+ * came out covered in smudges (Sean's iPad, Dec 25, 2026). A staff's lines are printed alike: how much darker each is than
+ * the paper just above and below it, and of these the middle one is held against the darkest. Measured on the 1,813
+ * staves found in all the test photos: a real staff's middle line is at least 0.54 as dark as its darkest, in dim light and
+ * glare too; that of seven of the eight in blank paper at most 0.22, and the eighth had five lines hardly there at all,
+ * in a third of the page's line gap. usual: the page's usual line gap (0 when not known). */
+export function arePrinted(gray, w, h, lines, gap, usual) {
+  const dark = lines.map(line => {
+    const on = [], beside = [];
+    for (let i = 0; i < line.x.length; i++) {
+      const x = Math.round(line.x[i]), y = Math.round(line.y[i]); if (y < PAPER_AWAY + 1 || y > h - PAPER_AWAY - 1) continue;
+      let darkest = 255; for (let r = -2; r <= 2; r++) darkest = Math.min(darkest, gray[(y + r) * w + x]);
+      on.push(darkest); beside.push(Math.max(gray[(y - PAPER_AWAY) * w + x], gray[(y + PAPER_AWAY) * w + x]));
+    }
+    return on.length ? 1 - middleOf(on) / Math.max(1, middleOf(beside)) : 0;
+  }).sort((a, b) => a - b);
+  return dark[2] >= PRINTED_ALIKE * dark[4] && !(dark[2] < HARDLY_THERE && gap < TOO_SMALL * usual);
+}
+
+const middleOf = values => values.sort((a, b) => a - b)[values.length >> 1];
 
 /* The staff near height y (at column x), read again. gray: the page (w x h); junk: 1 where nothing is to be read; gap: the
  * page's usual line gap.
