@@ -14,7 +14,10 @@ import XCTest
 final class ScannerTest: XCTestCase {
     private let app = XCUIApplication()
 
-    override func setUp() { continueAfterFailure = false }
+    override func setUp() {
+        continueAfterFailure = false
+        XCUIDevice.shared.orientation = .portrait   // (a test that failed on its side leaves the device so)
+    }
 
     func testAPhotoBecomesAPDF() {
         let page = openANewPiece()
