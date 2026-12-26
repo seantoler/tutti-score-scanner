@@ -206,7 +206,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     if (place.key === key) { showTurn(place, page); return; }
     place.key = key;
     const made = clean ? await pictureFromFile(page.previewKey) : await uprightPhoto(page);
-    if (made) await ready(made);
+    if (made && place.image.dataset.turned) await ready(made);
     if (place.key !== key || signal.aborted) return;
     if (made) place.image.src = made;
     else place.image.removeAttribute('src');

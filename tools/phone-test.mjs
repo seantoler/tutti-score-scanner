@@ -233,7 +233,7 @@ async function tryTheViewer() {
   check('a swipe turns the page and rests on one', slow.page > 1 && agree(slow), JSON.stringify(slow));
   // (not quicker than this: a slow emulated phone handed a swipe of 90 ms to the page as no movement at all)
   let quick = await swipe(0.85, 0.2, 200);
-  if (quick.page === slow.page) {
+  for (let more = 0; more < 2 && quick.page === slow.page; more += 1) {
     // (an overloaded emulated phone can lose most of so short a swipe: Dec 25, 2026)
     console.log('  the quick swipe was lost; swiping again');
     quick = await swipe(0.85, 0.2, 200);
