@@ -45,13 +45,23 @@ test('blank paper, or only a few words: nothing is said, and the photo stays as 
   }
 });
 
-test('two staves right across the photo say which way the music runs, whatever the letters beside them seem to say', () => {
+test('two staves right across the photo outweigh letters that run partly one way, partly the other', () => {
   // The heads of notes on a page of faint staves once made chains like letters, up the page (Pixel, p. 145 of a vocal book,
   // Dec 26, 2026), and the page came out lying on its side.
   const page = photo(900, 1200, ink => {
     for (const top of [60, 140]) for (let line = 0; line < 5; line++) ink(60, top + 9 * line, 840, top + 9 * line + 2);
-    words((x0, y0, x1, y1) => ink(y0, 1150 - x1, y1, 1150 - x0));   // (print lying on its side, all over the rest of the page)
+    words((x0, y0, x1, y1) => ink(y0, 1150 - x1, y1, 1150 - x0));   // (eight lines lying on their side, two upright)
+    words((x0, y0, x1, y1) => ink(x0, y0 + 980, x1, y1 + 980), { rows: 2 });
   });
   assert.equal(wordsTurn(page.rgba, page.w, page.h), 90, 'the words alone');
   assert.equal(detectLayout(page.rgba, page.w, page.h).rot, 0);
+});
+
+test('a printed keyboard has long lines too: they do not outweigh words that all run one way', () => {
+  // p. 25 of the Primer book (Pixel, Dec 26, 2026): a wide page photographed on its side came out lying on its side.
+  const page = photo(900, 1200, ink => {
+    for (const y of [60, 100, 140]) ink(60, y, 840, y + 2);
+    words((x0, y0, x1, y1) => ink(y0, 1150 - x1, y1, 1150 - x0));
+  });
+  assert.equal(detectLayout(page.rgba, page.w, page.h).rot, 90);
 });

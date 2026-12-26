@@ -9,7 +9,8 @@
 //                    text; cores and milliseconds, and how the phone is doing (powerSaver, and heat from 0,
 //                    cool, to 6), for the test log: both slow everything down.
 //   warm()           loads the model, so that the first page doesn't wait for it. Answer: { roomForTwo }: whether the phone has
-//                    memory and cores enough to clean two photos at once (about 0.5 GB more than one: cleaner.js, allowTwo)
+//                    memory and cores enough to clean two photos at once (about 0.5 GB more than one: cleaner.js, allowTwo);
+//                    and how fast the phone is at this moment (PhoneSpeed.kt), for the test log
 //
 // The model comes with the app; nothing is fetched and nothing leaves the phone.
 
@@ -43,7 +44,7 @@ class FlattenerPlugin : Plugin() {
     private val power get() = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
     @PluginMethod
-    fun warm(call: PluginCall) = work(call) { model(); JSObject().put("roomForTwo", roomForTwo()) }
+    fun warm(call: PluginCall) = work(call) { model(); PhoneSpeed.now(power).put("roomForTwo", roomForTwo()) }
 
     @PluginMethod
     fun run(call: PluginCall) = work(call) {

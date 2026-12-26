@@ -43,6 +43,9 @@ class PageLooker(
     private val again = AtomicBoolean()
     private var size = 0 to 0
     private var broken = false
+    private var waitsFor = AutoShutter.LOOKING   // what the last look said, when it began (elapsed milliseconds) and whether it saw a page
+    private var lookedAt = 0L
+    private var saw = false
     private var clocksApart = Double.MAX_VALUE   // the camera's clock and the phone's: the shortest time seen from a frame's own stamp to its coming here
 
     // the last looks: when each ended and how long it took (elapsed milliseconds)
@@ -59,7 +62,7 @@ class PageLooker(
 
     override fun analyze(frame: ImageProxy) {
         frame.use {
-            if (broken) return
+            if (broken || rests()) return
             try {
                 look(frame)
             } catch (error: Exception) {
@@ -70,6 +73,13 @@ class PageLooker(
             }
         }
     }
+
+    /**
+     * This page has its photo, and it and the phone lie still: until something happens, a few looks a second are enough to see the page
+     * being turned. Looking as fast as it can keeps two cores busy, which warms the phone, and a warm phone cleans slowly
+     * (docs/TEST-RESULTS.md, Dec 26, 2026).
+     */
+    private fun rests() = waitsFor == AutoShutter.TAKEN && saw && turning() < STEADY && SystemClock.elapsedRealtime() - lookedAt < REST
 
     private fun look(frame: ImageProxy) {
         val began = SystemClock.elapsedRealtime()
@@ -89,7 +99,9 @@ class PageLooker(
         val shown = follower?.next(seen, stamp)
         if (taken.getAndSet(false)) auto.taken()
         if (again.getAndSet(false)) auto.again()
-        val waitsFor = auto.next(reader.gray, reader.width, reader.height, seen, stamp, turning(), inFocus())
+        waitsFor = auto.next(reader.gray, reader.width, reader.height, seen, stamp, turning(), inFocus())
+        lookedAt = began
+        saw = shown != null
         show(Look(shown, reader.width, reader.height, stamp + clocksApart, waitsFor, auto.filled()))
         count(began, shown != null)
     }
@@ -115,5 +127,9 @@ class PageLooker(
         /** The model is this sure, or there is no page. */
         const val SURE = 0.5f
         const val LOOKS_KEPT = 30
+        /** Radians a second: slower than this the phone lies or is held steady. */
+        const val STEADY = 0.05f
+        /** Milliseconds from one look to the next while resting. */
+        const val REST = 200L
     }
 }

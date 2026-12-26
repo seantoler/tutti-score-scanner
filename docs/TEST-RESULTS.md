@@ -1917,3 +1917,20 @@ The work is the same each time, so the phone itself does it much slower, often a
 - While the camera is open it stays one at a time, for the camera's sake.
 - If memory runs out, the photo goes back in line and the rest are done one at a time. If the app itself was closed in the middle of two, for that or any other reason, it goes one at a time until it is opened the next time.
 - **Not measured: the Pixel 6.** The mark is under 8 s a photo. The test log now says how long all the photos took together, and so how often one was done.
+
+## Dec 26, 2026: Sean's speed test on the Pixel 6 (app 1.0.127, two photos at once)
+
+Ten photos taken with Auto: six pages of a vocal book (pp. 148 to 153) and four of the Primer lesson book.
+
+**The mark (under 8 s a photo) is missed.** All ten were done in 149.7 s, one every 15.0 s, where one photo at a time had averaged 17.8 s.
+
+- The first five began with the camera open, one at a time: 17 to 21 s each.
+- Once the camera was closed, two at a time: each still took 16 to 21 s, so one was done about every 11 s.
+- The engine took the Pixel 1.7 to 2.5 times as long as the test computer on every one of the ten, whatever went on beside it. In the test of Dec 25 the last two photos took the same time on both. So the phone has two speeds, and works at the slow one most of the time: most likely it is holding its cores back because it is warm. That is not proven: Android's own word for its heat was 0 to 1 of 6.
+
+**Built for the next test (nothing of it changes a page):**
+
+- The live outline rests: when a page has its photo and lies still, it is looked at 5 times a second instead of 10 to 16, until the page is turned or the phone moves (`PageLooker.kt`, `rests`). Looking as fast as it can keeps two cores busy the whole time.
+- The test log says how fast the phone goes (`PhoneSpeed.kt`): the time for the same small sums in the cleaning worker, before and after each page, and in the app itself; how fast each kind of core runs and how fast it is allowed to; and how near the phone is to holding itself back.
+
+**Page 25 of the Primer ("Learning C-D-E") came out lying on its side and squeezed.** The rule added this morning did it: lines that nearly all run one way outweigh the words. Here they were the long edges of a printed keyboard. Words now outweigh such lines when they run plainly one way themselves. Notes taken for letters made up to 6 times as many chains one way as the other; printed words on photos lying on their side, 22 times or more. The mark is 11. Over 228 photos only this one's direction changed.

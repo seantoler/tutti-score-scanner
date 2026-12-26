@@ -18,7 +18,7 @@
 //            { side, rotation, data, preview }] }
 //         rotation: how the photo is turned (degrees clockwise) to stand the way the page reads;
 //         plus timing: { total, read, model, draw, engine, preview } in milliseconds (draw: the flat copy drawn after the
-//         model has answered), usedModel, threads, native (true when the host ran the model), phone (what the host said of the phone then), and the photo's own
+//         model has answered), usedModel, threads, native (true when the host ran the model), phone (what the host said of the phone then), paces (pace(), before and after the work), and the photo's own
 //         size (photoWidth, photoHeight).
 //         data: the cleaned page and its measurements (see pageData below),
 //         its pixels as an ArrayBuffer handed over without copying; a page with
@@ -299,6 +299,7 @@ async function clean(message) {
   // keepColor: printed tints and pictures are kept in color (Sean, Dec 19, 2026: automatically). A finger
   // or a clip is then told from print by where it reaches: the sheet's side, or past the paper's edge or fold.
   const options = { profile: 'phone', eraseColor: true, keepColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
+  const paceBefore = pace();
   const started = performance.now();
   let modelTime = 0;
   let drawTime = 0;
@@ -354,6 +355,7 @@ async function clean(message) {
     });
   }
   const workTime = performance.now() - started;
+  const paces = [paceBefore, pace()];
 
   const cleanedWidths = pages.filter((page) => !page.error);
   const staffWidth = sharedStaffWidth([...message.otherWidths, ...cleanedWidths]);
@@ -372,12 +374,22 @@ async function clean(message) {
   }
   // How long each part took, for the ?timing message: reading the photo (opening it, turning it upright),
   // the model, the engine, and making the small picture of each page.
-  const previewTime = performance.now() - started - workTime;
+  const previewTime = performance.now() - started - workTime - paces[1];
   const timing = {
     total: readTime + workTime + previewTime, read: readTime, model: modelTime, draw: drawTime, engine: workTime - modelTime - drawTime, preview: previewTime,
-    usedModel: Boolean(infer), threads: infer ? infer.threads : 0, native: Boolean(infer && infer.native), phone: (infer && infer.phone) || null, photoWidth, photoHeight,
+    usedModel: Boolean(infer), threads: infer ? infer.threads : 0, native: Boolean(infer && infer.native), phone: (infer && infer.phone) || null, paces, photoWidth, photoHeight,
   };
   postMessage({ type: 'cleaned', job, pages: answer, timing }, handOver);
+}
+
+// How long the same few sums take at this moment, in milliseconds: how fast the device lets this worker go, for the test log.
+// (The Android app does the same sums outside the web view: PhoneSpeed.kt.)
+function pace() {
+  const began = performance.now();
+  let sum = 1;
+  for (let round = 0; round < 20000000; round += 1) sum = (Math.imul(sum, 1103515245) + 12345 + (sum >>> 16)) | 0;
+  const passed = performance.now() - began;
+  return sum === 0 ? passed + 1e-9 : passed;   // (the sum is used, or the sums could be left out)
 }
 
 async function redraw(message) {
