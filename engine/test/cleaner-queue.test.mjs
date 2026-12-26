@@ -320,10 +320,15 @@ test('without such a host, the worker is told to run the model itself', async ()
 const warmedUp = (roomForTwo) => async (input) => (input === null ? { roomForTwo } : { answers: `answer to ${input}`, cores: 4 });
 
 test('a host with room for two photos: two are cleaned at once, and the second worker is let go when nothing waits', async () => {
-  const { state, piece, host } = await cleanPiece(6, '', { flattenWith: warmedUp(true) });
+  let closed = false;
+  const { state, piece, host } = await cleanPiece(6, '', {
+    flattenWith: warmedUp(true),
+    // (the last page can be done a moment before the second worker is put away)
+    afterwards: async (_cleaner, _host, _piece, state) => { for (let tries = 0; tries < 200 && !closed; tries++) { await wait(5); closed = state.made[1].ended; } },
+  });
   assert.equal(state.mostBusy, 2);
   assert.ok(piece.pages.every((page) => page.cleanKey && !page.failed));
-  assert.ok(state.made[1].ended, 'the second worker is closed');
+  assert.ok(closed, 'the second worker is closed');
   assert.deepEqual(JSON.parse(await host.stored.get('scanner-choices').text()), { 'two-photos-under-way': false });
   const { state: small } = await cleanPiece(4, '', { flattenWith: warmedUp(false) });
   assert.equal(small.mostBusy, 1, 'a phone without the room: one at a time');
