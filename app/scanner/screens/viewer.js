@@ -23,6 +23,7 @@ import { element, button, icon } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 import { removePage } from '../pieces.js';
+import { oneByOne } from '../one-by-one.js';
 
 // Which tab was chosen, kept while the app is open, so swiping through the photos stays on Photo.
 let shownKind = 'clean';
@@ -136,18 +137,15 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   }
 
   // The photo turned the way the music reads, as the cleaner found it (page.rotation, clockwise),
-  // drawn no larger than the screen needs. Kept per photo while the screen shows.
-  const uprightPhotos = new Map();
+  // drawn no larger than the screen needs. One at a time, the page on screen first, and kept while the screen shows.
+  const uprightPhotos = oneByOne(uprightPhoto);
   async function uprightPhoto(page) {
-    const key = `${page.photoKey}:${page.rotation || 0}`;
-    if (uprightPhotos.has(key)) return uprightPhotos.get(key);
     const blob = page.photoKey ? await host.files.get(page.photoKey).catch(() => null) : null;
     if (!blob) return null;
     const turn = ((page.rotation || 0) % 360 + 360) % 360;
     if (turn === 0) {
       const made = URL.createObjectURL(blob);
       pictureAddresses.push(made);
-      uprightPhotos.set(key, made);
       return made;
     }
     const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
@@ -166,7 +164,6 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     if (!turned) return null;
     const made = URL.createObjectURL(turned);
     pictureAddresses.push(made);
-    uprightPhotos.set(key, made);
     return made;
   }
 
@@ -199,17 +196,26 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     return shownKind === 'clean' && !page.failed && (!isWaiting(page) || retaking);
   }
 
+  // Which picture a page shows.
+  function pictureKey(page) {
+    return showsClean(page) ? `clean:${page.previewKey}` : `photo:${page.photoKey}:${page.rotation || 0}`;
+  }
+
   async function fillPlace(place, page, itsNumber) {
     const clean = showsClean(page);
-    const key = clean ? `clean:${page.previewKey}` : `photo:${page.photoKey}:${page.rotation || 0}`;
+    const key = pictureKey(page);
     place.image.alt = clean ? `Page ${itsNumber}, cleaned` : `Page ${itsNumber}, photo`;
     if (place.key === key) { showTurn(place, page); return; }
     place.key = key;
-    const made = clean ? await pictureFromFile(page.previewKey) : await uprightPhoto(page);
+    const made = clean ? await pictureFromFile(page.previewKey) : await uprightPhotos.ask(key, page);
     if (made && place.image.dataset.turned) await ready(made);
     if (place.key !== key || signal.aborted) return;
     if (made) place.image.src = made;
-    else place.image.removeAttribute('src');
+    else {
+      place.image.removeAttribute('src');
+      place.key = '';            // (so that it is tried again the next time this page is drawn)
+      if (itsNumber === number) note.textContent = `Page ${itsNumber}’s ${clean ? 'cleaned page' : 'photo'} couldn’t be shown. Try the tab again.`;
+    }
     place.pageId = page.id;
     place.rotation = page.rotation || 0;
     showTurn(place, page);
@@ -259,16 +265,20 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   // Pictures for the pages near this one; the others let theirs go.
   function fillPlaces() {
     const pages = piece.pages || [];
+    const near = [];
     places.forEach((place, index) => {
       const away = Math.abs(index + 1 - number);
       place.holder.setAttribute('aria-hidden', String(away !== 0));
       if (away <= PICTURES_EACH_WAY) {
-        fillPlace(place, pages[index], index + 1);
+        near.push({ place, page: pages[index], itsNumber: index + 1, away });
       } else if (place.key) {
         place.key = '';
         place.image.removeAttribute('src');
       }
     });
+    near.sort((one, other) => one.away - other.away);
+    uprightPhotos.order(near.map(({ page }) => pictureKey(page)));
+    for (const { place, page, itsNumber } of near) fillPlace(place, page, itsNumber);
   }
 
   // How far apart two pages lie in the strip.
