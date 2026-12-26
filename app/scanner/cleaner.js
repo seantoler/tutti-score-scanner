@@ -75,6 +75,8 @@ const MOST_LANES = ADDRESS_OPTIONS.has('two') ? 2 : 1;
 // middle of that, perhaps for lack of memory.
 const TWO_UNDER_WAY = 'two-photos-under-way';
 
+const IN_THE_MIDDLE = 2500;   // milliseconds after the model's answer: the engine is at work
+
 export function isWaiting(page) {
   return Boolean(page.retakeKey) || (Boolean(page.photoKey) && !page.cleanKey && !page.failed);
 }
@@ -117,12 +119,17 @@ export function createCleaner(host) {
       if (message.type === 'flatten') {
         // the flattening model, run by the host (host-contract.js, flattenWith)
         host.flattenWith(message.input).then(
-          ({ answers: found, cores, powerSaver, heat }) => worker.postMessage({ type: 'flattened', job: message.job, answers: found, cores, phone: { powerSaver, heat } }),
+          ({ answers: found, cores, powerSaver, heat }) => {
+            worker.postMessage({ type: 'flattened', job: message.job, answers: found, cores, phone: { powerSaver, heat } });
+            askHowThePhoneIs(waiter);
+          },
           (error) => worker.postMessage({ type: 'flattened', job: message.job, problem: String((error && error.message) || error) }),
         );
         return;
       }
       answers.delete(message.job);
+      clearTimeout(waiter.asking);
+      if (message.timing && waiter.during) message.timing.during = waiter.during;
       if (message.type === 'failed') waiter.reject(new Error(message.message));
       else waiter.resolve(message);
     };
@@ -133,6 +140,7 @@ export function createCleaner(host) {
       for (const [job, waiter] of [...answers]) {
         if (waiter.lane !== lane) continue;
         answers.delete(job);
+        clearTimeout(waiter.asking);
         const error = new Error('The phone ran out of memory cleaning this photo.');
         error.workerBroke = true;
         waiter.reject(error);
@@ -140,6 +148,14 @@ export function createCleaner(host) {
       worker.terminate();
       if (workers[lane] === worker) workers[lane] = null;
     };
+  }
+
+  // In the middle of the engine's work, how fast the phone is going: for the test log.
+  function askHowThePhoneIs(waiter) {
+    clearTimeout(waiter.asking);
+    waiter.asking = setTimeout(() => {
+      host.flattenWith(null).then(({ pace, clocks, warmth }) => { if (pace) waiter.during = { pace, clocks, warmth }; }).catch(() => {});
+    }, IN_THE_MIDDLE);
   }
 
   function ask(message, onProgress = () => {}, handOver = [], lane = 0) {

@@ -28,11 +28,16 @@ function takenLines(taken) {
 
 function cleaningLines(page) {
   if (!page.cleaning) return [page.cleanKey ? '  Cleaning: done before the app kept times' : '  Cleaning: not cleaned yet'];
-  const { startedAt, total, read, model, draw, engine, preview, threads, usedModel, native, phone, cameraOpen } = page.cleaning;
+  const { startedAt, total, read, model, draw, engine, preview, threads, usedModel, native, phone, cameraOpen, paces, during } = page.cleaning;
   const lines = [`  Cleaning: ${seconds(total)}${cameraOpen ? ', begun while the camera was open' : ''}`];
   const cores = threads === 1 ? '1 processor core' : `${threads} processor cores`;
   lines.push(`    reading the photo ${seconds(read)}, ${usedModel ? `flattening model ${seconds(model)} on ${cores}${native ? ', run by the phone itself' : ''}` : 'no flattening model (it couldn\'t be loaded)'}, ${draw === undefined ? '' : `drawing it flat ${seconds(draw)}, `}engine ${seconds(engine)}, small picture ${seconds(preview)}`);
   if (phone && phone.heat !== undefined) lines.push(`    the phone: battery saver ${phone.powerSaver ? 'on' : 'off'}, heat ${phone.heat} (0 is cool, 6 the most)`);
+  if (paces) lines.push(`    the same small sums took ${paces.map((pace) => pace.toFixed(0)).join(' ms before the engine and ')} ms after it${during ? `, and ${during.pace.toFixed(0)} ms in the app itself` : ''}`);
+  if (during) {
+    const kinds = (during.clocks || []).map(({ now, allowed, most }) => `${now} of ${most}${allowed < most ? ` (held to ${allowed})` : ''}`);
+    lines.push(`    in the middle of the engine's work: ${kinds.length ? `cores at ${kinds.join(', ')} MHz` : 'the phone doesn\'t say how fast its cores go'}${during.warmth === undefined ? '' : `, warmth ${during.warmth.toFixed(2)} (1: it holds itself back)`}`);
+  }
   if (page.taken) lines.push(`    begun ${seconds(Math.max(0, new Date(startedAt) - new Date(page.taken.at)))} after the photo was taken`);
   return lines;
 }

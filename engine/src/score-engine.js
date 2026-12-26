@@ -1164,6 +1164,7 @@ function stavesSay(rgba, w, h) {
   return said;
 }
 const FEW_STAVES = 4;
+const PLAIN_WORDS = 11;   // notes taken for letters made up to 6 times as many chains along as across them; printed words lying on their side 22 times or more
 const ONE_WAY = 15;   // pages whose lines were no staves had 4 to 5 times as many one way as the other; the faint staves 71 times
 function detectLayout(rgba, w, h) {
   INK_T = 215;
@@ -1173,11 +1174,12 @@ function detectLayout(rgba, w, h) {
   if (B.tot > A.tot * 1.25) { rot = 90; S = B; }
   // With little music on the page, or none, the words are asked first (words-turn.js): fewer lines than FEW_STAVES staves right
   // across the photo. Where they contradict the staves there is no telling the pages by staves either: the photo is taken whole.
-  // But lines that nearly all run one way are staves, though faint ones (boxes and piano keys have lines both ways): which way the
-  // music runs is then settled, and words that say otherwise were notes taken for letters (Pixel, p. 145 of a vocal book).
+  // But lines that nearly all run one way are likely staves, though faint, and words that say otherwise notes taken for letters
+  // (Pixel, p. 145 of a vocal book): then only words that run plainly one way themselves count. Printed ones do, and the lines were
+  // a printed keyboard's long edges (Pixel, p. 25 of the Primer book).
   const lines = S.tot >= 2.5 * S.w && S.tot > ONE_WAY * (S === A ? B : A).tot;
   let words = S.tot < 5 * FEW_STAVES * S.w ? wordsTurn(rgba, w, h) : null;
-  if (lines && words !== null && words % 180 !== rot) words = null;
+  if (lines && words !== null && words % 180 !== rot) words = wordsTurn(rgba, w, h, PLAIN_WORDS);
   if (words !== null && (words % 180 !== rot || S.tot < 2.5 * S.w)) return { rot: words, parts: [[0, 1]], spread: false };
   const W = S.w, H = S.h, d = S.d;
   // Less line than one staff half as wide as the photo is no music at all: piano keys, boxes and pictures. Such a page

@@ -292,3 +292,10 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 
 - With the camera closed, a phone with 6 GB of memory and 8 cores or more cleans two photos at a time (`cleaner.js`, `allowTwo`; the phone's answer comes from `FlattenerPlugin.kt`, `roomForTwo`). The iPhone and iPad app and the web app go one at a time, as before.
 - **For Sean to try on the Pixel 6:** ten or more photos in one piece, then leave the app open until all are clean, and send the test log. Its last line says how long they took together.
+
+- **Tried the same day: 15.0 s a photo, not under 8.** The next build rests the live outline on a page that has its photo, and the test log measures how fast the phone goes.
+- **For Sean to try again on the Pixel 6:** the same as before (ten pages or more, Done, wait until all are clean, send the test log).
+
+## The camera screen, phone held sideways (Dec 26, 2026)
+
+- Sean: everything stays on its side of the phone and turns to stand upright, for books wider than tall. Doop frame 7h, waiting for his approval. The photo itself already comes out the right way up however the phone is held.

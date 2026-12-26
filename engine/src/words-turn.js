@@ -31,13 +31,14 @@ const ALONG = 2;               // ...and this many times as many as across them
 const REACH = 20;              // and they answer when so many more letters reach up than down...
 const PLAINLY = 2;             // ...and this many times as many as the other way up
 
-/* rgba, w, h: the small copy. Returns how it is to be turned to stand upright (0, 90, 180 or 270, clockwise), or null when the words don't plainly say. */
-export function wordsTurn(rgba, w, h) {
+/* rgba, w, h: the small copy. Returns how it is to be turned to stand upright (0, 90, 180 or 270, clockwise), or null when the words don't
+ * plainly say. times: so many times as many letters must stand in chains along the lines of words as across them. */
+export function wordsTurn(rgba, w, h, times = ALONG) {
   const shapes = shapesOf(evenedOut(rgba, w, h), w, h);
   const said = [0, 1, 2, 3].map(quarters => readChains(turnedBoxes(shapes, w, h, quarters)));
   const along = said[0].letters + said[2].letters >= said[1].letters + said[3].letters ? 0 : 1;
   const letters = said[along].letters + said[along + 2].letters, across = said[1 - along].letters + said[3 - along].letters;
-  if (letters < LETTERS || letters < ALONG * across) return null;
+  if (letters < LETTERS || letters < times * across) return null;
   const up = said[along].reach >= said[along + 2].reach ? along : along + 2, other = (up + 2) % 4;
   return said[up].reach >= REACH && said[up].reach > PLAINLY * Math.max(0, said[other].reach) ? 90 * up : null;
 }

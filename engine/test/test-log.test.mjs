@@ -69,3 +69,13 @@ test('photos cleaned two at once: how long all of them really took', () => {
   assert.match(log(['one', 'two', 'three']), /two at once: done in 24\.0 s, a photo every 8\.0 s/);
   assert.doesNotMatch(log(['one', 'three']), /two at once/);
 });
+
+test('how fast the phone was going: the sums in the worker and in the app, its cores and its warmth', () => {
+  const during = { pace: 41.2, clocks: [{ now: 1803, allowed: 1803, most: 1803 }, { now: 1100, allowed: 1826, most: 2802 }], warmth: 0.913 };
+  const log = (more) => testLog({ piece: { title: 'One', pages: [{ id: 'a', photoKey: 'one', cleanKey: 'c1', cleaning: cleaning(12000, more) }] }, photos: [{ key: 'one', name: 'Photo 1.jpg', bytes: 2e6 }] });
+  const text = log({ paces: [80.4, 95.1], during });
+  assert.match(text, /the same small sums took 80 ms before the engine and 95 ms after it, and 41 ms in the app itself\r\n/);
+  assert.match(text, /cores at 1803 of 1803, 1100 of 2802 \(held to 1826\) MHz, warmth 0\.91 \(1: it holds itself back\)\r\n/);
+  assert.match(log({ paces: [80, 95], during: { pace: 41, clocks: [] } }), /95 ms after it, and 41 ms.*\r\n.*the phone doesn't say how fast its cores go\r\n/);
+  assert.doesNotMatch(log({}), /small sums/);
+});
