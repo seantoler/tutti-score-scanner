@@ -151,8 +151,8 @@ async function tryHoldingItSideways() {
   const heldAs = (way) => until(`document.documentElement.getAttribute('data-camera-held') === ${JSON.stringify(way)}`, 20000);
   for (const [name, gravity, way] of [['its left side', '9.81:0:0', 'left'], ['its right side', '-9.81:0:0', 'right']]) {
     adb(`emu sensor set acceleration ${gravity}`);
-    const noticed = await heldAs(way);
-    await wait(500);
+    // (the turn takes 0.2 s, and an overloaded emulated phone much longer)
+    const noticed = await heldAs(way) && await until(`(${stands}).doneStands`, 20000);
     const now = await inPage(stands);
     check(`held on ${name}, the buttons turn where they stand and the screen doesn't`, noticed && now.doneStands && now.doneIsRight && now.screenUpright, JSON.stringify(now));
     takePicture(`camera-held-${way}`);
@@ -161,7 +161,7 @@ async function tryHoldingItSideways() {
   await wait(3000);
   check('laid flat above the page, it is still held that way', (await inPage(stands)).held === 'right');
   adb('emu sensor set acceleration 0:9.81:0');
-  check('upright again, the buttons are too', await heldAs(null));
+  check('upright again, the buttons are too', await heldAs(null) && await until(`!(${stands}).doneStands`, 20000));
 }
 
 async function tryTheCamera() {

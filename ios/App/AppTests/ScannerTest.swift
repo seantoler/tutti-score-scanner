@@ -200,7 +200,7 @@ final class ScannerTest: XCTestCase {
         wait(for: [expectation(for: NSPredicate { _, _ in done.frame.width > done.frame.height }, evaluatedWith: nil)], timeout: 30)
         picture("Upright again")
         done.tap()
-        find(page.buttons["Take photos"], "the piece's own screen", within: 60)
+        XCTAssertTrue(page.buttons["Take a photo"].waitForNonExistence(timeout: 60), "Done didn't close the camera.")
     }
 
     // How the camera says the screen stood at the last photo (a test build's line under the picture), once that many are kept.
