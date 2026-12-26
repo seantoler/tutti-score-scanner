@@ -24,6 +24,7 @@ import { evenFoldShade } from './fold-shade.js';
 import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below } from './compiled-passes.js';
 import { staffShape } from './staff-shape.js';
 import { wayUp } from './way-up.js';
+import { wordsTurn } from './words-turn.js';
 import { turnedUpsideDown } from './turn-page.js';
 import { arePrinted, wasRead, readTogether } from './staff-comb.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
@@ -1162,12 +1163,22 @@ function stavesSay(rgba, w, h) {
   INK_T = inkWas;
   return said;
 }
+const FEW_STAVES = 4;
+const ONE_WAY = 15;   // pages whose lines were no staves had 4 to 5 times as many one way as the other; the faint staves 71 times
 function detectLayout(rgba, w, h) {
   INK_T = 215;
   // 1. staff lines run across the page: pick the quarter turn that makes them horizontal
   const A = layoutScan(rgba, w, h), rgbaT = rotRGBA(rgba, w, h), B = layoutScan(rgbaT, h, w);
   let rot = 0, S = A;
   if (B.tot > A.tot * 1.25) { rot = 90; S = B; }
+  // With little music on the page, or none, the words are asked first (words-turn.js): fewer lines than FEW_STAVES staves right
+  // across the photo. Where they contradict the staves there is no telling the pages by staves either: the photo is taken whole.
+  // But lines that nearly all run one way are staves, though faint ones (boxes and piano keys have lines both ways): which way the
+  // music runs is then settled, and words that say otherwise were notes taken for letters (Pixel, p. 145 of a vocal book).
+  const lines = S.tot >= 2.5 * S.w && S.tot > ONE_WAY * (S === A ? B : A).tot;
+  let words = S.tot < 5 * FEW_STAVES * S.w ? wordsTurn(rgba, w, h) : null;
+  if (lines && words !== null && words % 180 !== rot) words = null;
+  if (words !== null && (words % 180 !== rot || S.tot < 2.5 * S.w)) return { rot: words, parts: [[0, 1]], spread: false };
   const W = S.w, H = S.h, d = S.d;
   // Less line than one staff half as wide as the photo is no music at all: piano keys, boxes and pictures. Such a page
   // (words and pictures, a beginner's first pieces) is taken as the camera held it, and whole. (Dec 25, 2026: two pages of
@@ -1192,7 +1203,7 @@ function detectLayout(rgba, w, h) {
   // four iPad photos were turned over on the word of 3 staves in 5, 5 in 7 and 3 in 4. Of 126 test photos the two really
   // upside down had every staff against them, 8 and 12; the worst upright one had 3 in 4, a score of -0.5. Halfway between.)
   // A photo lying on its side has no top to go by: there the staves decide, or the whole band where few could be read.
-  const flip = rot === 0 ? up.staves >= 3 && up.score <= -0.75 : up.staves >= 3 ? up.score < 0 : dr > dl * 1.15;
+  const flip = words !== null ? words !== rot : rot === 0 ? up.staves >= 3 && up.score <= -0.75 : up.staves >= 3 ? up.score < 0 : dr > dl * 1.15;
   // The band of long staff lines begins after the clef, key and time signature;
   // the staves followed above show where they really begin and end.
   if (up.staves >= 3) { main.a = Math.min(main.a, Math.round(up.start)); main.b = Math.max(main.b, Math.round(up.end) + 1); }

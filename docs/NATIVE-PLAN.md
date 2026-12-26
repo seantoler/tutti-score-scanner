@@ -100,7 +100,7 @@ Each phase ends only when its pass mark is measured and Sean has looked. A misse
 **The order since Dec 24, 2026** (Sean: most of his music-teacher friends use iPhones, and twelve Android testers are hard to find): iPhone and iPad come before phases 4 to 7.
 1. The app running on iPhone and iPad, through TestFlight (**done** Dec 24; docs/IPHONE.md).
 2. The iPhone and iPad camera with the live outline (**done** Dec 25, on Sean's iPad).
-3. Phase 4, auto capture, on both (**built Dec 25**; its pass mark, 9 in 10 tries in the hand: 21 of 21 on Dec 25, but only with a finger on the fold of right-hand pages; changed that evening, to be tried again).
+3. Phase 4, auto capture, on both (**done** Dec 25; its pass mark, 9 in 10 tries in the hand: 21 of 21 on Dec 25, but only with a finger on the fold of right-hand pages; changed that evening, and then 22 of 22 right-hand pages with no hand on the book, none blurred: met).
 4. Phases 5 and 6, files and faster cleaning, on both.
 5. Teacher friends try it through TestFlight. Google Play and Tutti Studio after that.
 

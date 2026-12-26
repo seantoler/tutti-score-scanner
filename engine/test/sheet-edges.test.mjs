@@ -80,6 +80,48 @@ test('a fold that shows only as a step in brightness is found too', () => {
   near(edges.right.points, 0, (x, y) => foldAt(y), 8);
 });
 
+test('a fold in even light, close beside the music, is found when nearly the whole page shows it', () => {
+  // Sean's Pixel photo of p. 153 (Dec 25, 2026): the light fell evenly on both pages, so the facing page was only a little
+  // lighter than the page's own side, and a line printed out on the facing page was taken for the fold.
+  const flatLight = shownTo => {
+    const gray = new Uint8Array(W * H).fill(40), fold = 1300, places = [];
+    for (let y = 150; y < 1850; y++) for (let x = 200; x < 1550; x++) {
+      const beyond = x - fold;
+      const shown = beyond < 0 ? -5 * Math.exp(beyond / 25) : 9 + 10 * Math.exp(-beyond / 25);   // (a clear step at the fold, and little of it left farther on)
+      gray[y * W + x] = Math.round(205 + (y > shownTo ? 0 : shown));
+    }
+    for (let y = 300; y < 1700; y += 40) {
+      for (let x = 320; x < fold - 28; x++) for (let t = 0; t < 3; t++) gray[(y + t) * W + x] = 30;
+      places.push(320, y, fold - 28, y);
+    }
+    return findSheetEdges(gray, W, H, { x0: 320, y0: 300, x1: fold - 28, y1: 1662, places }).right;
+  };
+  const found = flatLight(H);
+  assert.equal(found && found.kind, 'fold');
+  near(found.points, 0, () => 1300, 8);
+  const half = flatLight(900);
+  assert.notEqual(half && half.kind, 'fold', 'a faint step beside less than half of the page was taken for the fold');
+});
+
+test('a thick book lying open: the page ends at its own edge, not at the edge of the leaves under it', () => {
+  // width: how far the leaves under the page show beyond it
+  const book = width => {
+    const { gray, foldAt } = photo({ finger: false });
+    for (let y = 150; y < 1850; y++) for (let x = 200; x < 200 + width; x++) gray[y * W + x] = 222;
+    for (let y = 150; y < 1850; y++) for (let x = 200 + width - 3; x < 200 + width + 3; x++) gray[y * W + x] = 200;   // the page's own edge, a thin shadow
+    return { edges: findSheetEdges(gray, W, H, print), foldAt };
+  };
+  const { edges, foldAt } = book(50);
+  assert.equal(edges.right && edges.right.kind, 'fold');
+  near(edges.right.points, 0, (x, y) => foldAt(y), 4);
+  assert.equal(edges.left && edges.left.kind, 'leaf');
+  near(edges.left.points, 0, () => 250, 4);
+  // farther in than any stack of leaves reaches, it is a line on the page (a printed frame): the paper goes on to the table
+  const frame = book(105).edges;
+  assert.equal(frame.left && frame.left.kind, 'edge');
+  near(frame.left.points, 0, () => 200, 3);
+});
+
 test('paper running off the photo on a side: nothing is made up there', () => {
   const { gray } = photo();
   for (let y = 0; y < H; y++) for (let x = 0; x < 200; x++) gray[y * W + x] = 225;   // the page runs on to the photo's left side
@@ -112,7 +154,7 @@ test('a book has one fold: a shaded crease near the outer edge is not a second o
   const edges = findSheetEdges(gray, W, H, print);
   assert.equal(edges.right && edges.right.kind, 'fold');
   near(edges.right.points, 0, (x, y) => foldAt(y), 4);
-  assert.ok(!edges.left || edges.left.kind === 'edge', 'the outer side was taken for a fold');
+  assert.ok(!edges.left || edges.left.kind !== 'fold', 'the outer side was taken for a fold');
 });
 
 test('a fold seen only along part of the page is carried on at its own lean, not wherever its last places point', () => {
