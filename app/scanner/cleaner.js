@@ -8,8 +8,8 @@
 // (a page's spinner, the Library's "1 still cleaning") and the status line
 // in the top bar ("Cleaning 2 of 3").
 //
-// A trial (Dec 17, 2026): with ?two in the app's address, two photos are cleaned
-// at once, each by its own worker ("lane"). The pages come out the same; only the
+// Two at once: on a phone with room for it (the host says so: host-contract.js, flattenWith), and
+// anywhere with ?two in the app's address, two photos are cleaned at once, each by its own worker ("lane"). The pages come out the same; only the
 // wait for a whole piece is shorter. The status line still names one page, the
 // one that started first. If a worker breaks while two are busy (a phone out of
 // memory), its photo goes back in the queue and the rest are done one at a time.
@@ -44,6 +44,7 @@
 //                 then the new one takes over and the old files go. If the new photo can't
 //                 be cleaned, the old page stays and retakeKey is dropped.
 
+import { recall, remember } from './remembered.js';
 import { sharedStaffWidth } from './staff-width.js';
 import { pdfProperties } from './pieces.js';
 
@@ -66,9 +67,13 @@ const SHOW_TIMING = ADDRESS_OPTIONS.has('timing');
 const ONE_PASS = ADDRESS_OPTIONS.has('onepass');
 // Add ?timing&threads=1 (or 2, 3...) to set how many processor cores the model uses, for comparing times.
 const THREADS = Number(ADDRESS_OPTIONS.get('threads')) || 0;
-// Add ?two to clean two photos at once (a trial: it needs about twice the memory while it works).
+// Add ?two to clean two photos at once anywhere (the Android app does so by itself on a phone with room for it: allowTwo).
 // ?two&threads=2 gives each of the two models two cores instead of up to four, to compare.
 const MOST_LANES = ADDRESS_OPTIONS.has('two') ? 2 : 1;
+
+// Kept (remembered.js) while two photos are being cleaned at once. Found at a start, it says that the app went away in the
+// middle of that, perhaps for lack of memory.
+const TWO_UNDER_WAY = 'two-photos-under-way';
 
 export function isWaiting(page) {
   return Boolean(page.retakeKey) || (Boolean(page.photoKey) && !page.cleanKey && !page.failed);
@@ -518,6 +523,7 @@ export function createCleaner(host) {
   async function runLane(lane) {
     laneBusy[lane] = true;
     try {
+      if (lane > 0) await remember(host, TWO_UNDER_WAY, true);
       while (waiting.length > 0 && !stopped && lane < lanes && !(gentleness && lane > 0)) {
         const next = waiting.shift();
         let outcome = null;
@@ -536,12 +542,24 @@ export function createCleaner(host) {
         }
       }
     } finally {
+      if (lane > 0) await remember(host, TWO_UNDER_WAY, false);
       laneBusy[lane] = false;
       // (a photo may have been put back, or added, just as this lane was leaving)
       if (waiting.length > 0 && !stopped) run();
       // (a worker whose model was started for another number of cores is closed once it is free)
       closeIdleWorkers(true);
+      // (the second lane's worker isn't kept waiting: it holds a good deal of memory)
+      if (lane > 0 && workers[lane] && !busyWorker(lane)) { workers[lane].terminate(); workers[lane] = null; }
     }
+  }
+
+  // The host has room for two photos at once: from here on two are cleaned at a time, but never while the camera is open. If the
+  // app went away in the middle of two, they are cleaned one at a time until it is opened the next time.
+  async function allowTwo() {
+    if (await recall(host, TWO_UNDER_WAY, false)) { await remember(host, TWO_UNDER_WAY, false); return; }
+    if (stopped || lanes > 1) return;
+    lanes = 2;
+    run();
   }
 
   // True while a lane's worker is working on something: a photo, a preview, a PDF.
@@ -653,7 +671,7 @@ export function createCleaner(host) {
     // Finds every page still waiting (after the app was closed mid-way) and carries on.
     async start() {
       // Get the flattening model loaded now, so the first photo doesn't wait for it.
-      if (HOST_MODEL) host.flattenWith(null).catch(() => {});
+      if (HOST_MODEL) host.flattenWith(null).then((ready) => (ready && ready.roomForTwo ? allowTwo() : null)).catch(() => {});
       else ask({ type: 'warm', threads: THREADS }).catch(() => {});
       const all = await host.library.list();
       let added = 0;

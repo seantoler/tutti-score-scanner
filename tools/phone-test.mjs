@@ -223,7 +223,12 @@ async function tryTheViewer() {
     })()`);
   };
   const agree = ({ page, told, address }) => page > 0 && told.startsWith(`Page ${page} of`) && Number(address) === page;
-  const slow = await swipe(0.85, 0.2, 500);
+  let slow = await swipe(0.85, 0.2, 500);
+  if (slow.page === 1) {
+    // (an overloaded emulated phone handed on 4 of a swipe's movements, and the page sprang back: Dec 26, 2026)
+    console.log('  the slow swipe was lost; swiping again');
+    slow = await swipe(0.85, 0.2, 500);
+  }
   // (an overloaded emulated phone hands on few of a swipe's movements, and the page then glides one farther: Dec 25, 2026)
   check('a swipe turns the page and rests on one', slow.page > 1 && agree(slow), JSON.stringify(slow));
   // (not quicker than this: a slow emulated phone handed a swipe of 90 ms to the page as no movement at all)
@@ -269,6 +274,8 @@ async function tryTheFlattener() {
   const found = await inPage(FLATTEN);
   // (1 is half the picture's width: 0.001 of that is a quarter of a pixel of the model's small picture)
   check('the flattening model runs on the phone itself, and answers as it does in the web view', found && found.count === 5580 && found.spread > 0.3 && found.apart < 0.001, JSON.stringify(found));
+  const ready = await inPage(`window.Capacitor.nativePromise('Flattener', 'warm')`);
+  check('the phone says whether it has room to clean two photos at once', Boolean(ready) && typeof ready.roomForTwo === 'boolean', JSON.stringify(ready));
 }
 
 mkdirSync(pictures, { recursive: true });

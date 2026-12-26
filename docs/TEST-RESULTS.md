@@ -1893,3 +1893,27 @@ In one of them (piano3, p. 3) a gray box that runs over the curled edge of the p
 `npm run check` 10 of 10, `check:model` 12 of 12, the ruler 24 of 25 with the one known miss, 241 tests.
 
 **Still wrong:** small colored words keep their color only in part ("Forte and Piano Rhythms" half red, half black; "1-2-3-4" black). Color is only kept for areas at least 20 pixels thick, and those letters are thinner. Gray patches behind "Kitten Conversation" on p. 13 are print showing through from the back of the leaf.
+
+## Dec 26, 2026: where the Pixel's time goes, and two photos at once
+
+Sean's test logs of Dec 25 (21 photos, app 1.0.111 and 1.0.114), seconds a photo:
+
+| | Reading | Model | Drawing it flat | Engine | All |
+| --- | --- | --- | --- | --- | --- |
+| Camera open, photos waiting | 2.9 to 5.7 | 4.4 to 15.8 | 1.1 to 2.0 | 5.6 to 13.8 | 14.6 to 31.2 |
+| Camera closed, photos waiting | 1.5 to 4.8 | 1.3 to 5.6 | 0.9 to 1.6 | 5.3 to 10.1 | 9.6 to 20.8 |
+| The best one (p. 153 again, five minutes later, nothing else waiting) | 2.4 | 1.5 | 0.7 | 4.2 | 9.0 |
+
+The work is the same each time, so the phone itself does it much slower, often at less than half its speed, while the camera is on and for a while after. (The iPad: 5.2 to 8.6 s with the camera open, one photo of 11.1 aside.) In the engine no single step stands out any more: on the test computer the largest, drawing the page from the photo, is 0.7 s of 5.7 (the model not counted), and the next is 0.4.
+
+**What a page can gain:** seven of the phone's eight cores wait while the engine works on one. So with the camera closed the Android app now cleans two photos at a time, on phones with at least 6 GB of memory and 8 cores. This was built as a trial on Dec 17 (`?two`) and never became the usual way. In Chrome on the test computer, which has two cores only, with the model run in the browser:
+
+| Six of the photos above | One at a time | Two at once |
+| --- | --- | --- |
+| All six | 50.7 s | 41.9 s |
+| The most memory the app's web view took | 1.37 GB | 1.90 GB |
+
+- The pages can't differ: each photo is cleaned by the same code, on its own.
+- While the camera is open it stays one at a time, for the camera's sake.
+- If memory runs out, the photo goes back in line and the rest are done one at a time. If the app itself was closed in the middle of two, for that or any other reason, it goes one at a time until it is opened the next time.
+- **Not measured: the Pixel 6.** The mark is under 8 s a photo. The test log now says how long all the photos took together, and so how often one was done.

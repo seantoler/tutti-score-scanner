@@ -287,3 +287,8 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
   - A page cleaned without the flattening model has no sheet of its own, so it is turned as the sheet it stands on.
 - **Seen on the way:** four of the engine's newer files were missing from the list the web app keeps for offline use, so after a first visit it couldn't have cleaned a photo offline until it had cleaned one online. They are on it now, and a test compares the list with what the cleaning worker needs (`engine/test/offline-files.test.mjs`).
 - **An Edit view** for one page (rotate, an eraser for stray marks, the page's corners dragged into place) comes after faster cleaning and before his teacher friends get the app (decided with Sean, Dec 26). It needs its own Doop screens.
+
+## Two photos at once in the Android app (Dec 26, 2026; native plan, phase 6)
+
+- With the camera closed, a phone with 6 GB of memory and 8 cores or more cleans two photos at a time (`cleaner.js`, `allowTwo`; the phone's answer comes from `FlattenerPlugin.kt`, `roomForTwo`). The iPhone and iPad app and the web app go one at a time, as before.
+- **For Sean to try on the Pixel 6:** ten or more photos in one piece, then leave the app open until all are clean, and send the test log. Its last line says how long they took together.

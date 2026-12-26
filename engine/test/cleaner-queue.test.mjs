@@ -93,7 +93,7 @@ function pieceOf(pageCount) {
 
 // Runs a piece's photos through a fresh cleaner. `address` is what follows the app's address ('' or '?two').
 let copy = 0;
-async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null, photosWhileCleaning = 0, noModel = false, flattenWith = null } = {}) {
+async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null, photosWhileCleaning = 0, noModel = false, flattenWith = null, stored = {} } = {}) {
   const { state, StandInWorker } = standInWorkers();
   state.breakNext = breakLane; state.withColor = withColor; state.noModel = noModel;
   globalThis.Worker = StandInWorker;
@@ -102,6 +102,7 @@ async function cleanPiece(pageCount, address, { breakLane = null, withColor = fa
   const { createCleaner } = await import(`../../app/scanner/cleaner.js?copy=${copy}`); // a fresh copy reads the address again
   const host = standInHost(pieceOf(pageCount));
   if (flattenWith) host.flattenWith = flattenWith;
+  for (const [key, blob] of Object.entries(stored)) host.stored.set(key, blob);
   const cleaner = createCleaner(host);
   const statusLines = [];
   cleaner.subscribe((status) => { const running = status.find((entry) => entry.kind === 'running'); if (running && running.position) statusLines.push(running.position); });
@@ -314,4 +315,24 @@ test('a host that runs the flattening model itself: the worker\'s questions reac
 test('without such a host, the worker is told to run the model itself', async () => {
   const { state } = await cleanPiece(1, '');
   assert.equal(state.hostModel, false);
+});
+
+const warmedUp = (roomForTwo) => async (input) => (input === null ? { roomForTwo } : { answers: `answer to ${input}`, cores: 4 });
+
+test('a host with room for two photos: two are cleaned at once, and the second worker is let go when nothing waits', async () => {
+  const { state, piece, host } = await cleanPiece(6, '', { flattenWith: warmedUp(true) });
+  assert.equal(state.mostBusy, 2);
+  assert.ok(piece.pages.every((page) => page.cleanKey && !page.failed));
+  assert.ok(state.made[1].ended, 'the second worker is closed');
+  assert.deepEqual(JSON.parse(await host.stored.get('scanner-choices').text()), { 'two-photos-under-way': false });
+  const { state: small } = await cleanPiece(4, '', { flattenWith: warmedUp(false) });
+  assert.equal(small.mostBusy, 1, 'a phone without the room: one at a time');
+});
+
+test('the app went away while two photos were cleaned: one at a time until it is opened again', async () => {
+  const note = new Blob([JSON.stringify({ 'two-photos-under-way': true })]);
+  const { state, piece, host } = await cleanPiece(4, '', { flattenWith: warmedUp(true), stored: { 'scanner-choices': note } });
+  assert.equal(state.mostBusy, 1);
+  assert.ok(piece.pages.every((page) => page.cleanKey));
+  assert.deepEqual(JSON.parse(await host.stored.get('scanner-choices').text()), { 'two-photos-under-way': false }, 'the next start may try two again');
 });
