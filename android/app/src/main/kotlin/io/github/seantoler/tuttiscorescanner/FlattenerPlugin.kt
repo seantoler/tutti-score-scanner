@@ -56,8 +56,7 @@ class FlattenerPlugin : Plugin() {
 
     @PluginMethod
     fun warm(call: PluginCall) = work(call) {
-        if (trust.mayWork) onChip { chip.open() }
-        if (!trust.trusted) model()
+        if (!openTheChip()) model()
         PhoneSpeed.now(power).put("roomForTwo", roomForTwo())
     }
 
@@ -68,12 +67,11 @@ class FlattenerPlugin : Plugin() {
         require(bytes.size == 4 * PICTURE) { "the picture has ${bytes.size} bytes" }
         val picture = FloatArray(PICTURE).also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }
         val pictures = listOf(picture, mirrored(picture))
-        val firstTime = trust.mayWork && !trust.trusted
-        val byChip = if (trust.mayWork) onChip { looks(pictures, chip::look) } else null
-        val byCores = if (byChip == null || firstTime) looks(pictures, ::look) else null
-        val said = if (byChip != null && byCores != null) compared(byChip, byCores) else trust.refusal?.let { "graphics chip not used: $it" }.orEmpty()
-        // (the first photo's answers are the cores': the chip has only just been tried)
-        val answered = checkNotNull(byCores ?: byChip)
+        val byChip = if (openTheChip()) onChip { looks(pictures, chip::look) } else null
+        val byCores = if (byChip == null) looks(pictures, ::look) else null
+        // (the first photo's answers are the cores': the chip is only tried beside them)
+        val said = if (byCores != null && trust.mayWork) tried(pictures, byCores) else trust.refusal?.let { "graphics chip not used: $it" }.orEmpty()
+        val answered = checkNotNull(byChip ?: byCores)
         val answers = ByteBuffer.allocate(4 * 2 * ANSWER).order(ByteOrder.LITTLE_ENDIAN)
         for (answer in answered.answers) answer.forEach(answers::putFloat)
         JSObject().put("answers", Base64.encodeToString(answers.array(), Base64.NO_WRAP))
@@ -94,31 +92,44 @@ class FlattenerPlugin : Plugin() {
         return Looks(answers, SystemClock.elapsedRealtime() - began)
     }
 
-    // Work for the graphics chip; null when it couldn't do it (it is then not asked again, and the cores do the work).
-    private fun <Answer> onChip(job: () -> Answer): Answer? = try {
-        trust.work(job)
-    } catch (error: Exception) {
-        withoutTheChip(error)
-    } catch (error: LinkageError) {   // (no such driver, or no library for this kind of phone)
-        withoutTheChip(error)
+    // Makes the graphics chip ready, if it is trusted; whether it is.
+    private fun openTheChip(): Boolean {
+        val way = GraphicsChip.Way.entries.find { it.name == trust.way } ?: return false
+        return onChip { chip.open(way) } != null
     }
 
-    private fun withoutTheChip(error: Throwable): Nothing? {
+    // Work for the graphics chip, once it is trusted; null when it couldn't do it (it is then not asked again).
+    private fun <Answer> onChip(job: () -> Answer): Answer? = attempt(job) { trust.refuse("it stopped working: $it") }
+
+    private fun <Answer> attempt(job: () -> Answer, failed: (String) -> Unit): Answer? {
+        val error = try {
+            return trust.work(job)
+        } catch (error: Exception) {
+            error
+        } catch (error: LinkageError) {   // (no such driver, or no library for this kind of phone)
+            error
+        }
         Log.w(TAG, "The graphics chip couldn't run the flattening model", error)
         chip.close()
+        failed(error.message ?: error.javaClass.simpleName)
         return null
     }
 
-    // The first photo, done both ways: whether the chip is to be trusted, in words for the test log.
-    private fun compared(byChip: Looks, byCores: Looks): String {
-        val apart = byChip.answers.zip(byCores.answers).maxOf { (one, other) -> one.indices.maxOf { abs(one[it] - other[it]).toDouble() } }
-        trust.judge(apart, byChip.milliseconds, byCores.milliseconds)
+    // The first photo, which the cores have done: the chip does it too, in each way it can count. What came of it, for the test log.
+    private fun tried(pictures: List<FloatArray>, byCores: Looks): String {
+        val words = mutableListOf<String>()
+        val ways = GraphicsChip.Way.entries.mapNotNull { way ->
+            val began = SystemClock.elapsedRealtime()
+            val byChip = attempt({ chip.open(way); looks(pictures, chip::look) }) { words += "${way.words}: $it" } ?: return@mapNotNull null
+            val apart = byChip.answers.zip(byCores.answers).maxOf { (one, other) -> one.indices.maxOf { abs(one[it] - other[it]).toDouble() } }
+            words += "${way.words}: ${byChip.milliseconds} ms a look (${SystemClock.elapsedRealtime() - began} ms with making it ready), answers at most ${"%.5f".format(Locale.US, apart)} apart"
+            ChipTrust.Tried(way.name, apart, byChip.milliseconds)
+        }
+        trust.judge(ways, byCores.milliseconds)
         // (only one of the two stays ready: each holds some 60 MB or more)
-        if (trust.trusted) closeTheSession() else chip.close()
-        val verdict = if (trust.trusted) "used from now on" else "not used: ${trust.refusal}"
-        val share = if (chip.doesItAll || !trust.trusted) "" else ", with some steps on the cores"
-        return "graphics chip tried beside the cores: ${byChip.milliseconds} ms a look against ${byCores.milliseconds}, " +
-            "answers at most ${"%.5f".format(Locale.US, apart)} apart$share; $verdict"
+        if (openTheChip()) closeTheSession() else chip.close()
+        val verdict = GraphicsChip.Way.entries.find { it.name == trust.way }?.let { "used from now on, with ${it.words}" } ?: "not used: ${trust.refusal}"
+        return "graphics chip tried beside the cores (${byCores.milliseconds} ms a look): ${words.joinToString("; ")}. $verdict"
     }
 
     private fun versionOfTheApp() = PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0)).toInt()

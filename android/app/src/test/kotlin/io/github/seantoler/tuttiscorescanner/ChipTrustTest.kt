@@ -21,32 +21,34 @@ class ChipTrustTest {
         val trust = ChipTrust(paper, 7)
         assertTrue(trust.mayWork)
         assertFalse(trust.trusted)
-        trust.judge(0.0003, 200, 1500)
-        assertTrue(trust.trusted)
+        trust.judge(listOf(ChipTrust.Tried("HALF", 0.01, 200), ChipTrust.Tried("BETWEEN", 0.0004, 300), ChipTrust.Tried("WHOLE", 0.0001, 400)), 1500)
+        assertEquals("the fastest way that agrees", "BETWEEN", trust.way)
         assertTrue(ChipTrust(paper, 7).trusted)
     }
 
     @Test
     fun aChipThatIsWrongOrNoFasterIsNotUsed() {
-        for ((apart, onChip) in listOf(0.01 to 200L, Double.NaN to 200L, 0.0003 to 1500L)) {
+        for (tried in listOf(emptyList(), listOf(0.01 to 200L), listOf(Double.NaN to 200L), listOf(0.0003 to 1500L))) {
             val paper = Paper()
-            ChipTrust(paper, 7).judge(apart, onChip, 1500)
+            ChipTrust(paper, 7).judge(tried.map { (apart, time) -> ChipTrust.Tried("WHOLE", apart, time) }, 1500)
             assertFalse(ChipTrust(paper, 7).mayWork)
+            assertEquals(null, ChipTrust(paper, 7).way)
         }
     }
 
     @Test
     fun aChipThatFailsIsNotUsedAgain() {
         val paper = Paper()
-        val failed = runCatching { ChipTrust(paper, 7).work { error("no driver") } }
-        assertTrue(failed.isFailure)
+        val trust = ChipTrust(paper, 7)
+        assertTrue(runCatching { trust.work { error("no driver") } }.isFailure)
         assertFalse(paper.atWork)
-        assertEquals("it couldn't: no driver", ChipTrust(paper, 7).refusal)
+        trust.refuse("it stopped working: no driver")
+        assertEquals("it stopped working: no driver", ChipTrust(paper, 7).refusal)
     }
 
     @Test
     fun anAppThatEndsTwiceInTheMiddleStopsAskingTheChip() {
-        val paper = Paper().apply { version = 7; verdict = ChipTrust.TRUSTED; atWork = true }
+        val paper = Paper().apply { version = 7; verdict = "${ChipTrust.TRUSTED}WHOLE"; atWork = true }
         assertTrue("once may be the person closing the app", ChipTrust(paper, 7).trusted)
         paper.atWork = true
         assertFalse(ChipTrust(paper, 7).mayWork)
@@ -63,7 +65,7 @@ class ChipTrustTest {
     @Test
     fun aNewVersionOfTheAppAsksAgain() {
         val paper = Paper()
-        ChipTrust(paper, 7).judge(0.01, 200, 1500)
+        ChipTrust(paper, 7).judge(emptyList(), 1500)
         assertTrue(ChipTrust(paper, 8).mayWork)
     }
 }

@@ -7,13 +7,13 @@
 #   pip install onnx2tf==2.6.9 onnxruntime pillow && pip install ai-edge-quantizer==0.10.1
 #   python tools/flattener-for-graphics-chip.py photo.jpg [more.jpg ...]     (the photos: to compare the answers on)
 
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 import numpy as np
+import onnx
 import onnxruntime
 from ai_edge_litert.interpreter import Interpreter
 from ai_edge_quantizer import qtyping, quantizer
@@ -25,12 +25,24 @@ MADE = ROOT / 'android/app/src/main/assets/models/flattener-dewarp-half.tflite'
 WIDTH, HEIGHT = 488, 712
 
 
+# The model's one PRelu has a single slope for all its channels, which is what a LeakyRelu is: the same numbers come out. Left as
+# a PRelu, that place came out in an order of the numbers that graphics chips can't work in ("Some ops are not accelerated").
+def with_a_plain_leak(model):
+    nodes, numbers = model.graph.node, {each.name: onnx.numpy_helper.to_array(each) for each in model.graph.initializer}
+    place, = [at for at, node in enumerate(nodes) if node.op_type == 'PRelu']
+    leaky = nodes[place]
+    slope = numbers[leaky.input[1]].item()   # (fails if there is ever more than one)
+    nodes.remove(leaky)
+    nodes.insert(place, onnx.helper.make_node('LeakyRelu', leaky.input[:1], leaky.output, name=leaky.name, alpha=slope))
+    return model
+
+
 def make():
     with tempfile.TemporaryDirectory() as folder:
         # (-kat image: the picture goes in as it does today, red, green and blue one after the other)
         # (on a copy: onnx2tf writes its tidied model over the file it is given)
         copy = Path(folder) / MODEL.name
-        shutil.copy(MODEL, copy)
+        onnx.save(with_a_plain_leak(onnx.load(MODEL)), copy)
         subprocess.run(['onnx2tf', '-i', str(copy), '-o', folder, '-kat', 'image'], check=True, stdout=subprocess.DEVNULL)
         halved = quantizer.Quantizer(str(Path(folder) / 'flattener-dewarp_float32.tflite'))
         halved.update_quantization_recipe(

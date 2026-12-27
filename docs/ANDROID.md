@@ -95,7 +95,7 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
   worker asks for it through the host, `flattenWith`; where it fails, the model runs in the web view as before). On the
   phone's graphics chip where it can: `GraphicsChip.kt` (Google's LiteRT, the model in another form: app/models/README.md) and
   `ChipTrust.kt`, which says whether the chip may be used (tested by `ChipTrustTest.kt`; `ChipNotes.kt` keeps what it knows). The
-  first photo after an install is done both ways, and the test log says what came of it.
+  first photo after an install is done by both, and the test log says what came of it.
 - **Every test build is also used on an emulated Pixel 6** on GitHub (`tools/phone-test.mjs`): the
   keyboard on New piece, and taking photos. Its screens are beside the app on the Releases page
   (`emulated-phone-screens.jpg`). The emulator's camera is a cartoon and slow, so focus, sharpness and

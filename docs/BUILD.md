@@ -314,8 +314,10 @@ Sean's six pages (app 1.0 (77), Primer pp. 22 to 27): **4.4, 4.5, 4.7, 4.9, 5.9 
 On the Pixel 6 the model takes 1.5 to 10 s of a photo on four processor cores, and warms the phone, which then holds its cores back for the engine too. The app now has the same model in a second form for the graphics chip (`GraphicsChip.kt`, Google's LiteRT 2.5.0, bundled with the app; Android's own older way, NNAPI, is being taken away).
 
 - **Same answers.** Ten of Sean's photos on the test computer, the new form beside the old: at most 0.09 pixel of the model's small picture apart, 0.003 to 0.015 as a rule. What the chip itself answers can only be seen on a phone.
-- **Nothing on trust.** The first photo after each install is done both ways: the chip is used from then on only if its answers agree (a quarter of a pixel of the small picture) and it is faster. If it fails, or the app ends twice while it is at work, the cores do the work as before (`ChipTrust.kt`).
+- **Numbers of half the length round too much here.** Run through a graphics driver made of software on the test computer (LiteRT's desktop version), the model's answers were 2.4 to 3.1 pixels of the small picture off, on three photos; with whole numbers, as good as the same (the file's own rounding, 0.09 at most). A phone's chip has a third way between the two.
+- **Nothing on trust.** The first photo after each install is done by the cores and, in all three ways, by the chip, so it takes some seconds longer. The fastest way whose answers agree (a quarter of a pixel of the small picture) is used from then on, if it is faster than the cores. If it fails later, or the app ends twice while it is at work, the cores do the work as before (`ChipTrust.kt`).
 - **The test log says** which of the two did the work and what came of trying the chip.
+- **One place of the model was rewritten** (a PRelu with a single slope is a LeakyRelu; the same numbers): as it came from the converter, graphics chips refused it. `tools/flattener-for-graphics-chip.py` does it.
 - **The app grows** by the second form (15.8 MB) and the library.
 - *Not known yet:* how fast it is on the Pixel 6. That is Sean's next speed test.
 
