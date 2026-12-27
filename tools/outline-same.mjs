@@ -24,12 +24,13 @@ const AS_GOOD_AS_SAME = 0.0002;   // of the picture: a twentieth of a pixel. (On
 // to be seen; it nearly reaches the picture's rim. Each scene is a clip of its own.
 
 const SCENES = [
-  { name: 'a page held still', turn: 0, move: () => ({}) },
+  { name: 'a page held still', turn: 0, move: () => ({ size: 1.38 }) },
+  { name: 'a page too small for the picture', turn: 0, move: () => ({}) },
   { name: 'sliding', turn: 90, move: (t) => ({ x: 40 * Math.sin(5 * t) }) },
   { name: 'turning', turn: 180, move: (t) => ({ angle: 0.9 * t }) },
-  { name: 'curled, coming closer', turn: 270, move: (t) => ({ curl: 14, size: 1 + 0.25 * t }) },
+  { name: 'curled, coming closer', turn: 270, move: (t) => ({ curl: 14, size: 1.25 + 0.25 * t }) },
   { name: 'out of the picture', turn: 0, move: (t) => ({ x: 90 * t }) },
-  { name: 'a hand on it', turn: 90, move: (t) => ({ hand: 60 * t, angle: 0.1 }) },
+  { name: 'a hand on it', turn: 90, move: (t) => ({ hand: 60 * t, angle: 0.1, size: 1.3 }) },
   { name: 'an open book', turn: 0, move: (t) => ({ facing: true, x: -40, curl: 6, angle: 0.05 * t }) },
   { name: 'on a pale table', turn: 0, move: (t) => ({ table: 214 - 8 * t, curl: 8, x: 20 * t }) },
   { name: 'a book on a pale table, off the picture', turn: 0, move: (t) => ({ table: 205, facing: true, x: -60 - 40 * t, angle: -0.06 }) },

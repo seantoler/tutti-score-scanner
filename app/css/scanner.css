@@ -63,6 +63,9 @@
   --scanner-level-met: #3fc5a6;               /* and the one cross once it is level: the outline's green */
   --scanner-level-shade: rgb(0 0 0 / 0.45);   /* the dark edge that keeps both readable on white paper */
   --scanner-outline-line: 3px;                /* the outline's thickness */
+  --scanner-corner-mark: 2.875rem;            /* the marks at the camera picture's corners, to be filled with the page (Doop frame 7j): 46px */
+  --scanner-corner-mark-in: 5%;               /* how far in from the picture's rim they stand */
+  --scanner-corner-mark-time: 0.2s;           /* how long they take to turn green */
   --scanner-message-ground: rgb(0 0 0 / 0.72); /* behind a message on the camera's picture */
   --scanner-message-text: #ffffff;            /* its words: on a photo in both themes */
   --scanner-focus-ring: 4rem;                 /* the ring where the camera was told to focus: 64px */
@@ -1322,6 +1325,61 @@
 .score-scanner .scanner-camera-fill {
   fill: var(--scanner-outline-fill);
   stroke: none;
+}
+
+/* How large the page should be (Doop frame 7j, in the native apps): an angle at each corner of the picture, white until the
+   page fills them, then the outline's green. */
+.score-scanner .scanner-camera-mark {
+  position: absolute;
+  width: var(--scanner-corner-mark);
+  height: var(--scanner-corner-mark);
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.score-scanner .scanner-camera-mark[data-corner^="top"] {
+  top: var(--scanner-corner-mark-in);
+}
+
+.score-scanner .scanner-camera-mark[data-corner^="foot"] {
+  bottom: var(--scanner-corner-mark-in);
+}
+
+.score-scanner .scanner-camera-mark[data-corner$="left"] {
+  left: var(--scanner-corner-mark-in);
+}
+
+.score-scanner .scanner-camera-mark[data-corner$="right"] {
+  right: var(--scanner-corner-mark-in);
+}
+
+.score-scanner .scanner-camera-mark[data-corner="top-right"] {
+  rotate: 90deg;
+}
+
+.score-scanner .scanner-camera-mark[data-corner="foot-right"] {
+  rotate: 180deg;
+}
+
+.score-scanner .scanner-camera-mark[data-corner="foot-left"] {
+  rotate: 270deg;
+}
+
+.score-scanner .scanner-camera-mark-edge {
+  stroke: var(--scanner-message-ground);
+  stroke-width: 8;
+}
+
+.score-scanner .scanner-camera-mark-line {
+  stroke: var(--scanner-level-mark);
+  stroke-width: 4;
+  transition: stroke var(--scanner-corner-mark-time) ease;
+}
+
+.score-scanner .scanner-camera-frame[data-fills="yes"] .scanner-camera-mark-line {
+  stroke: var(--scanner-outline);
 }
 
 /* What to fix, in the middle of the picture, as a camera app says it. */
