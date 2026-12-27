@@ -77,6 +77,14 @@ final class CameraNumbersTest: XCTestCase {
         XCTAssertEqual([0, 1, 2, 3].map(PhotoTurn.cameraDegrees), [90, 0, 270, 180])
     }
 
+    func testThePageFillsFromTheSideThatIsDown() {
+        let filled = [0, 1, 2, 3].map { PhotoTurn.filled(CGRect(x: 10, y: 20, width: 100, height: 200), share: 0.25, turn: $0) }
+        XCTAssertEqual(filled[0], CGRect(x: 10, y: 170, width: 100, height: 50))
+        XCTAssertEqual(filled[1], CGRect(x: 10, y: 20, width: 25, height: 200))
+        XCTAssertEqual(filled[2], CGRect(x: 10, y: 20, width: 100, height: 50))
+        XCTAssertEqual(filled[3], CGRect(x: 85, y: 20, width: 25, height: 200))
+    }
+
     // MARK: - Which way a phone is held, also flat above the page
 
     /// How a phone is held, in degrees: the person faces `faces`, the phone is raised from flat by `raised`, turned left on its

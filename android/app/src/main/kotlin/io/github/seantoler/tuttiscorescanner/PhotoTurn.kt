@@ -21,4 +21,15 @@ object PhotoTurn {
         in 330..359, in 0..29 -> 0
         else -> before   // (between two of them: no change yet)
     }
+
+    /**
+     * The part of a box (left, top, right, foot, as the screen has them) that is filled from its foot up, as far as [share],
+     * for a phone held so many quarter [turn]s: its foot is the side that is down, whichever side of the screen that is.
+     */
+    fun filled(left: Float, top: Float, right: Float, foot: Float, share: Float, turn: Int): FloatArray = when (turn) {
+        1 -> floatArrayOf(left, top, left + share * (right - left), foot)
+        2 -> floatArrayOf(left, top, right, top + share * (foot - top))
+        3 -> floatArrayOf(right - share * (right - left), top, right, foot)
+        else -> floatArrayOf(left, foot - share * (foot - top), right, foot)
+    }
 }

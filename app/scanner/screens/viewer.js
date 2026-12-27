@@ -23,7 +23,7 @@ import { element, button, icon } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 import { removePage } from '../pieces.js';
-import { oneByOne } from '../one-by-one.js';
+import { uprightPhotos } from '../upright-photos.js';
 
 // Which tab was chosen, kept while the app is open, so swiping through the photos stays on Photo.
 let shownKind = 'clean';
@@ -31,7 +31,8 @@ let shownKind = 'clean';
 const PICTURES_EACH_WAY = 3;   // pages before and after this one that have their pictures ready
 const AT_REST = 140;           // milliseconds without scrolling after which the strip has come to rest
 const SHARP_AFTER = 300;       // milliseconds a page stays before its sharper copy is asked for
-const PHOTO_LONG_SIDE = 2400;  // a photo turned upright for the screen is drawn this large at most
+const SAYS_SO_AFTER = 400;     // milliseconds without the photo on screen before the screen says that it is coming
+const COMING = 'Getting the photo…';
 
 function chevron(direction) {
   const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -136,36 +137,8 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     return fileAddresses.get(key);
   }
 
-  // The photo turned the way the music reads, as the cleaner found it (page.rotation, clockwise),
-  // drawn no larger than the screen needs. One at a time, the page on screen first, and kept while the screen shows.
-  const uprightPhotos = oneByOne(uprightPhoto);
-  async function uprightPhoto(page) {
-    const blob = page.photoKey ? await host.files.get(page.photoKey).catch(() => null) : null;
-    if (!blob) return null;
-    const turn = ((page.rotation || 0) % 360 + 360) % 360;
-    if (turn === 0) {
-      const made = URL.createObjectURL(blob);
-      pictureAddresses.push(made);
-      return made;
-    }
-    const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
-    const scale = Math.min(1, PHOTO_LONG_SIDE / Math.max(bitmap.width, bitmap.height));
-    const width = Math.round(bitmap.width * scale), height = Math.round(bitmap.height * scale);
-    const sideways = turn === 90 || turn === 270;
-    const canvas = document.createElement('canvas');
-    canvas.width = sideways ? height : width;
-    canvas.height = sideways ? width : height;
-    const pen = canvas.getContext('2d');
-    pen.translate(canvas.width / 2, canvas.height / 2);
-    pen.rotate((turn * Math.PI) / 180);
-    pen.drawImage(bitmap, -width / 2, -height / 2, width, height);
-    bitmap.close();
-    const turned = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.9));
-    if (!turned) return null;
-    const made = URL.createObjectURL(turned);
-    pictureAddresses.push(made);
-    return made;
-  }
+  // The photos, turned the way the music reads, as the cleaner found it (page.rotation, clockwise).
+  const photos = uprightPhotos(host.files, signal);
 
   // --- The strip of pages ----------------------------------------------------------------
   // One place per page: { holder, image, key, pageId, rotation }. key says which picture is shown or on its way, so a page
@@ -207,7 +180,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     place.image.alt = clean ? `Page ${itsNumber}, cleaned` : `Page ${itsNumber}, photo`;
     if (place.key === key) { showTurn(place, page); return; }
     place.key = key;
-    const made = clean ? await pictureFromFile(page.previewKey) : await uprightPhotos.ask(key, page);
+    const made = clean ? await pictureFromFile(page.previewKey) : await photoOf(place, page, itsNumber);
     if (made && place.image.dataset.turned) await ready(made);
     if (place.key !== key || signal.aborted) return;
     if (made) place.image.src = made;
@@ -219,6 +192,18 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     place.pageId = page.id;
     place.rotation = page.rotation || 0;
     showTurn(place, page);
+  }
+
+  // The page's photo. One that takes long says so, rather than leave the screen blank without a word.
+  async function photoOf(place, page, itsNumber) {
+    const key = place.key;
+    const waiting = setTimeout(() => {
+      if (itsNumber === number && place.key === key && !note.textContent) note.textContent = COMING;
+    }, SAYS_SO_AFTER);
+    const made = await photos.ask(page);
+    clearTimeout(waiting);
+    if (itsNumber === number && note.textContent === COMING) note.textContent = '';
+    return made;
   }
 
   // Waits until a picture can be shown at once, so that a turned page's new picture and its place change together.
@@ -277,7 +262,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
       }
     });
     near.sort((one, other) => one.away - other.away);
-    uprightPhotos.order(near.map(({ page }) => pictureKey(page)));
+    photos.order(near.map(({ page }) => page).filter((page) => !showsClean(page)));
     for (const { place, page, itsNumber } of near) fillPlace(place, page, itsNumber);
   }
 

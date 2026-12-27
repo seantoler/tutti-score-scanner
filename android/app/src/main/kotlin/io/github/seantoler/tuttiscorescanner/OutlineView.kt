@@ -1,7 +1,7 @@
 // OutlineView.kt: the outline round the page, over the camera's picture and under the level guide (native plan, phase 3).
 // It draws what PageLooker found (the calming is done already: OutlineFollower) at every refresh of the screen, gliding from
 // one look to the next (OutlineGlide), and stops drawing once nothing moves. Before a photo takes itself the page fills with
-// color from its foot up (Doop frame 7b). Colors and thickness come from the app's style sheet (scanner.css,
+// color from its foot up (Doop frame 7b), also on a phone held sideways, whose screen doesn't turn. Colors and thickness come from the app's style sheet (scanner.css,
 // .scanner-camera-native).
 
 package io.github.seantoler.tuttiscorescanner
@@ -21,6 +21,7 @@ class OutlineView(context: Context, color: Int, fillColor: Int, thickness: Float
     private var pictureHeight = 1
     private var filled = 0f
     private var filledAt = 0.0
+    private var turn = 0
     private val path = Path()
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -30,8 +31,8 @@ class OutlineView(context: Context, color: Int, fillColor: Int, thickness: Float
     }
     private val fill = Paint().apply { this.color = fillColor }
 
-    /** A look's answer, and how much of the page is to be filled, 0 to 1 (0 while Auto is off). */
-    fun show(look: Look, filled: Float) {
+    /** A look's answer, and how much of the page is to be filled, 0 to 1 (0 while Auto is off). turn: which way up is, in quarter turns (PhotoTurn). */
+    fun show(look: Look, filled: Float, turn: Int) {
         if (look.outline == null && !showing) return
         showing = look.outline != null
         pictureWidth = look.wide
@@ -39,6 +40,7 @@ class OutlineView(context: Context, color: Int, fillColor: Int, thickness: Float
         val now = System.nanoTime() / 1e9
         glide.look(look.outline, look.frameAt, now, look.wide, look.high)
         this.filled = filled
+        this.turn = turn
         filledAt = now
         invalidate()
     }
@@ -53,11 +55,15 @@ class OutlineView(context: Context, color: Int, fillColor: Int, thickness: Float
         val left = (width - wide) / 2
         val top = (height - high) / 2
         path.rewind()
+        var leftmost = Float.MAX_VALUE
+        var rightmost = -Float.MAX_VALUE
         var highest = Float.MAX_VALUE
         var lowest = -Float.MAX_VALUE
         for (k in shares.indices step 2) {
             val x = left + shares[k] * wide
             val y = top + shares[k + 1] * high
+            leftmost = min(leftmost, x)
+            rightmost = max(rightmost, x)
             highest = min(highest, y)
             lowest = max(lowest, y)
             if (k == 0) path.moveTo(x, y) else path.lineTo(x, y)
@@ -68,7 +74,8 @@ class OutlineView(context: Context, color: Int, fillColor: Int, thickness: Float
         val share = if (rising) min(1f, filled + (min(AHEAD, now - filledAt) / AutoShutter.HOLD).toFloat()) else filled
         if (share > 0) {
             canvas.save()
-            canvas.clipRect(0f, lowest - share * (lowest - highest), width.toFloat(), height.toFloat())
+            val part = PhotoTurn.filled(leftmost, highest, rightmost, lowest, share, turn)
+            canvas.clipRect(part[0], part[1], part[2], part[3])
             canvas.drawPath(path, fill)
             canvas.restore()
         }

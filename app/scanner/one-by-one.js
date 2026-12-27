@@ -8,12 +8,14 @@
 //   pictures.order(keys)                    what is needed now, the most needed first; anything else in line is let go
 //   pictures.ask(key, item) → Promise of the picture, made once and kept; null when it was let go, or couldn't be made
 //                                           (tried twice; the next time it is asked for it is tried again)
+//   pictures.stop()                         lets go of everything in line, for good
 
 export function oneByOne(make) {
   const kept = new Map();      // key → its picture
   const line = new Map();      // key → { item, answer, say }
   let wanted = [];
   let busy = false;
+  let stopped = false;
 
   function order(keys) {
     wanted = keys;
@@ -24,7 +26,13 @@ export function oneByOne(make) {
     }
   }
 
+  function stop() {
+    stopped = true;
+    order([]);
+  }
+
   function ask(key, item) {
+    if (stopped) return Promise.resolve(null);
     if (kept.has(key)) return Promise.resolve(kept.get(key));
     if (!line.has(key)) {
       const entry = { item, answer: null, say: null };
@@ -60,5 +68,5 @@ export function oneByOne(make) {
     }
   }
 
-  return { order, ask };
+  return { order, ask, stop };
 }

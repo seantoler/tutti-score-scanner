@@ -39,6 +39,18 @@ test('another page on screen goes ahead of those in line, and what is no longer 
   assert.deepEqual(seen.made, [1, 9, 3]);
 });
 
+test('leaving the screen lets everything in line go, and nothing more is made', async () => {
+  const [seen, make] = maker();
+  const pictures = oneByOne(make);
+  pictures.order([1, 2, 3]);
+  const answers = [1, 2, 3].map((page) => pictures.ask(page, page));
+  pictures.stop();
+  assert.deepEqual((await Promise.all(answers)).slice(1), [null, null]);
+  assert.equal(await pictures.ask(4, 4), null);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(seen.made, [1], 'only the one that had been begun');
+});
+
 test('a picture is made once and kept', async () => {
   const [seen, make] = maker();
   const pictures = oneByOne(make);
