@@ -288,6 +288,16 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 - **Seen on the way:** four of the engine's newer files were missing from the list the web app keeps for offline use, so after a first visit it couldn't have cleaned a photo offline until it had cleaned one online. They are on it now, and a test compares the list with what the cleaning worker needs (`engine/test/offline-files.test.mjs`).
 - **An Edit view** for one page (rotate, an eraser for stray marks, the page's corners dragged into place) comes after faster cleaning and before his teacher friends get the app (decided with Sean, Dec 26). It needs its own Doop screens.
 
+## The Photo tab stayed blank (Dec 26, 2026)
+
+- Sean, Pixel 6: opened page 7 from the library and tapped Photo at once; nothing showed until he went to Cleaned and back.
+- **What could cause it:** the viewer turned the photos of seven pages upright all at once (the page on screen and three on each side, about 50 MB each while being turned), the page on screen in no particular order. If one failed, it was not tried again until the tab was changed. It couldn't be made to fail on the test computer, so this is the likely cause and not a proven one.
+- **Now** (`app/scanner/one-by-one.js`): one at a time, the page on screen first; one that fails is tried again, and if it still can't be shown the screen says so. In a browser slowed three times, the photo on screen came after 0.3 s instead of 1.5 s.
+
+## Speed test 2 on the Pixel 6 (Dec 26, 2026)
+
+- 10 photos in 173.3 s, 17.3 s a photo; the mark (under 8 s) is missed again. The phone was still on version 1.0.127, the build before pull request #101, so its log has none of the new measurements. Six of the ten were cleaned while the camera was open, one at a time and gently, which is slower on purpose.
+
 ## Two photos at once in the Android app (Dec 26, 2026; native plan, phase 6)
 
 - With the camera closed, a phone with 6 GB of memory and 8 cores or more cleans two photos at a time (`cleaner.js`, `allowTwo`; the phone's answer comes from `FlattenerPlugin.kt`, `roomForTwo`). The iPhone and iPad app and the web app go one at a time, as before.
