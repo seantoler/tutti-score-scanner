@@ -299,6 +299,16 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 
 - 10 photos in 173.3 s, 17.3 s a photo; the mark (under 8 s) is missed again. The phone was still on version 1.0.127, the build before pull request #101, so its log has none of the new measurements. Six of the ten were cleaned while the camera was open, one at a time and gently, which is slower on purpose.
 
+## A spinner in the viewer, and p. 27 in two halves (Dec 27, 2026)
+
+- **The viewer turns a spinner** over a photo whose page is being cleaned (Sean, Dec 27): the same one as in the piece, on a small dark round in the middle, so the photo stays plain to see. The words below stay.
+- **P. 27 of the Primer book came out as two pages** (Pixel, held sideways). The striped staircase across it, on either side of a gap, passed for two bands of staves. A photo is now cut in two only where both sides have at least 3 staves: the stripes show 0 to 2, the one real two-page photo among 262 shows 6 to 8 on each side. All 262 are laid out as before (`detectLayout`, `engine/test/two-pages.test.mjs`).
+- **Asked for, not built:** a two-page mode chosen by hand, beside Auto, in place of cutting by itself; and a way to undo a cut, with the editing tools. Both need screens in Doop first.
+
+## The iPad app's speed with the model run by the app itself (Dec 27, 2026)
+
+Sean's six pages (app 1.0 (77), Primer pp. 22 to 27): **4.4, 4.5, 4.7, 4.9, 5.9 and 8.3 s a page**, 5.4 s on average. The same pp. 22 and 23 took 6.5 and 6.0 s before, now 4.9 and 4.5. The model takes 0.6 to 1.3 s (2.3 s before). The slow one is p. 25, the light blue ground with the balloons: its engine work took 5.8 s where the others took 2.4 to 3.4 s.
+
 ## Two photos at once in the Android app (Dec 26, 2026; native plan, phase 6)
 
 - With the camera closed, a phone with 6 GB of memory and 8 cores or more cleans two photos at a time (`cleaner.js`, `allowTwo`; the phone's answer comes from `FlattenerPlugin.kt`, `roomForTwo`). The iPhone and iPad app and the web app go one at a time, as before.
