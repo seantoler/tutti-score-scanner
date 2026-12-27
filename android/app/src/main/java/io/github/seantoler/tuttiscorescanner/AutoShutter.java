@@ -4,7 +4,7 @@
 //   LOOKING   no page in view
 //   TAKEN     this page has its photo: it waits until another page lies there
 //   CUT       a side of the page lies outside the picture
-//   FAR       the page is small in the picture
+//   FAR       the page doesn't fill the picture: it should reach across or down most of it (the corner marks, Doop frame 7j)
 //   DARK      too little light for a good photo
 //   MOVING    the page or the device moves
 //   FOCUSING  the lens is still moving
@@ -44,7 +44,8 @@ public final class AutoShutter {
     private static final float LENS = 0.72f;         // how far the picture moves for a turn of one radian (a phone's or a tablet's main camera, near enough)
     private static final float RIM = 0.015f;         // of the picture: this near its rim is on it
     private static final float CUT_OFF = 0.35f;      // of a side's points on the rim: the picture cuts the page there
-    private static final float SMALL = 0.3f;         // of the picture: a page should cover more
+    private static final float FILLS = 0.85f;        // of the picture's width or height: a page that reaches so far fills it. (Sean, Dec 26, 2026: his pages reached 0.7 to 0.85, about 250 dots an inch where the finished page has 300)...
+    private static final float STILL_FILLS = 0.82f;  // ...and goes on filling it down to this, so that a trembling hand doesn't change the answer
     private static final float DIM = 95f;            // of 255: paper darker than this makes a poor photo
     private static final float HAPPENED = 0.07f;     // of its brightness: the picture changes by more than this when a page is turned or the device goes elsewhere
     private static final float ALIKE = 0.5f;         // the same page's print
@@ -63,7 +64,7 @@ public final class AutoShutter {
     private final float[][] pictures = new float[KEPT][COARSE * COARSE];
     private int newest = -1, looks;
     private double seenAt, readyAt, held;                       // (held: seconds that nothing was in the way, up to the look at readyAt)
-    private boolean still, there;
+    private boolean still, there, fills;
     private int state = LOOKING;
     private float filled;
     private float[] page;                                      // the page last seen: its cells as they are
@@ -95,6 +96,7 @@ public final class AutoShutter {
         if (seen == null) {
             if (there && time - seenAt <= GONE) { filled = Math.min(filled, 0.99f); return state; }
             there = false;
+            fills = false;
             happened = true;
             return waits(LOOKING);
         }
@@ -102,11 +104,13 @@ public final class AutoShutter {
         seenAt = time;
         if (locked && !happened) return waits(TAKEN);
         if (isCut(seen)) return holdsUp(CUT, time);
-        if (area(seen) < SMALL) return holdsUp(FAR, time);
+        fills = reach(seen) >= (fills ? STILL_FILLS : FILLS);
         page = cells(gray, seen);
-        if (paper(page) < DIM) return holdsUp(DARK, time);
         float speed = Math.max(then >= 0 && time - times[then] <= AGO + GONE ? speed(seen, outlines[then], time - times[then]) : 9, LENS * turning);
         boolean moves = speed > STILL;
+        // (one that has its photo already isn't asked to come closer again)
+        if (!fills) return !locked ? holdsUp(FAR, time) : moves ? holdsUp(TAKEN, time) : waits(isTaken() ? TAKEN : FAR);
+        if (paper(page) < DIM) return holdsUp(DARK, time);
         // (a page in motion is not compared: its print is blurred; and it is taken for the one that has its photo until it lies still)
         if (moves) return holdsUp(locked ? TAKEN : MOVING, time);
         if (locked && isTaken()) return waits(TAKEN);
@@ -204,13 +208,16 @@ public final class AutoShutter {
         return false;
     }
 
-    private static float area(float[] outline) {
-        double sum = 0;
+    // How far the page reaches across the picture or down it, whichever is more: coming closer, it meets the rim there first.
+    private static float reach(float[] outline) {
+        float left = 1, right = 0, top = 1, foot = 0;
         for (int p = 0; p < POINTS; p++) {
-            int a = 2 * p, b = 2 * ((p + 1) % POINTS);
-            sum += (double) outline[a] * outline[b + 1] - (double) outline[b] * outline[a + 1];
+            left = Math.min(left, outline[2 * p]);
+            right = Math.max(right, outline[2 * p]);
+            top = Math.min(top, outline[2 * p + 1]);
+            foot = Math.max(foot, outline[2 * p + 1]);
         }
-        return (float) (Math.abs(sum) / 2);
+        return Math.max(right - left, foot - top);
     }
 
     // The paper's brightness: a quarter of the page's cells are brighter.

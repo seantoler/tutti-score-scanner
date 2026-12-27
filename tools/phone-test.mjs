@@ -171,6 +171,7 @@ async function tryTheCamera() {
   // (the emulated camera shows a room without a page: Auto has nothing to take, and says what it is looking for)
   check('Auto is on, and the camera says that it is looking for a page', await until(`document.querySelector('.scanner-camera-auto').textContent === 'Auto: on' && document.querySelector('.scanner-camera-message').textContent === 'Looking for the page…'`, 30000),
     await inPage(`document.querySelector('.scanner-camera-auto').textContent + ' / ' + document.querySelector('.scanner-camera-message').textContent`));
+  check('four corner marks stand on the picture, not filled while there is no page', await inPage(`document.querySelectorAll('.scanner-camera-mark').length === 4 && document.querySelector('.scanner-camera-frame').dataset.fills === 'no'`));
   await tryHoldingItSideways();
   // Flat above the page, then tilted: the pictures show the level guide's one cross, then two (its right side and
   // its top lifted: the moving cross goes left and down).

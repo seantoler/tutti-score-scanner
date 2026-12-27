@@ -55,15 +55,15 @@ public class AutoShutterTest {
     }
 
     private int hold(int which, double seconds) {
-        byte[] gray = page(which, 30, 30, 180, 250, 1);
-        float[] seen = outline(30, 30, 180, 250);
+        byte[] gray = page(which, 16, 20, 206, 278, 1);
+        float[] seen = outline(16, 20, 206, 278);
         int says = -1;
         for (int k = 0; k < Math.round(seconds / LOOK); k++) says = look(gray, seen, 0.01f, true);
         return says;
     }
 
     private void turnThePage() {
-        for (int k = 0; k < 6; k++) look(page(90 + k, 30 - 25 * k, 30, 180, 250, 1), k == 3 ? null : outline(30, 30, 180, 250), 0.01f, true);
+        for (int k = 0; k < 6; k++) look(page(90 + k, 16 - 25 * k, 20, 206, 278, 1), k == 3 ? null : outline(16, 20, 206, 278), 0.01f, true);
     }
 
     @Test
@@ -84,8 +84,8 @@ public class AutoShutterTest {
         turnThePage();
         assertEquals("the same page again", AutoShutter.TAKEN, hold(1, 3));
         // closer, in other light, a little to the side
-        byte[] closer = page(1, 14, 12, 208, 289, 0.8f);
-        for (int k = 0; k < 60; k++) look(closer, outline(14, 12, 208, 289), 0.01f, true);
+        byte[] closer = page(1, 8, 8, 224, 302, 0.8f);
+        for (int k = 0; k < 60; k++) look(closer, outline(8, 8, 224, 302), 0.01f, true);
         assertEquals("never twice", 1, photos);
     }
 
@@ -100,12 +100,12 @@ public class AutoShutterTest {
     @Test
     public void nothingIsTakenWhileThePageOrThePhoneMovesOrTheLensIsAtWork() {
         for (int k = 0; k < 60; k++) {
-            float left = 30 + 12 * (float) Math.sin(k * LOOK * 4);
-            look(page(1, left, 30, 180, 250, 1), outline(left, 30, 180, 250), 0.01f, true);
+            float left = 16 + 12 * (float) Math.sin(k * LOOK * 4);
+            look(page(1, left, 20, 206, 278, 1), outline(left, 20, 206, 278), 0.01f, true);
         }
         assertEquals("a page that slides about", 0, photos);
-        byte[] still = page(1, 30, 30, 180, 250, 1);
-        float[] seen = outline(30, 30, 180, 250);
+        byte[] still = page(1, 16, 20, 206, 278, 1);
+        float[] seen = outline(16, 20, 206, 278);
         for (int k = 0; k < 6; k++) look(still, seen, 0.3f, true);   // (a moment, which only holds the wait up)
         for (int k = 0; k < 40; k++) assertEquals("a phone that turns", AutoShutter.MOVING, look(still, seen, 0.3f, true));
         for (int k = 0; k < 40; k++) assertEquals("the lens at work", AutoShutter.FOCUSING, look(still, seen, 0.01f, false));
@@ -116,8 +116,8 @@ public class AutoShutterTest {
 
     @Test
     public void aPhotoWaitsForACalmMomentButNotForEver() {
-        byte[] still = page(1, 30, 30, 180, 250, 1);
-        float[] seen = outline(30, 30, 180, 250);
+        byte[] still = page(1, 16, 20, 206, 278, 1);
+        float[] seen = outline(16, 20, 206, 278);
         for (int k = 0; k < 24; k++) look(still, seen, 0.09f, true);   // (a hand that trembles)
         assertEquals("waits", 0, photos);
         for (int k = 0; k < 14; k++) look(still, seen, 0.09f, true);
@@ -126,9 +126,9 @@ public class AutoShutterTest {
 
     @Test
     public void aSideThatIsHardToReadDoesNotHoldThePhotoUp() {
-        byte[] still = page(1, 30, 30, 180, 250, 1);
+        byte[] still = page(1, 16, 20, 206, 278, 1);
         // the right side read now here, now 7 pixels farther out, and at one look on the picture's rim
-        for (int k = 0; k < 20; k++) look(still, outline(30, 30, k == 7 ? 210 : k % 2 == 0 ? 180 : 187, 250), 0.01f, true);
+        for (int k = 0; k < 20; k++) look(still, outline(16, 20, k == 7 ? 224 : k % 2 == 0 ? 206 : 213, 278), 0.01f, true);
         assertEquals(1, photos);
     }
 
@@ -138,8 +138,8 @@ public class AutoShutterTest {
         turnThePage();
         hold(2, 0.3);
         assertEquals("not yet", 1, photos);
-        byte[] still = page(2, 30, 30, 180, 250, 1);
-        float[] seen = outline(30, 30, 180, 250);
+        byte[] still = page(2, 16, 20, 206, 278, 1);
+        float[] seen = outline(16, 20, 206, 278);
         for (int k = 0; k < 3; k++) look(still, seen, 0.2f, true);
         assertEquals("nothing is taken while it moves", 1, photos);
         hold(2, 0.2);
@@ -148,17 +148,57 @@ public class AutoShutterTest {
 
     @Test
     public void itSaysWhatIsWrongWithThePicture() {
-        assertEquals("no page", AutoShutter.LOOKING, look(page(1, 30, 30, 180, 250, 1), null, 0, true));
-        assertEquals("cut on one side", AutoShutter.CUT, look(page(1, -20, 30, 180, 250, 1), outline(-20, 30, 180, 250), 0, true));
+        assertEquals("no page", AutoShutter.LOOKING, look(page(1, 16, 20, 206, 278, 1), null, 0, true));
+        assertEquals("cut on one side", AutoShutter.CUT, look(page(1, -20, 20, 206, 278, 1), outline(-20, 20, 206, 278), 0, true));
         assertEquals("far away", AutoShutter.FAR, look(page(1, 80, 100, 80, 110, 1), outline(80, 100, 80, 110), 0, true));
-        assertEquals("dark", AutoShutter.DARK, look(page(1, 30, 30, 180, 250, 0.35f), outline(30, 30, 180, 250), 0, true));
+        assertEquals("dark", AutoShutter.DARK, look(page(1, 16, 20, 206, 278, 0.35f), outline(16, 20, 206, 278), 0, true));
         assertEquals(0, photos);
+    }
+
+    // So many looks at a page of this size in the picture's middle.
+    private int size(int which, float wide, float high, int looks) {
+        float left = (W - wide) / 2, top = (H - high) / 2;
+        byte[] gray = page(which, left, top, wide, high, 1);
+        int says = -1;
+        for (int k = 0; k < looks; k++) says = look(gray, outline(left, top, wide, high), 0.01f, true);
+        return says;
+    }
+
+    @Test
+    public void aPageIsTakenOnlyOnceItFillsThePicture() {
+        assertEquals("too small, however long it is held", AutoShutter.FAR, size(1, 192, 256, 80));
+        assertEquals(0, photos);
+        size(1, 208, 278, 20);
+        assertEquals("closer, it takes itself", 1, photos);
+    }
+
+    @Test
+    public void aSidewaysPageFillsThePictureAcross() {
+        size(1, 210, 150, 20);
+        assertEquals(1, photos);
+    }
+
+    @Test
+    public void aHandThatDrawsBackALittleDoesNotStartTheWaitOver() {
+        size(1, 206, 270, 6);
+        size(1, 200, 264, 14);
+        assertEquals(1, photos);
+    }
+
+    @Test
+    public void aPageThatHasItsPhotoIsNotAskedToComeCloserAgain() {
+        hold(1, 1.5);
+        turnThePage();
+        assertEquals("the same page from farther away", AutoShutter.TAKEN, size(1, 170, 230, 20));
+        turnThePage();
+        assertEquals("another page is", AutoShutter.FAR, size(2, 170, 230, 20));
+        assertEquals(1, photos);
     }
 
     @Test
     public void aLookWithoutThePageDoesNotStartTheWaitOver() {
         hold(1, 0.4);
-        assertEquals(AutoShutter.READY, look(page(1, 30, 30, 180, 250, 1), null, 0, true));
+        assertEquals(AutoShutter.READY, look(page(1, 16, 20, 206, 278, 1), null, 0, true));
         assertTrue("but no photo is taken at such a look", auto.filled() < 1);
         hold(1, 0.45);
         assertEquals(1, photos);

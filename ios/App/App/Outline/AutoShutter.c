@@ -14,7 +14,8 @@
 #define LENS 0.72f        // how far the picture moves for a turn of one radian
 #define RIM 0.015f        // of the picture: this near its rim is on it
 #define CUT_OFF 0.35f     // of a side's points on the rim: the picture cuts the page there
-#define SMALL 0.3f        // of the picture: a page should cover more
+#define FILLS 0.85f       // of the picture's width or height: a page that reaches so far fills it...
+#define STILL_FILLS 0.82f // ...and goes on filling it down to this
 #define DIM 95.0f         // of 255: paper darker than this makes a poor photo
 #define HAPPENED 0.07f    // of its brightness: the picture changes by more than this when a page is turned or the device goes elsewhere
 #define ALIKE 0.5f        // the same page's print
@@ -38,7 +39,7 @@ struct AutoShutter {
     float pictures[KEPT][COARSE * COARSE];
     int newest, looks;
     double seen_at, ready_at, held;            // (held: seconds that nothing was in the way, up to the look at ready_at)
-    bool still, there;
+    bool still, there, fills;
     int state;
     float filled;
     float page[ALL];                           // the page last seen: its cells as they are
@@ -126,13 +127,16 @@ static bool is_cut(const float *outline) {
     return false;
 }
 
-static float area_of(const float *outline) {
-    double sum = 0;
+// How far the page reaches across the picture or down it, whichever is more: coming closer, it meets the rim there first.
+static float reach_of(const float *outline) {
+    float left = 1, right = 0, top = 1, foot = 0;
     for (int p = 0; p < POINTS; p++) {
-        int a = 2 * p, b = 2 * ((p + 1) % POINTS);
-        sum += (double) outline[a] * outline[b + 1] - (double) outline[b] * outline[a + 1];
+        left = least(left, outline[2 * p]);
+        right = most(right, outline[2 * p]);
+        top = least(top, outline[2 * p + 1]);
+        foot = most(foot, outline[2 * p + 1]);
     }
-    return (float) (fabs(sum) / 2);
+    return most(right - left, foot - top);
 }
 
 static int by_size(const void *one, const void *other) {
@@ -278,6 +282,7 @@ int auto_shutter_next(AutoShutter *a, const uint8_t *gray, int width, int height
             return a->state;
         }
         a->there = false;
+        a->fills = false;
         a->happened = true;
         return waits(a, AUTO_LOOKING);
     }
@@ -285,12 +290,17 @@ int auto_shutter_next(AutoShutter *a, const uint8_t *gray, int width, int height
     a->seen_at = time;
     if (a->locked && !a->happened) return waits(a, AUTO_TAKEN);
     if (is_cut(seen)) return holds_up(a, AUTO_CUT, time);
-    if (area_of(seen) < SMALL) return holds_up(a, AUTO_FAR, time);
+    a->fills = reach_of(seen) >= (a->fills ? STILL_FILLS : FILLS);
     cells_of(a, gray, seen, a->page);
     a->has_page = true;
-    if (paper(a->page) < DIM) return holds_up(a, AUTO_DARK, time);
     float speed = most(then >= 0 && time - a->times[then] <= AGO + GONE ? speed_of(a, seen, a->outlines[then], time - a->times[then]) : 9, LENS * turning);
     bool moves = speed > STILL;
+    // (one that has its photo already isn't asked to come closer again)
+    if (!a->fills) {
+        if (!a->locked) return holds_up(a, AUTO_FAR, time);
+        return moves ? holds_up(a, AUTO_TAKEN, time) : waits(a, is_taken(a) ? AUTO_TAKEN : AUTO_FAR);
+    }
+    if (paper(a->page) < DIM) return holds_up(a, AUTO_DARK, time);
     // (a page in motion is not compared: its print is blurred; and it is taken for the one that has its photo until it lies still)
     if (moves) return holds_up(a, a->locked ? AUTO_TAKEN : AUTO_MOVING, time);
     if (a->locked && is_taken(a)) return waits(a, AUTO_TAKEN);

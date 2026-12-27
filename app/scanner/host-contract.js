@@ -58,9 +58,9 @@
 //                          testBuild (true in a test build of a native app: the screen then says how long
 //                            each photo took; optional),
 //                          watch(heard) for a camera that looks for the page itself (a native one: it draws the
-//                            outline too): heard({ waitsFor }) says what stands in the way of a photo each time
-//                            that changes ('looking', 'taken', 'cut', 'far', 'dark', 'moving', 'focusing',
-//                            'ready'), heard({ now: true }) that a photo may take itself (optional),
+//                            outline too; the screen adds the corner marks): heard({ waitsFor }) says what stands
+//                            in the way of a photo each time that changes ('looking', 'taken', 'cut', 'far' (the
+//                            page doesn't fill the picture), 'dark', 'moving', 'focusing', 'ready'), heard({ now: true }) that a photo may take itself (optional),
 //                          (A phone's native camera keeps the screen upright. Its host puts data-camera-held="left" or
 //                            "right" on the page's root while the phone is held with its top to the left or right, and
 //                            scanner.css turns each button where it stands.)

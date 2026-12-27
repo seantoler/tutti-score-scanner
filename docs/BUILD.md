@@ -313,3 +313,12 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 - **Flat above a page** gravity says nothing about which way a phone is turned, so the gyroscope tells how far it has been turned since it was last held up. A photo is kept that same way up. A phone that isn't being turned is held as before, however its readings drift. If it is ever wrong, holding the phone up for a moment puts it right.
 - **An iPad** (and an Android tablet) keeps its own sideways screen, unchanged: drawn as it is in Doop frame 7i.
 - **For Sean to try:** turn the phone above a wide book, both ways, held up and flat: do the buttons follow at once, and never turn by themselves?
+
+## Corner marks to fill with the page (Dec 26, 2026)
+
+- Sean asked for a way to encourage people to fill the picture: a larger page is sharper, and its edges are easier to find. Doop frame 7j, approved the same day.
+- **Built** in the Android app and the iPhone and iPad app. Four corner marks stand on the camera's picture. While the page is too small they are white, the screen says "Move closer" and Auto waits. Once the page fills them they turn green and Auto goes on as before. The round button always takes a photo.
+- **When is it large enough?** When the page reaches across 85 in 100 of the picture's width or height, whichever is more (a page wider than tall meets the picture's sides first). It then counts as large enough down to 82, so a trembling hand doesn't make the marks flicker. (`AutoShutter.java`, `AutoShutter.c`; before, 30 in 100 of the picture's area was enough.)
+- **Why 85:** measured on Sean's photos of Dec 24 to 26. On the Pixel 6 his pages reached 67 to 87, about 250 dots an inch at 72 for a 9-inch page, where the finished page has 300. On the iPad they reached 74 to 96. So it can be done by hand, and at 85 a 9-inch page has about 290.
+- A page that has its photo already isn't asked to come closer again.
+- **For Sean to try:** do the marks turn green at the right moment, and is Auto still easy to set off, also with a right-hand page and on the iPad?

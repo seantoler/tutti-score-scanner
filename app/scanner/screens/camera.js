@@ -30,7 +30,8 @@
 //     waits until the picture has changed (the page was turned).
 // In the Android app and the iPhone and iPad app the camera itself looks for the page, many times a second, and draws the outline
 // and its filling; it says what stands in the way and when a photo may take itself (host-contract.js, watch), and never takes the
-// same page twice by itself. The words and the Auto button are the same.
+// same page twice by itself. The words and the Auto button are the same. There, four corner marks on the picture show how large
+// the page should be (Doop frame 7j): white while it is too small ("Move closer", and Auto waits), green once it fills them.
 // The round button always takes a photo, whatever the messages say.
 // Tapping the picture focuses the camera there, where the camera can
 // (host.openCamera's focusAt); a ring shows the spot.
@@ -85,11 +86,30 @@ const WAITS_FOR = {
   focusing: ['Focusing…', 'problem'],
 };
 
+// While it waits for one of these, the page doesn't fill the picture (or isn't whole in it): the corner marks stay white.
+const TOO_SMALL_OR_NOT_WHOLE = ['looking', 'cut', 'far'];
+
 const SVG = 'http://www.w3.org/2000/svg';
 function drawn(tag, className) {
   const made = document.createElementNS(SVG, tag);
   if (className) made.setAttribute('class', className);
   return made;
+}
+
+// The four corner marks, each an angle drawn twice: a dark edge under a light line, to show on paper and table alike.
+function cornerMarks() {
+  return ['top-left', 'top-right', 'foot-right', 'foot-left'].map((corner) => {
+    const mark = drawn('svg', 'scanner-camera-mark');
+    mark.dataset.corner = corner;
+    mark.setAttribute('viewBox', '0 0 46 46');
+    mark.setAttribute('aria-hidden', 'true');
+    for (const line of ['scanner-camera-mark-edge', 'scanner-camera-mark-line']) {
+      const angle = drawn('path', line);
+      angle.setAttribute('d', 'M42 4H4V42');
+      mark.append(angle);
+    }
+    return mark;
+  });
 }
 
 function newId() {
@@ -412,6 +432,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   let waitsFor = null;
   function sayWhatItWaitsFor() {
     if (closed || !waitsFor) return;
+    frame.dataset.fills = TOO_SMALL_OR_NOT_WHOLE.includes(waitsFor) ? 'no' : 'yes';
     if (taking) say('', 'taken');
     else if (waitsFor === 'ready') say(autoCapture ? 'Hold still…' : 'Ready', 'ready');
     else if (waitsFor === 'taken') say(pageTaken(), 'taken');
@@ -600,6 +621,8 @@ export function cameraScreen({ host, address, signal, cleaner }) {
         looking = setInterval(look, LOOK_EVERY);
       } else if (camera.watch) {
         auto.hidden = false;
+        overlay.after(...cornerMarks());
+        if (!retakeId) tip.textContent = 'Fill the corner marks with the page. Fingers on the edges are fine.';
         camera.watch(hearCamera);
         camera.auto(autoCapture);
       }
