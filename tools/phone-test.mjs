@@ -310,6 +310,6 @@ await tryTheCamera();
 await tryTheViewer();
 await tryTheFlattener();
 socket.close();
-try { console.log(adb('logcat -d -s ScannerCamera:* AndroidRuntime:E Capacitor/Console:E')); } catch { /* (no log) */ }
+try { console.log(adb('logcat -d -s ScannerCamera:* Flattener:* litert:* tflite:* AndroidRuntime:E Capacitor/Console:E')); } catch { /* (no log) */ }
 console.log(failed ? `${failed} not right.` : 'All right.');
 process.exit(failed ? 1 : 0);
