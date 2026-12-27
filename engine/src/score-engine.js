@@ -153,6 +153,8 @@ const SIDE_SHARE = 22 / 675, END_SHARE = 6 / 900;
 // A thick dark thing beside the music that fills less than this share of the box round it is broken up inside: a QR code (about
 // half; a punched hole, a full round, fills 0.78).
 const BROKEN_UP = 0.68;
+const HOLE = 0.25;           // inches: a punched hole across
+const NOT_ROUND = 1.6;       // a thing smaller than a hole and this many times as long as it is wide is no hole: a small icon (a loudspeaker)
 const SMALLEST_HOLE = 0.16;   // inches: a full thing smaller than this is no punched hole (a quarter inch) either, but a QR code's corner
 // How far past the paper's edge or the fold (a share of the photo's width) a colored thing must reach to be taken
 // for a hand: well past the few pixels by which an edge is found.
@@ -722,7 +724,8 @@ function flattenPage(src, opt, log) {
       const [bx0, by0, bx1, by1] = dark.boxes[k], near = 3;
       if (bx0 <= near || by0 <= near || bx1 >= OW - 1 - near || by1 >= HT - 1 - near) return 0;
       for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) if (dark.lab[y * OW + x] === k && (bad[y * OW + x - near] || bad[y * OW + x + near] || bad[(y - near) * OW + x] || bad[(y + near) * OW + x])) return 0;
-      if (Math.max(bx1 - bx0, by1 - by0) < SMALLEST_HOLE * DPI) return 1;
+      const long = Math.max(bx1 - bx0, by1 - by0), short = Math.min(bx1 - bx0, by1 - by0);
+      if (long < SMALLEST_HOLE * DPI || (long < HOLE * DPI && long > NOT_ROUND * short)) return 1;
       // (the box round its thick parts: a punched hole's torn threads don't count)
       let tx0 = OW, ty0 = HT, tx1 = 0, ty1 = 0, filled = 0;
       for (let y = by0; y <= by1; y++) for (let x = bx0; x <= bx1; x++) if (core[y * OW + x] && dark.lab[y * OW + x] === k) { tx0 = Math.min(tx0, x); tx1 = Math.max(tx1, x); ty0 = Math.min(ty0, y); ty1 = Math.max(ty1, y); }
@@ -803,16 +806,18 @@ function flattenPage(src, opt, log) {
     const mk = below(v, 200), firstMark = mk.indexOf(1), firstRow = firstMark < 0 ? HT : (firstMark / OW) | 0, lastRow = firstMark < 0 ? -1 : (mk.lastIndexOf(1) / OW) | 0;
     const E = components(mk, OW, HT), edge = Math.round(0.4 * DPI);
     const wipe = k => { const [bx0, by0, bx1, by1] = E.boxes[k]; for (let y = by0; y <= by1; y++) for (let i = y * OW + bx0, last = y * OW + bx1; i <= last; i++) if (E.lab[i] === k) v[i] = 255; };
+    const isGray = k => { const [bx0, by0, bx1, by1] = E.boxes[k]; let sum = 0; for (let y = by0; y <= by1; y++) for (let i = y * OW + bx0, last = y * OW + bx1; i <= last; i++) if (E.lab[i] === k) sum += v[i]; return sum / E.areas[k] >= 140; };
     const wiped = new Set(marksAlongEdge(E, bad, OW, HT));
     for (const k of wiped) wipe(k);   // slivers of the paper's own edge (edge-marks.js)
     for (let k = 1; k <= E.n; k++) {
       const [bx0, by0, bx1, by1] = E.boxes[k];
       if (!(bx1 < edge || bx0 >= OW - edge || by1 < firstRow + edge || by0 > lastRow - edge)) continue;
-      let sum = 0; for (let y = by0; y <= by1; y++) for (let i = y * OW + bx0, last = y * OW + bx1; i <= last; i++) if (E.lab[i] === k) sum += v[i];
-      const gray = sum / E.areas[k] >= 140, atSide = bx0 <= 2 || bx1 >= OW - 3;
+      const gray = isGray(k), atSide = bx0 <= 2 || bx1 >= OW - 3;
       // (at a fold the page ends close beside the print: a pale mark there that stands next to a letter, on its line, is the
       // end of a word that runs into the shade, not a fingertip)
       if (gray && !atSide && ((endsAtFold.left && bx1 < edge) || (endsAtFold.right && bx0 >= OW - edge)) && nextToLetter(E, k, wiped)) continue;
+      // (in the head or foot of the page, one that stands next to a letter as dark as print is a small icon in a light color)
+      if (gray && bx0 >= edge && bx1 < OW - edge && nextToLetter(E, k, { has: isGray })) continue;
       // (what touches the very top or foot of the picture and ends right there, wider than a letter: the table past the paper,
       // smeared by the model)
       const atEnd = bx1 - bx0 >= 0.3 * DPI && ((by0 <= 2 && by1 < edge / 2) || (by1 >= HT - 3 && by0 >= HT - edge / 2));
@@ -1305,7 +1310,7 @@ function regionsOnSheet(pg, PW, PH) {
       const from = sy * region.w + sx, to = ry * w + rx;
       rgb[to * 3] = region.rgb[from * 3]; rgb[to * 3 + 1] = region.rgb[from * 3 + 1]; rgb[to * 3 + 2] = region.rgb[from * 3 + 2]; alpha[to] = region.alpha[from];
     }
-    return { x, y, w, h, rgb, alpha };
+    return { x, y, w, h, rgb, alpha, ink: region.ink };
   });
 }
 

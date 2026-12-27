@@ -189,7 +189,7 @@ test('color regions packed into one run of bytes come back as they were', () => 
   ];
   const packed = packRegions(regions);
   assert.equal(packed.bytes.length, 3 * 2 * 4 + 1 * 4 * 4);
-  assert.deepEqual(packed.list, [{ x: 10, y: 20, w: 3, h: 2, lightTint: true }, { x: 7, y: 1, w: 1, h: 4, lightTint: false }]);
+  assert.deepEqual(packed.list, [{ x: 10, y: 20, w: 3, h: 2, lightTint: true, ink: false }, { x: 7, y: 1, w: 1, h: 4, lightTint: false, ink: false }]);
   // (through a copy of the bytes, as when they have been kept in a file)
   const back = unpackRegions(JSON.parse(JSON.stringify(packed.list)), new Uint8Array(packed.bytes.buffer.slice(0)));
   back.forEach((region, i) => { assert.deepEqual([...region.rgb], [...regions[i].rgb]); assert.deepEqual([...region.alpha], [...regions[i].alpha]); assert.equal(region.x, regions[i].x); assert.equal(region.h, regions[i].h); });
@@ -273,4 +273,40 @@ test('a picture printed near the fold is kept, not joined to the shading down th
   });
   const color = printedColor({ ...page, paperSides: ['right'] });
   assert.ok(color && color.found.some(group => group.print && 4 * group.box[0] > 900 && 4 * group.box[1] < 200), `the picture by the fold: ${JSON.stringify(color && color.found)}`);
+});
+
+/* Colored print without area to it (colored-strokes.js). */
+// a made-up letter: an "n" of strokes `thick` pixels wide, 40 tall
+const letter = (set, x, y, share, thick = 6) => { box(set, x, y, x + thick, y + 40, share); box(set, x + 24, y, x + 24 + thick, y + 40, share); box(set, x, y, x + 24, y + thick, share); };
+const BLUE = [0.35, 0.4, 0.72], BLACK = [0.14, 0.12, 0.11];
+
+test('a thin letter printed in color keeps its color, and the black letters beside it stay black', () => {
+  const page = madeUpPage(({ set }) => {
+    for (let k = 0; k < 12; k++) letter(set, 200 + k * 60, 1520 - 40, k === 5 ? BLUE : BLACK);
+    box(set, 200 + 5 * 60 + 40, 1500, 200 + 5 * 60 + 43, 1505, BLUE);   // a speck of the same ink beside it
+  });
+  const found = printedColor(page);
+  assert.equal(found.regions.length, 2); assert.equal(found.regions.every(region => region.ink), true);
+  const colored = layColorOver(page.gray, WIDTH, HEIGHT, found.regions), [r, g, b] = pixel(colored, 200 + 5 * 60 + 2, 1500);
+  assert.equal(b - r > 60 && b - g > 50, true, `the letter should be blue: ${[r, g, b]}`);
+  assert.deepEqual(pixel(colored, 200 + 4 * 60 + 2, 1500), [0, 0, 0]);
+  // its shape is the page's own: nothing is colored where the page is white
+  for (let i = 0; i < WIDTH * HEIGHT; i++) if (page.gray[i] === 255 && colored[i * 3] !== 255) assert.fail('color outside the print');
+  // for a black-and-white print it is black, as on the gray page
+  assert.equal(Buffer.compare(tintsAsPaper(page.gray, WIDTH, HEIGHT, found.regions), page.gray), 0);
+  // and what it is stays with it when the regions are kept in a file
+  const packed = packRegions(found.regions); assert.equal(unpackRegions(packed.list, packed.bytes).every(region => region.ink), true);
+});
+test('black letters whose photo leans a little to one color are black: the page\'s own print says what black is', () => {
+  assert.equal(printedColor(madeUpPage(({ set }) => { for (let k = 0; k < 14; k++) letter(set, 200 + k * 60, 1480, [0.30, 0.26, 0.22]); })) === null, true);
+});
+test('a black word on a tint stays black, and a colored letter only half on it is colored whole', () => {
+  const page = madeUpPage(({ set }) => {
+    for (let k = 0; k < 12; k++) letter(set, 200 + k * 60, 1480, BLACK);
+    box(set, 400, 420, 800, 620, [0.95, 0.85, 0.55]);
+    letter(set, 500, 500, BLACK); letter(set, 780, 500, BLUE);
+  });
+  const found = printedColor(page), colored = layColorOver(page.gray, WIDTH, HEIGHT, found.regions);
+  assert.equal(Math.max(...pixel(colored, 503, 520)) < 60, true, 'the black letter on the tint');
+  const [r, , b] = pixel(colored, 780 + 26, 520); assert.equal(b - r > 50, true, 'the half of the letter past the tint');
 });

@@ -143,3 +143,20 @@ test('gray scraps and dark bits at the very edge of the sheet go, but black prin
   assert.equal(darkIn(smudgeOnly, 20, 70), 0, 'the gray scrap should be gone');
   assert.equal(darkIn(sheet, sheet.width - 45, sheet.width), 0, 'the dark bit at the side should be gone');
 });
+
+test('small icons in the foot of the page stay: one in a pale color beside a word, and one near the side that is no punched hole', () => {
+  const INK = [25, 25, 25], PALE = [165, 165, 165];
+  const sheet = sheetOnly(fakePhoto({ staves: 8 })), foot = sheet.height - 60;
+  paintBox(sheet, 700, foot - 36, 706, foot, PALE); paintBox(sheet, 724, foot - 36, 730, foot, PALE); paintBox(sheet, 700, foot - 36, 730, foot - 30, PALE);   // the pale icon
+  for (const x of [742, 762, 782]) paintBox(sheet, x, foot - 34, x + 8, foot, INK);   // the word it stands beside
+  const side = Math.round(sheet.width * 0.03); paintBox(sheet, side, foot - 56, side + 26, foot, INK);   // a solid icon twice as tall as wide
+  const lone = sheetOnly(fakePhoto({ staves: 8 })); paintBox(lone, 700, foot - 36, 730, foot, PALE);   // a smudge that stands alone
+  const darkIn = (picture, x0, x1) => {
+    const [page] = processImage(picture.rgba, picture.width, picture.height, { profile: 'phone', parts: [[0, 1]], eraseColor: true, pageW: 9, pageH: 12, preflattened: true });
+    assert.equal(page.error, undefined, `the engine gave up: ${page.error}`);
+    const scale = page.W / picture.width; let dark = 0;
+    for (let y = Math.round((foot - 60) * scale); y < page.H; y++) for (let x = Math.round(x0 * scale); x < Math.round(x1 * scale); x++) if (page.buf[y * page.W + x] < 200) dark++;
+    return dark;
+  };
+  assert.deepEqual([darkIn(sheet, 698, 732) > 100, darkIn(sheet, side - 2, side + 28) > 400, darkIn(lone, 698, 732) > 100], [true, true, false]);
+});
