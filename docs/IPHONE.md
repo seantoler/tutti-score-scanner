@@ -33,6 +33,7 @@ The web page's camera screen is the same as on Android and asks the same things 
 | `Camera/PageCorners.c` | The page-corner model |
 | `Camera/HeldWay.swift` | Which way an iPhone is held, also flat above a page: its screen stays upright and the page turns its buttons (Doop frame 7h). The Android app's `HeldWay.kt`: change both or neither |
 | `Camera/OutlineView.swift`, `LevelView.swift` | Draw the outline and the crosses |
+| `Flattener/FlattenerPlugin.swift`, `Flattener.c` | Runs the page-flattening model on the device's own fast cores while a page is cleaned; inside the web view it gets only one, and is many times slower |
 | `Outline/*.c` | Follow the page's edges, keep the outline calm, glide it between looks, and say when a photo may take itself (`AutoShutter.c`) |
 
 - **The outline is the Android app's, carried over into C.** Swift can call C as it is, and C can be tried on any computer. `node tools/outline-same.mjs` gives both the same frames and compares every answer; GitHub runs it on every push. On 4,846 frames of Sean's own clips not one number differed (Dec 24, 2026). Change both or neither.

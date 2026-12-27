@@ -31,6 +31,8 @@
 		7A5C0002000000000008A001 /* LevelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000008B001 /* LevelView.swift */; };
 		7A5C0002000000000009A001 /* OutlineView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000009B001 /* OutlineView.swift */; };
 		7A5C000200000000000AA001 /* PageCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000AB001 /* PageCamera.swift */; };
+		7A5C0004000000000001A001 /* Flattener.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0004000000000001B001 /* Flattener.c */; };
+		7A5C0004000000000002A001 /* FlattenerPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0004000000000002B001 /* FlattenerPlugin.swift */; };
 		7A5C000200000000000BA001 /* PageCorners.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000BB001 /* PageCorners.c */; };
 		7A5C000200000000000CA001 /* PageLooker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000CB001 /* PageLooker.swift */; };
 		7A5C000200000000000DA001 /* PhotoTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000DB001 /* PhotoTurn.swift */; };
@@ -90,6 +92,9 @@
 		7A5C0003000000000000B001 /* CameraNumbersTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraNumbersTest.swift; sourceTree = "<group>"; };
 		7A5C0003000000000000B002 /* App-Bridging-Header.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = "App-Bridging-Header.h"; sourceTree = "<group>"; };
 		7A5C0003000000000000B003 /* onnxruntime.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = onnxruntime.xcframework; sourceTree = "<group>"; };
+		7A5C0004000000000001B001 /* Flattener.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = Flattener.c; sourceTree = "<group>"; };
+		7A5C0004000000000002B001 /* FlattenerPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlattenerPlugin.swift; sourceTree = "<group>"; };
+		7A5C0004000000000003B001 /* Flattener.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Flattener.h; sourceTree = "<group>"; };
 		7A5C0003000000000000B004 /* PageCorners.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = PageCorners.h; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -143,6 +148,7 @@
 				7A5C0001000000000000B001 /* HandOverPlugin.swift */,
 				7A5C0003000000000000B002 /* App-Bridging-Header.h */,
 				7A5C0003000000000000E002 /* Camera */,
+				7A5C0004000000000000E001 /* Flattener */,
 				7A5C0003000000000000E001 /* Outline */,
 				7A5C0001000000000000B002 /* PrivacyInfo.xcprivacy */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
@@ -161,6 +167,16 @@
 				7A5C0003000000000000B001 /* CameraNumbersTest.swift */,
 			);
 			path = AppTests;
+			sourceTree = "<group>";
+		};
+		7A5C0004000000000000E001 /* Flattener */ = {
+			isa = PBXGroup;
+			children = (
+				7A5C0004000000000001B001 /* Flattener.c */,
+				7A5C0004000000000003B001 /* Flattener.h */,
+				7A5C0004000000000002B001 /* FlattenerPlugin.swift */,
+			);
+			path = Flattener;
 			sourceTree = "<group>";
 		};
 		7A5C0003000000000000E001 /* Outline */ = {
@@ -316,6 +332,8 @@
 				7A5C0002000000000009A001 /* OutlineView.swift in Sources */,
 				7A5C000200000000000AA001 /* PageCamera.swift in Sources */,
 				7A5C000200000000000BA001 /* PageCorners.c in Sources */,
+				7A5C0004000000000001A001 /* Flattener.c in Sources */,
+				7A5C0004000000000002A001 /* FlattenerPlugin.swift in Sources */,
 				7A5C000200000000000CA001 /* PageLooker.swift in Sources */,
 				7A5C000200000000000DA001 /* PhotoTurn.swift in Sources */,
 				7A5C000300000000000DA001 /* HeldWay.swift in Sources */,
