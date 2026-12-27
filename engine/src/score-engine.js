@@ -1081,12 +1081,12 @@ function findRuns(col, w) {
 // and ends. The start holds the clef and key signature, so more ink sits just
 // inside it than just inside the end. Each staff votes and the answer is the
 // median, so a few staves spoiled by a shadow, a finger or the next page
-// can't overturn the rest. Returns { score, staves, start, end }: score is
+// can't overturn the rest. Returns { score, staves, found, start, end }: found is how many staves there are, staves how many of them say plainly; score is
 // the median of log(start ink / end ink), above 0 for upright; start and end
 // are the median x where the staves begin and stop.
 function readStaves(S, a, b, useInk) {
   const { ink, hl, w: W, h: H, d } = S;
-  if (d < 3) return { score: 0, staves: 0 };
+  if (d < 3) return { score: 0, staves: 0, found: 0 };
   const mid = Math.round((a + b) / 2), half = Math.max(8, Math.round((b - a) / 10));
   // 1. line rows in the middle strip: rows where most of the strip is line
   // (with useInk, a row also counts where most of the strip is ink: a faint
@@ -1142,11 +1142,11 @@ function readStaves(S, a, b, useInk) {
     votes.push(Math.log((start + 1) / (end + 1))); starts.push(x0); ends.push(x1);
 
   }
-  if (!votes.length) return { score: 0, staves: 0 };
+  if (!votes.length) return { score: 0, staves: 0, found: 0 };
   // A staff votes only when its evidence is clear; the score is the share of
   // clear votes for upright minus those for upside down (-1 to 1).
   const up = votes.filter(v => v > 0.3).length, down = votes.filter(v => v < -0.3).length;
-  return { score: up + down ? (up - down) / (up + down) : 0, staves: up + down, start: median(starts), end: median(ends) };
+  return { score: up + down ? (up - down) / (up + down) : 0, staves: up + down, found: votes.length, start: median(starts), end: median(ends) };
 }
 // Reads the staves with long-line pixels; on a page of faint lines, where
 // that finds few staves, it reads them again counting broken lines too. Dense
@@ -1156,6 +1156,8 @@ function whichWayUp(S, a, b) {
   const strict = readStaves(S, a, b, false), loose = readStaves(S, a, b, true);
   return loose.staves > strict.staves ? loose : strict;
 }
+// How many staves (five evenly spaced lines, followed over at least half the band) lie in a band of columns.
+const stavesIn = (S, a, b) => Math.max(readStaves(S, a, b, false).found, readStaves(S, a, b, true).found);
 // The same question of a small copy of a finished page, whose staves run across it (way-up.js): { score, staves } as readStaves has them.
 function stavesSay(rgba, w, h) {
   const inkWas = INK_T; INK_T = 215;
@@ -1164,6 +1166,7 @@ function stavesSay(rgba, w, h) {
   return said;
 }
 const FEW_STAVES = 4;
+const STAVES_ON_A_PAGE = 3;   // of two pages side by side in one photo, each shows at least this many staves
 const PLAIN_WORDS = 11;   // notes taken for letters made up to 6 times as many chains along as across them; printed words lying on their side 22 times or more
 const ONE_WAY = 15;   // pages whose lines were no staves had 4 to 5 times as many one way as the other; the faint staves 71 times
 function detectLayout(rgba, w, h) {
@@ -1213,7 +1216,11 @@ function detectLayout(rgba, w, h) {
   // 4. one page, or a two-page spread
   const big = runs[0];
   const keep = runs.filter(r => r.m >= big.m * 0.45 && (r.b - r.a) >= (big.b - big.a) * 0.6).sort((p, q) => p.a - q.a);
-  const sel = keep.length >= 2 ? keep.slice(0, 2) : [big];
+  // (two pages only where both have staves. Dec 27, 2026: the striped staircase across p. 27 of the Primer book, on
+  // either side of a gap, passed for two bands of music, and the page came out in two halves: 0 to 2 staves on a side,
+  // where the two pages of a vocal score have 6 to 8. A photo wrongly cut can't be put together again; one left whole can.)
+  const pair = keep.slice(0, 2), twoPages = pair.length === 2 && pair.every(r => stavesIn(S, r.a, r.b) >= STAVES_ON_A_PAGE);
+  const sel = twoPages ? pair : [big];
   // widen each band to take in the margins, stopping halfway to the next band of music
   const all = runs.slice().sort((p, q) => p.a - q.a), parts = [];
   for (const r of sel) {

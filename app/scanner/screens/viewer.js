@@ -174,7 +174,18 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     return showsClean(page) ? `clean:${page.previewKey}` : `photo:${page.photoKey}:${page.rotation || 0}`;
   }
 
+  // The spinner over a photo that stands in for its page while that is being cleaned. (The words below the page say so too.)
+  function showSpinner(place, shown) {
+    const spinner = place.holder.querySelector('.scanner-viewer-spinner');
+    if (shown && !spinner) {
+      const made = element('span', 'scanner-viewer-spinner');
+      made.setAttribute('aria-hidden', 'true');
+      place.holder.append(made);
+    } else if (!shown && spinner) spinner.remove();
+  }
+
   async function fillPlace(place, page, itsNumber) {
+    showSpinner(place, shownKind === 'clean' && isWaiting(page));
     const clean = showsClean(page);
     const key = pictureKey(page);
     place.image.alt = clean ? `Page ${itsNumber}, cleaned` : `Page ${itsNumber}, photo`;
