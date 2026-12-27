@@ -111,6 +111,7 @@ class ScannerCameraPlugin : Plugin() {
     private var leaning: OrientationEventListener? = null
     private var holding: Holding? = null
     private var heldSaid = -1
+    private var up = 0   // (the turn that the page's buttons stand by: never upside down, as in standalone-host.js)
     private var orientationBefore = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private val shots = HashMap<Int, Shot>()
     private var nextShot = 1
@@ -147,6 +148,7 @@ class ScannerCameraPlugin : Plugin() {
         closing = false
         waitsFor = -1
         heldSaid = -1
+        up = 0
         // Photos the page never took (the app was closed at that moment): old ones go.
         val hourAgo = System.currentTimeMillis() - 3_600_000
         folder.listFiles()?.filter { it.lastModified() < hourAgo }?.forEach { it.delete() }
@@ -267,6 +269,7 @@ class ScannerCameraPlugin : Plugin() {
         capture?.targetRotation = turn
         if (!onAPhone || closing || turn == heldSaid) return
         heldSaid = turn
+        if (turn != Surface.ROTATION_180) up = turn
         notifyListeners("held", JSObject().put("turn", turn))
     }
 
@@ -291,7 +294,7 @@ class ScannerCameraPlugin : Plugin() {
 
     // A look is done: the outline is drawn, and the page is told what is new.
     private fun show(look: Look, outline: OutlineView) {
-        outline.show(look, if (auto) look.filled else 0f)
+        outline.show(look, if (auto) look.filled else 0f, up)
         if (looker == null || closing) return
         if (look.waitsFor != waitsFor) {
             waitsFor = look.waitsFor

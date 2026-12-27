@@ -293,6 +293,7 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 - Sean, Pixel 6: opened page 7 from the library and tapped Photo at once; nothing showed until he went to Cleaned and back.
 - **What could cause it:** the viewer turned the photos of seven pages upright all at once (the page on screen and three on each side, about 50 MB each while being turned), the page on screen in no particular order. If one failed, it was not tried again until the tab was changed. It couldn't be made to fail on the test computer, so this is the likely cause and not a proven one.
 - **Now** (`app/scanner/one-by-one.js`): one at a time, the page on screen first; one that fails is tried again, and if it still can't be shown the screen says so. In a browser slowed three times, the photo on screen came after 0.3 s instead of 1.5 s.
+- **Dec 27: found.** Sean's Pixel still stayed blank, for about 10 seconds, once he had opened a few pages. Leaving a page didn't stop the photos it had begun, so with every visit more of them stood in line, each needing about 50 MB. In a browser slowed six times, going in and out six times, the photo on screen came after 0.5 s at first and up to 1.8 s later on. Now leaving a page stops them, the copies already made are kept for the next visit, and a worker of its own makes them (`app/scanner/upright-photos.js`, `photo-worker.js`): 0.2 s the first time and at once after that. A photo that takes long says "Getting the photo…".
 
 ## Speed test 2 on the Pixel 6 (Dec 26, 2026)
 
@@ -322,3 +323,8 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 - **Why 85:** measured on Sean's photos of Dec 24 to 26. On the Pixel 6 his pages reached 67 to 87, about 250 dots an inch at 72 for a 9-inch page, where the finished page has 300. On the iPad they reached 74 to 96. So it can be done by hand, and at 85 a 9-inch page has about 290.
 - A page that has its photo already isn't asked to come closer again.
 - **For Sean to try:** do the marks turn green at the right moment, and is Auto still easy to set off, also with a right-hand page and on the iPad?
+
+## Sean's try of the sideways camera and the corner marks (Dec 27, 2026)
+
+- The marks and the outline work well once the page is lined up; the buttons turn right. His two Primer pages are the straightest yet of pages without staves, on both devices.
+- **Fixed:** on a phone held sideways the color that rises before a photo takes itself went on from the screen's foot, so it ran from right to left. It now rises from the side that is down (`PhotoTurn.filled`, in both apps).

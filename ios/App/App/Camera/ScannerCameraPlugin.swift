@@ -75,6 +75,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     private var photoTurn = 0
     private var way: HeldWay?   // (an iPhone's only)
     private var heldSaid = -1
+    private var up = 0   // (the turn that the page's buttons stand by: never upside down, as in standalone-host.js)
     private let motion = CMMotionManager()
     private let writer = DispatchQueue(label: "photo writing", qos: .userInitiated)
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("camera-photos", isDirectory: true)
@@ -132,6 +133,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         self.held = held
         clearOldPhotos()
         heldSaid = -1
+        up = 0
         way = isAPhone ? HeldWay(turn: page.window?.windowScene.map { CameraBox.turn(of: $0) } ?? 0) : nil
         stayUpright(true)
         let outline = Self.outline(from: call.getObject("outline")), level = Self.colors(from: call.getObject("colors")).map(LevelView.init(colors:))
@@ -176,7 +178,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
 
     // A look is done: the outline is drawn, and the page is told what is new.
     private func show(_ look: Look, _ outline: OutlineView) {
-        outline.show(look, filled: takesItself ? look.filled : 0)
+        outline.show(look, filled: takesItself ? look.filled : 0, turn: up)
         facts = look.facts
         guard let camera, !closing else { return }
         held.lens(rests: !camera.isFocusing)
@@ -224,6 +226,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         photoTurn = way.turn
         guard !closing, way.turn != heldSaid else { return }
         heldSaid = way.turn
+        if way.turn != 2 { up = way.turn }
         notifyListeners("held", data: ["turn": way.turn])
     }
 

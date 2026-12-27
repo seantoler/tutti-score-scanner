@@ -29,4 +29,13 @@ class PhotoTurnTest {
         assertEquals(1, PhotoTurn.of(315, 0, 1))
         assertEquals(0, PhotoTurn.of(45, 0, 0))
     }
+
+    @Test
+    fun thePageFillsFromTheSideThatIsDown() {
+        fun filled(turn: Int) = PhotoTurn.filled(10f, 20f, 110f, 220f, 0.25f, turn).toList()
+        assertEquals("upright", listOf(10f, 170f, 110f, 220f), filled(0))
+        assertEquals("its top to the left: the screen's left side is down", listOf(10f, 20f, 35f, 220f), filled(1))
+        assertEquals("upside down", listOf(10f, 20f, 110f, 70f), filled(2))
+        assertEquals("its top to the right", listOf(85f, 20f, 110f, 220f), filled(3))
+    }
 }

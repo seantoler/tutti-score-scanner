@@ -1,7 +1,7 @@
 // OutlineView.swift: the outline round the page, over the camera's picture and under the level guide (the Android app's
 // OutlineView.kt). It draws what PageLooker found at every refresh of the screen, gliding from one look to the next
 // (OutlineGlide.c), and stops drawing once nothing moves. Before a photo takes itself the page fills with color from its foot
-// up (Doop frame 7b). Colors and thickness come from the app's style sheet.
+// up (Doop frame 7b), also on an iPhone held sideways, whose screen doesn't turn. Colors and thickness come from the app's style sheet.
 
 import UIKit
 
@@ -11,7 +11,7 @@ final class OutlineView: UIView {
 
     private let glide = outline_glide_new()
     private let line = CAShapeLayer(), fill = CAShapeLayer(), risen = CALayer()   // (risen: the part of the page that the color has reached)
-    private var filled: Float = 0, filledAt = 0.0
+    private var filled: Float = 0, filledAt = 0.0, turn = 0
     private var refresh: CADisplayLink?
     private var picture = CGSize(width: 1, height: 1)
     private var drawn = [Float](repeating: 0, count: Int(OUTLINE_NUMBERS))
@@ -35,10 +35,12 @@ final class OutlineView: UIView {
 
     deinit { outline_glide_free(glide) }
 
-    /// A look is done; and how much of the page is to be filled, 0 to 1 (0 while Auto is off).
-    func show(_ look: Look, filled: Float) {
+    /// A look is done; and how much of the page is to be filled, 0 to 1 (0 while Auto is off). `turn`: which way up is, in
+    /// quarter turns (PhotoTurn).
+    func show(_ look: Look, filled: Float, turn: Int) {
         picture = CGSize(width: look.wide, height: look.high)
         self.filled = filled
+        self.turn = turn
         filledAt = CACurrentMediaTime()
         outline_glide_look(glide, look.outline, look.frameAt, filledAt, Int32(look.wide), Int32(look.high))
         guard refresh == nil, window != nil else { return }
@@ -78,9 +80,8 @@ final class OutlineView: UIView {
         // (between two looks the color rises on at its own pace, so it doesn't climb in steps)
         let rising = filled > 0 && filled < 1, onward = min(Self.ahead, max(0, link.timestamp - filledAt)) / AUTO_HOLD
         let share = CGFloat(rising ? min(1, Double(filled) + onward) : Double(filled))
-        let highest = points.map(\.y).min() ?? 0, lowest = points.map(\.y).max() ?? 0
         fill.path = share > 0 ? path : nil
-        risen.frame = CGRect(x: 0, y: lowest - share * (lowest - highest), width: bounds.width, height: share * (lowest - highest))
+        risen.frame = PhotoTurn.filled(path.boundingBoxOfPath, share: share, turn: turn)
         if !rising, !outline_glide_moves(glide, link.timestamp) { rest() }
     }
 }

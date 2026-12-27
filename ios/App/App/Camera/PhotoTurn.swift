@@ -30,4 +30,16 @@ enum PhotoTurn {
 
     /// The clockwise turn, in degrees, that sets the camera's own picture upright: it lies on its side when the device stands.
     static func cameraDegrees(_ turn: Int) -> Int { (450 - 90 * turn) % 360 }
+
+    /// The part of a box that is filled from its foot up, as far as `share`, for a phone held so many quarter turns: its foot
+    /// is the side that is down, whichever side of the screen that is.
+    static func filled(_ box: CGRect, share: CGFloat, turn: Int) -> CGRect {
+        let wide = share * box.width, high = share * box.height
+        switch turn {
+        case 1: return CGRect(x: box.minX, y: box.minY, width: wide, height: box.height)
+        case 2: return CGRect(x: box.minX, y: box.minY, width: box.width, height: high)
+        case 3: return CGRect(x: box.maxX - wide, y: box.minY, width: wide, height: box.height)
+        default: return CGRect(x: box.minX, y: box.maxY - high, width: box.width, height: high)
+        }
+    }
 }
