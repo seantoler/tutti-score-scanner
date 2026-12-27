@@ -273,7 +273,9 @@ const FLATTEN = `(async () => {
   for (let i = 0; i < picture.length; i += 1) mirror[i] = picture[i - (i % width) + width - 1 - (i % width)];
   const bytes = new Uint8Array(picture.buffer); let text = '';
   for (let i = 0; i < bytes.length; i += 24576) text += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
-  const { answers, cores, milliseconds } = await window.Capacitor.nativePromise('Flattener', 'run', { input: text });
+  // (the first time the graphics chip is tried beside the cores; the second time whichever was chosen answers alone)
+  const first = await window.Capacitor.nativePromise('Flattener', 'run', { input: text });
+  const { answers, cores, milliseconds, chip } = await window.Capacitor.nativePromise('Flattener', 'run', { input: text });
   const native = new Float32Array(Uint8Array.from(atob(answers), (letter) => letter.charCodeAt(0)).buffer);
   const folder = new URL('/app/vendor/onnxruntime/', location.href);
   const runtime = await import(new URL('ort.wasm.min.mjs', folder).href);
@@ -285,13 +287,14 @@ const FLATTEN = `(async () => {
     const answer = (await session.run({ [session.inputNames[0]]: new runtime.Tensor('float32', shown, [1, 3, height, width]) }))[session.outputNames[0]].data;
     for (let i = 0; i < answer.length; i += 1) { apart = Math.max(apart, Math.abs(answer[i] - native[turn * answer.length + i])); spread = Math.max(spread, Math.abs(answer[i])); }
   }
-  return { count: native.length, apart, spread, cores, milliseconds, inWebView: Math.round(performance.now() - began) };
+  return { count: native.length, apart, spread, cores, milliseconds, firstChip: first.chip, chip, inWebView: Math.round(performance.now() - began) };
 })()`;
 
 async function tryTheFlattener() {
   const found = await inPage(FLATTEN);
   // (1 is half the picture's width: 0.001 of that is a quarter of a pixel of the model's small picture)
   check('the flattening model runs on the phone itself, and answers as it does in the web view', found && found.count === 5580 && found.spread > 0.3 && found.apart < 0.001, JSON.stringify(found));
+  check('the graphics chip was tried beside the cores, or it is said why not', Boolean(found && found.firstChip), found && found.firstChip);
   const ready = await inPage(`window.Capacitor.nativePromise('Flattener', 'warm')`);
   check('the phone says whether it has room to clean two photos at once, and how fast it goes', Boolean(ready) && typeof ready.roomForTwo === 'boolean' && ready.pace > 0 && Array.isArray(ready.clocks), JSON.stringify(ready));
 }

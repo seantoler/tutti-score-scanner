@@ -3,11 +3,15 @@
 // (on Sean's Pixel 6, Dec 23, 2026: 12 to 14 seconds of a page's 32 to 42). The same model file and the same input give
 // the same answer; everything around the model stays in the engine (engine/src/model-flatten.js).
 //
+// It runs on the phone's graphics chip where that has shown itself right and faster (ChipTrust.kt, GraphicsChip.kt), and on the
+// processor's cores otherwise, or whenever the chip fails.
+//
 // What the page can ask (app/js/standalone-host.js, flattenWith):
 //   run({ input })   input: the model's picture, 3 x 712 x 488 32-bit floats as base64 text. Answer: { answers }: the
 //                    model's answer for the picture and then for its mirror image (each 2 x 45 x 31 floats), as base64
-//                    text; cores and milliseconds, and how the phone is doing (powerSaver, and heat from 0,
-//                    cool, to 6), for the test log: both slow everything down.
+//                    text; cores (0: the graphics chip did it) and milliseconds, how the phone is doing (powerSaver, and
+//                    heat from 0, cool, to 6: both slow everything down), and chip, what there is to say of the graphics chip
+//                    beyond that it did the work: all for the test log.
 //   warm()           loads the model, so that the first page doesn't wait for it. Answer: { roomForTwo }: whether the phone has
 //                    memory and cores enough to clean two photos at once (about 0.5 GB more than one: cleaner.js, allowTwo);
 //                    and how fast the phone is at this moment (PhoneSpeed.kt), for the test log
@@ -26,6 +30,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import androidx.core.content.pm.PackageInfoCompat
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -34,7 +39,9 @@ import com.getcapacitor.annotation.CapacitorPlugin
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 @CapacitorPlugin(name = "Flattener")
 class FlattenerPlugin : Plugin() {
@@ -43,21 +50,78 @@ class FlattenerPlugin : Plugin() {
     private var session: OrtSession? = null
     private val power get() = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
+    // The graphics chip, and whether it may be used. What is known of it is kept in the app's own settings on the phone.
+    private val chip by lazy { GraphicsChip(context) }
+    private val trust by lazy { ChipTrust(ChipNotes(context), versionOfTheApp()) }
+
     @PluginMethod
-    fun warm(call: PluginCall) = work(call) { model(); PhoneSpeed.now(power).put("roomForTwo", roomForTwo()) }
+    fun warm(call: PluginCall) = work(call) {
+        if (trust.mayWork) onChip { chip.open() }
+        if (!trust.trusted) model()
+        PhoneSpeed.now(power).put("roomForTwo", roomForTwo())
+    }
 
     @PluginMethod
     fun run(call: PluginCall) = work(call) {
         val began = SystemClock.elapsedRealtime()
         val bytes = Base64.decode(call.getString("input") ?: throw IllegalArgumentException("no picture"), Base64.DEFAULT)
         require(bytes.size == 4 * PICTURE) { "the picture has ${bytes.size} bytes" }
-        val picture = floats(PICTURE).apply { put(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()); rewind() }
+        val picture = FloatArray(PICTURE).also { ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer().get(it) }
+        val pictures = listOf(picture, mirrored(picture))
+        val firstTime = trust.mayWork && !trust.trusted
+        val byChip = if (trust.mayWork) onChip { looks(pictures, chip::look) } else null
+        val byCores = if (byChip == null || firstTime) looks(pictures, ::look) else null
+        val said = if (byChip != null && byCores != null) compared(byChip, byCores) else trust.refusal?.let { "graphics chip not used: $it" }.orEmpty()
+        // (the first photo's answers are the cores': the chip has only just been tried)
+        val answered = checkNotNull(byCores ?: byChip)
         val answers = ByteBuffer.allocate(4 * 2 * ANSWER).order(ByteOrder.LITTLE_ENDIAN)
-        for (shown in listOf(picture, mirrored(picture))) look(shown, answers)
+        for (answer in answered.answers) answer.forEach(answers::putFloat)
         JSObject().put("answers", Base64.encodeToString(answers.array(), Base64.NO_WRAP))
-            .put("cores", CORES).put("milliseconds", SystemClock.elapsedRealtime() - began).put("powerSaver", power?.isPowerSaveMode ?: false)
+            .put("cores", if (byCores == null) 0 else CORES).put("milliseconds", SystemClock.elapsedRealtime() - began).put("chip", said)
+            .put("powerSaver", power?.isPowerSaveMode ?: false)
             .put("heat", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power?.currentThermalStatus ?: 0 else 0)
     }
+
+    // The model's answers, and how long the last look took, in milliseconds (the first one also makes things ready).
+    private class Looks(val answers: List<FloatArray>, val milliseconds: Long)
+
+    private fun looks(pictures: List<FloatArray>, look: (FloatArray) -> FloatArray): Looks {
+        var began = 0L
+        val answers = pictures.map { picture ->
+            began = SystemClock.elapsedRealtime()
+            look(picture).also { check(it.size == ANSWER) { "the model answered ${it.size} numbers" } }
+        }
+        return Looks(answers, SystemClock.elapsedRealtime() - began)
+    }
+
+    // Work for the graphics chip; null when it couldn't do it (it is then not asked again, and the cores do the work).
+    private fun <Answer> onChip(job: () -> Answer): Answer? = try {
+        trust.work(job)
+    } catch (error: Exception) {
+        withoutTheChip(error)
+    } catch (error: LinkageError) {   // (no such driver, or no library for this kind of phone)
+        withoutTheChip(error)
+    }
+
+    private fun withoutTheChip(error: Throwable): Nothing? {
+        Log.w(TAG, "The graphics chip couldn't run the flattening model", error)
+        chip.close()
+        return null
+    }
+
+    // The first photo, done both ways: whether the chip is to be trusted, in words for the test log.
+    private fun compared(byChip: Looks, byCores: Looks): String {
+        val apart = byChip.answers.zip(byCores.answers).maxOf { (one, other) -> one.indices.maxOf { abs(one[it] - other[it]).toDouble() } }
+        trust.judge(apart, byChip.milliseconds, byCores.milliseconds)
+        // (only one of the two stays ready: each holds some 60 MB or more)
+        if (trust.trusted) closeTheSession() else chip.close()
+        val verdict = if (trust.trusted) "used from now on" else "not used: ${trust.refusal}"
+        val share = if (chip.doesItAll || !trust.trusted) "" else ", with some steps on the cores"
+        return "graphics chip tried beside the cores: ${byChip.milliseconds} ms a look against ${byCores.milliseconds}, " +
+            "answers at most ${"%.5f".format(Locale.US, apart)} apart$share; $verdict"
+    }
+
+    private fun versionOfTheApp() = PackageInfoCompat.getLongVersionCode(context.packageManager.getPackageInfo(context.packageName, 0)).toInt()
 
     private fun roomForTwo(): Boolean {
         val memory = ActivityManager.MemoryInfo().also { (context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager)?.getMemoryInfo(it) }
@@ -83,34 +147,27 @@ class FlattenerPlugin : Plugin() {
         runtime.createSession(context.assets.open(MODEL_FILE).use { it.readBytes() }, options)
     }.also { session = it }
 
-    // One look at a picture; its answer is added to `answers`.
-    private fun look(picture: FloatBuffer, answers: ByteBuffer) {
+    private fun closeTheSession() {
+        session?.close()
+        session = null
+    }
+
+    // One look at a picture, on the processor's cores.
+    private fun look(picture: FloatArray): FloatArray {
         val model = model()
-        OnnxTensor.createTensor(runtime, picture, longArrayOf(1, 3, HEIGHT.toLong(), WIDTH.toLong())).use { input ->
+        OnnxTensor.createTensor(runtime, FloatBuffer.wrap(picture), longArrayOf(1, 3, HEIGHT.toLong(), WIDTH.toLong())).use { input ->
             model.run(mapOf(model.inputNames.first() to input)).use { result ->
                 val answer = (result.get(model.outputNames.first()).get() as OnnxTensor).floatBuffer
-                check(answer.remaining() == ANSWER) { "the model answered ${answer.remaining()} numbers" }
-                while (answer.hasRemaining()) answers.putFloat(answer.get())
+                return FloatArray(answer.remaining()).also(answer::get)
             }
         }
     }
 
     // The picture's mirror image, left for right.
-    private fun mirrored(picture: FloatBuffer): FloatBuffer {
-        val out = floats(PICTURE)
-        val row = FloatArray(WIDTH)
-        for (start in 0 until PICTURE step WIDTH) {
-            for (x in 0 until WIDTH) row[x] = picture.get(start + WIDTH - 1 - x)
-            out.put(row)
-        }
-        out.rewind()
-        return out
-    }
-
-    private fun floats(count: Int): FloatBuffer = ByteBuffer.allocateDirect(4 * count).order(ByteOrder.nativeOrder()).asFloatBuffer()
+    private fun mirrored(picture: FloatArray) = FloatArray(PICTURE) { at -> picture[at - at % WIDTH + WIDTH - 1 - at % WIDTH] }
 
     override fun handleOnDestroy() {
-        thread.execute { session?.close(); session = null }
+        thread.execute { closeTheSession(); chip.close() }
         thread.shutdown()
     }
 

@@ -151,7 +151,8 @@ function hostInfer(job) {
     postMessage({ type: 'flatten', job, input: toBase64(new Uint8Array(input.buffer, input.byteOffset, input.byteLength)) });
     const { answers, cores, phone } = await answered;
     infer.threads = cores;
-    infer.phone = phone;
+    // (the model may be asked twice for one photo; what was said of the graphics chip the first time is kept)
+    infer.phone = { ...phone, chip: [...new Set([infer.phone && infer.phone.chip, phone.chip])].filter(Boolean).join('; ') };
     const text = atob(answers);
     const bytes = new Uint8Array(text.length);
     for (let index = 0; index < bytes.length; index += 1) bytes[index] = text.charCodeAt(index);

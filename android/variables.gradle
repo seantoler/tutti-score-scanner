@@ -12,6 +12,7 @@ ext {
     androidxWindowVersion = '1.5.1'
     cameraxVersion = '1.7.0'
     onnxRuntimeVersion = '1.28.0'
+    liteRtVersion = '2.5.0'
     junitVersion = '4.13.2'
     androidxJunitVersion = '1.3.0'
     androidxEspressoCoreVersion = '3.7.0'

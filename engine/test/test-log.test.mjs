@@ -79,3 +79,8 @@ test('how fast the phone was going: the sums in the worker and in the app, its c
   assert.match(log({ paces: [80, 95], during: { pace: 41, clocks: [] } }), /95 ms after it, and 41 ms.*\r\n.*the phone doesn't say how fast its cores go\r\n/);
   assert.doesNotMatch(log({}), /small sums/);
 });
+test('the log says when the graphics chip ran the model, and what came of trying it', () => {
+  const log = (threads, chip) => testLog({ piece: { title: 'All to Us', pages: [{ id: 'a', photoKey: 'one', cleanKey: 'c1', cleaning: cleaning(6000, { native: true, threads, phone: { powerSaver: false, heat: 0, chip } }) }] }, photos: [{ key: 'one', name: 'Photo 1.jpg', bytes: 2e6 }] });
+  assert.match(log(0, ''), /flattening model 3\.0 s on the graphics chip, run by the device itself/);
+  assert.match(log(4, 'graphics chip not used: it was no faster'), /on 4 processor cores, run by the device itself[^]*\r\n {4}graphics chip not used: it was no faster/);
+});

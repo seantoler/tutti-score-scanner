@@ -309,6 +309,16 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 
 Sean's six pages (app 1.0 (77), Primer pp. 22 to 27): **4.4, 4.5, 4.7, 4.9, 5.9 and 8.3 s a page**, 5.4 s on average. The same pp. 22 and 23 took 6.5 and 6.0 s before, now 4.9 and 4.5. The model takes 0.6 to 1.3 s (2.3 s before). The slow one is p. 25, the light blue ground with the balloons: its engine work took 5.8 s where the others took 2.4 to 3.4 s.
 
+## The flattening model on the Pixel's graphics chip (Dec 27, 2026; native plan, phase 6)
+
+On the Pixel 6 the model takes 1.5 to 10 s of a photo on four processor cores, and warms the phone, which then holds its cores back for the engine too. The app now has the same model in a second form for the graphics chip (`GraphicsChip.kt`, Google's LiteRT 2.5.0, bundled with the app; Android's own older way, NNAPI, is being taken away).
+
+- **Same answers.** Ten of Sean's photos on the test computer, the new form beside the old: at most 0.09 pixel of the model's small picture apart, 0.003 to 0.015 as a rule. What the chip itself answers can only be seen on a phone.
+- **Nothing on trust.** The first photo after each install is done both ways: the chip is used from then on only if its answers agree (a quarter of a pixel of the small picture) and it is faster. If it fails, or the app ends twice while it is at work, the cores do the work as before (`ChipTrust.kt`).
+- **The test log says** which of the two did the work and what came of trying the chip.
+- **The app grows** by the second form (15.8 MB) and the library.
+- *Not known yet:* how fast it is on the Pixel 6. That is Sean's next speed test.
+
 ## Two photos at once in the Android app (Dec 26, 2026; native plan, phase 6)
 
 - With the camera closed, a phone with 6 GB of memory and 8 cores or more cleans two photos at a time (`cleaner.js`, `allowTwo`; the phone's answer comes from `FlattenerPlugin.kt`, `roomForTwo`). The iPhone and iPad app and the web app go one at a time, as before.

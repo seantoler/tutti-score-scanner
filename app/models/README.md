@@ -11,6 +11,10 @@ another site, and photos never leave the device.
   still works, with the engine alone.
 - The Android app runs it on the phone itself with ONNX Runtime for Android (`FlattenerPlugin.kt`), the web app in the
   cleaning worker.
+- **For the phone's graphics chip** the Android app has the same model in another form: `flattener-dewarp-half.tflite`
+  (15.8 MB, in `android/app/src/main/assets/models/`), with numbers of half the length, for Google's LiteRT (Apache 2.0;
+  `GraphicsChip.kt`). Made from the file here by `tools/flattener-for-graphics-chip.py`, which also compares the two: on
+  ten of Sean's photos the answers differ by at most 0.09 pixel of the model's small picture.
 
 `engine/models/` (git-ignored) holds a copy for the command-line tools: `cp app/models/flattener-dewarp.onnx engine/models/`.
 

@@ -83,8 +83,8 @@
 //   flattenWith(input)   runs the page-flattening model outside the web view, where a native app can and is much
 //                        quicker at it: input is the model's picture (engine/src/model-flatten.js) as base64 text; → Promise
 //                        of { answers, cores }: its answers for the picture and for its mirror image, one after the other, as
-//                        base64 text, and how many processor cores it used; and, for the test log, powerSaver (true or false)
-//                        and heat (0, cool, to 6), if it can tell. null for input only loads the model, and the answer
+//                        base64 text, and how many processor cores it used (0: the graphics chip did it); and, for the test log, powerSaver (true or false),
+//                        heat (0, cool, to 6) and chip (what there is to say of the graphics chip, in words), if it can tell. null for input only loads the model, and the answer
 //                        is then { roomForTwo }: true when the device has memory and cores enough to clean two photos at once,
 //                        and, for the test log, pace, clocks and warmth: how fast the device is at that moment (PhoneSpeed.kt). Without
 //                        it, or when it fails, the model runs in the cleaning worker.

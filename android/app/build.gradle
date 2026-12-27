@@ -29,6 +29,10 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // (read from the app's file as it lies there, without being unpacked first)
+    androidResources {
+        noCompress 'tflite'
+    }
     signingConfigs {
         // The key that signs test builds. It is public on purpose (its password is Android's usual test
         // password): a test build is only ever for trying things, never handed out, and a public key lets
@@ -77,6 +81,9 @@ dependencies {
     implementation "androidx.camera:camera-view:$rootProject.ext.cameraxVersion"
     // runs the page-corner model on the phone, for the camera's outline (PageCorners.kt)
     implementation "com.microsoft.onnxruntime:onnxruntime-android:$rootProject.ext.onnxRuntimeVersion"
+    // runs the page-flattening model on the phone's graphics chip (GraphicsChip.kt)
+    implementation "com.google.ai.edge.litert:litert:$rootProject.ext.liteRtVersion"
+    implementation "com.google.ai.edge.litert:litert-gpu:$rootProject.ext.liteRtVersion"
     testImplementation "junit:junit:$junitVersion"
     androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
     androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
