@@ -22,6 +22,7 @@
  */
 import { surfaceSums } from './compiled-passes.js';
 import { gridMapAt, columnMapAt } from './page-map.js';
+import { coloredStrokes } from './colored-strokes.js';
 
 const CELL = 4;                 // a cell is 4 x 4 page pixels
 const MID_TONE = [0.45, 0.93];  // a mid-tone: this share of the paper's brightness
@@ -54,17 +55,29 @@ const STROKE_REACH = 4;         // on a light tint, dark strokes up to 8 pixels 
  * Returns null when there is none, or { regions: [{ x, y, w, h, rgb, alpha }], found: [...] }: each region is a
  * rectangle of the page with its color (3 bytes a pixel) and how much of it to lay over the page (0 to 255);
  * `found` says what each group was judged by (for tests and for the scan tool).
+ * Colored print without area to it (letters, small icons) comes as regions of its own, marked `ink` (colored-strokes.js).
  */
 export function printedColor({ photo, toPhoto, toFlat, bad, gray, paperSides = [], onGround = null }) {
-  const { pageW, pageH } = toFlat, cells = quarterPage(photo, toPhoto, toFlat, bad, onGround);
-  const { w, h, off, ground } = cells, count = w * h;
+  const cells = quarterPage(photo, toPhoto, toFlat, bad, onGround), { w, h, off, ground } = cells;
   // (a ground can cover most of the page: the paper is then read from what is left of it, the margins, wherever that is enough)
   const paper = (ground && smoothPaper({ ...cells, off: off.map((isOff, i) => isOff | ground[i]) }, columnsWithout(ground, w, h))) || smoothPaper(cells); if (!paper) return null;
+  // the sheet's sides: where the page ends at the paper's own edge or the fold (paperSides), a hand reaching in
+  // across it has already been erased (it reaches past the paper: sheet-edges.js), so only the end cells are kept
+  // clear there, as at the top and bottom; elsewhere the side may be anywhere, and the wide margin stays
+  const left = paperSides.includes('left') ? END_CELLS : SIDE_CELLS, right = paperSides.includes('right') ? END_CELLS : SIDE_CELLS;
+  const { regions, found } = coloredPlaces({ photo, toPhoto, toFlat, bad, gray }, cells, paper, { left, right });
+  const strokes = gray ? coloredStrokes({ photo, toPhoto, toFlat, bad, gray, paper, painted: regions, margin: END_CELLS * CELL }) : [];
+  return regions.length || strokes.length ? { regions: [...strokes, ...regions], found } : null;
+}
+
+// The tints and pictures among them: { regions, found }, both empty when there are none.
+function coloredPlaces({ photo, toPhoto, toFlat, bad, gray }, { rgb, off, ground, w, h }, paper, { left, right }) {
+  const { pageW, pageH } = toFlat, count = w * h;
   // each cell against the paper: brightness (paper is 1) and color (how far apart its three shares stand)
   const light = new Float32Array(count), color = new Float32Array(count), candidate = new Uint8Array(count);
   for (let i = 0; i < count; i++) {
     if (off[i]) continue;
-    const at = paper.at(i % w, (i / w) | 0), r = cells.rgb[i * 3] / (paper.tone[0] * at), g = cells.rgb[i * 3 + 1] / (paper.tone[1] * at), b = cells.rgb[i * 3 + 2] / (paper.tone[2] * at);
+    const at = paper.at(i % w, (i / w) | 0), r = rgb[i * 3] / (paper.tone[0] * at), g = rgb[i * 3 + 1] / (paper.tone[1] * at), b = rgb[i * 3 + 2] / (paper.tone[2] * at);
     light[i] = (r + g + b) / 3; color[i] = Math.max(r, g, b) - Math.min(r, g, b);
     candidate[i] = (light[i] > MID_TONE[0] && light[i] < MID_TONE[1]) || color[i] > CLEARLY_COLORED ? 1 : 0;
   }
@@ -74,10 +87,6 @@ export function printedColor({ photo, toPhoto, toFlat, bad, gray, paperSides = [
   const areas = components(area, w, h), big = new Uint8Array(count);
   for (let i = 0; i < count; i++) if (areas.label[i] && areas.sizes[areas.label[i]] >= AREA_CELLS) big[i] = 1;
   const edge = grow(off, w, h, 3);
-  // the sheet's sides: where the page ends at the paper's own edge or the fold (paperSides), a hand reaching in
-  // across it has already been erased (it reaches past the paper: sheet-edges.js), so only the end cells are kept
-  // clear there, as at the top and bottom; elsewhere the side may be anywhere, and the wide margin stays
-  const left = paperSides.includes('left') ? END_CELLS : SIDE_CELLS, right = paperSides.includes('right') ? END_CELLS : SIDE_CELLS;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x < left || x >= w - right || y < END_CELLS || y >= h - END_CELLS) edge[y * w + x] = 1;
   // an area that reaches the sheet's side or anything erased is not print (the shading down the fold, a hand, the
   // table): it is left out before areas are joined into groups, so that a picture printed near the fold is not
@@ -91,19 +100,19 @@ export function printedColor({ photo, toPhoto, toFlat, bad, gray, paperSides = [
   for (let i = 0; i < count; i++) if (big[i] && reaches[areas.label[i]]) big[i] = 0;
   // groups: big areas joined across small gaps
   const groups = components(shrink(grow(big, w, h, GROUP_REACH), w, h, GROUP_REACH), w, h);
-  if (!groups.count) return null;
+  if (!groups.count) return { regions: [], found: [] };
   const found = [], paint = new Uint8Array(count);
   for (let g = 1; g <= groups.count; g++) {
     let judged = judgeGroup(groups, g, { w, h, big, off, edge, light, color, ground }), from = groups, at = g;
     if (!judged) continue;
-    if (!judged.print && !judged.touchesEdge && judged.color >= STRONG_COLOR && judged.cells >= WEAK_COLOR_CELLS) {
+    if (!judged.print && !judged.touchesEdge && judged.color >= STRONG_COLOR) {
       const whole = wholeTint(groups, g, { w, h, big, off, color }), again = whole && judgeGroup(whole, 1, { w, h, big: whole.tint, off, edge, light, color, ground });
-      if (again && again.print) { judged = again; from = whole; at = 1; for (let i = 0; i < count; i++) if (whole.tint[i]) big[i] = 1; }
+      if (again && again.print && again.cells >= WEAK_COLOR_CELLS) { judged = again; from = whole; at = 1; for (let i = 0; i < count; i++) if (whole.tint[i]) big[i] = 1; }
     }
     found.push(judged);
     if (judged.print) paintGroup(from, at, { w, h, off, light, color, ground: judged.ground ? grow(ground, w, h, 2) : null }, paint);
   }
-  if (!found.some(group => group.print)) return null;
+  if (!found.some(group => group.print)) return { regions: [], found };
   return { regions: drawRegions(paint, w, h, pageW, pageH, { photo, toPhoto, toFlat, bad, paper, gray, tinted: big, light }), found };
 }
 
@@ -397,6 +406,7 @@ const PRINT_CUT = 150;      // where the black-and-white export cuts (toBits600)
 export function tintsAsPaper(gray, pageW, pageH, regions) {
   const out = new Uint8Array(gray);
   for (const region of regions) {
+    if (region.ink) continue;   // (colored print, not a tint: on the gray page it is black already)
     const count = region.w * region.h, light = new Float32Array(count), ofColored = new Uint32Array(256), ofAll = new Uint32Array(256);
     let colored = 0, all = 0;
     for (let i = 0; i < count; i++) {
@@ -427,7 +437,7 @@ function middleOf(counts, total) {
 
 /* A page's color regions as one run of bytes and a short list, for keeping them in a file and handing them
  * between the page and a worker without copying.
- *   packRegions(regions)        -> { list: [{ x, y, w, h, lightTint }], bytes }: for each region in turn, its
+ *   packRegions(regions)        -> { list: [{ x, y, w, h, lightTint, ink }], bytes }: for each region in turn, its
  *                                  color (w x h x 3 bytes) and then its alpha (w x h bytes)
  *   unpackRegions(list, bytes)  -> the regions again (their rgb and alpha are views into `bytes`, not copies)
  */
@@ -437,7 +447,7 @@ export function packRegions(regions) {
   for (const region of regions) {
     bytes.set(region.rgb, at); at += region.w * region.h * 3;
     bytes.set(region.alpha, at); at += region.w * region.h;
-    list.push({ x: region.x, y: region.y, w: region.w, h: region.h, lightTint: !!region.lightTint });
+    list.push({ x: region.x, y: region.y, w: region.w, h: region.h, lightTint: !!region.lightTint, ink: !!region.ink });
   }
   return { list, bytes };
 }

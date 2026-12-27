@@ -322,6 +322,10 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 - **Time for one look and its mirror image on the test computer:** 2.19 s in a web page on one core, 0.46 s in the app's way on one core, 0.23 s on two.
 - **Not yet measured on the iPad.** Expected: about 3.5 s a page, and about 4 s for a sideways book. The test log of the next pages will tell.
 
+## Colored letters and icons (Dec 27, 2026)
+
+Letters, small icons and lines printed in color keep their color (docs/TEST-RESULTS.md, Dec 27; `engine/src/colored-strokes.js`). Sean's photos of Primer pp. 22 and 23.
+
 ## Corner marks to fill with the page (Dec 26, 2026)
 
 - Sean asked for a way to encourage people to fill the picture: a larger page is sharper, and its edges are easier to find. Doop frame 7j, approved the same day.
