@@ -319,3 +319,29 @@ test('a big pattern of pale purple lines is colored, and does not pass for the p
   assert.deepEqual(pixel(colored, 203, 1500), [0, 0, 0], 'a black letter');
   const [r, g, b] = pixel(colored, 220, 301); assert.equal(b - g > 40 && r - g > 20, true, `a purple line: ${[r, g, b]}`);
 });
+// pale purple stripes with white paper between them, on the page and in the engine's black-and-white page (in gray tatters)
+const PALE_PURPLE = [0.86, 0.8, 0.9];
+const stripes = (set, x0, y0, x1, y1) => { for (let y = y0; y < y1; y += 18) box(set, x0, y, x1, y + 12, PALE_PURPLE); };
+test('a tint printed in stripes is print even where it runs into the page\'s side, and the words on it stay black', () => {
+  const page = madeUpPage(({ set }) => { stripes(set, 0, 300, 560, 600); letter(set, 300, 440, BLACK); letter(set, 800, 440, BLACK); });
+  for (let y = 300; y < 600; y += 18) for (let x = 0; x < 560; x += 3) page.gray[(y + 6) * WIDTH + x] = 120;   // the tatters
+  const found = printedColor(page); assert.ok(found, 'something was found'); assert.equal(found.found[0].striped, true);
+  const colored = layColorOver(page.gray, WIDTH, HEIGHT, found.regions);
+  for (const x of [15, 120, 540]) {
+    const [r, g, b] = pixel(colored, x, 300 + 18 * 2 + 6); assert.equal(b - g > 15 && g > 150, true, `a stripe at ${x}: ${[r, g, b]}`);
+    assert.equal(Math.min(...pixel(colored, x, 300 + 18 * 2 + 15)) > 235, true, `the paper between two stripes at ${x}: ${pixel(colored, x, 300 + 18 * 2 + 15)}`);
+  }
+  assert.equal(Math.max(...pixel(colored, 303, 460)) < 40, true, 'a letter on the stripes');
+  assert.deepEqual(pixel(colored, 803, 460), [0, 0, 0], 'a letter beside them');
+  // for a black-and-white print the stripes count as paper, and the letter stays
+  const plain = tintsAsPaper(page.gray, WIDTH, HEIGHT, found.regions);
+  assert.equal(plain[(300 + 18 * 2 + 6) * WIDTH + 120] > 150, true); assert.equal(plain[460 * WIDTH + 303] < 100, true);
+});
+test('a smooth colored thing at the page\'s side is still left out', () => {
+  const page = madeUpPage(({ set }) => box(set, 0, 300, 560, 600, PALE_PURPLE));
+  assert.equal(printedColor(page), null);
+});
+test('stripes that stay in the sheet\'s outermost margin are the edges of the book\'s other leaves, not print', () => {
+  const page = madeUpPage(({ set }) => { for (let x = 1100; x < 1200; x += 18) box(set, x, 200, x + 12, 1500, PALE_PURPLE); });
+  assert.equal(printedColor(page), null);
+});

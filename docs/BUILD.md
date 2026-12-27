@@ -332,6 +332,10 @@ Sean's six pages (app 1.0 (77), Primer pp. 22 to 27): **4.4, 4.5, 4.7, 4.9, 5.9 
 - **Time for one look and its mirror image on the test computer:** 2.19 s in a web page on one core, 0.46 s in the app's way on one core, 0.23 s on two.
 - **Not yet measured on the iPad.** Expected: about 3.5 s a page, and about 4 s for a sideways book. The test log of the next pages will tell.
 
+## The striped staircase whole (Dec 27, 2026)
+
+A pale tint printed in stripes keeps its color also where it runs into the fold (docs/TEST-RESULTS.md, Dec 27; `engine/src/striped-tints.js`). Sean's photos of Primer p. 27 on both devices.
+
 ## Colored letters and icons (Dec 27, 2026)
 
 Letters, small icons and lines printed in color keep their color (docs/TEST-RESULTS.md, Dec 27; `engine/src/colored-strokes.js`). Sean's photos of Primer pp. 22 and 23.
