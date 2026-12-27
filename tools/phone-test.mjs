@@ -144,6 +144,26 @@ async function pressTheShutter(holdFor = 0) {
   return until(`globalThis.shutterPressed === true`);
 }
 
+// Held sideways, each button turns where it stands and the screen itself stays upright (Doop frame 7h). Laid flat, the phone
+// is still held that way, though gravity no longer says so. Ends upright: the photos after it must be too (checked there).
+async function tryHoldingItSideways() {
+  const stands = `(() => { const done = document.querySelector('.scanner-camera-done').getBoundingClientRect(), shutter = document.querySelector('.scanner-shutter').getBoundingClientRect(); return { held: document.documentElement.getAttribute('data-camera-held'), doneStands: done.height > done.width, doneIsRight: done.left > shutter.right, screenUpright: innerHeight > innerWidth }; })()`;
+  const heldAs = (way) => until(`document.documentElement.getAttribute('data-camera-held') === ${JSON.stringify(way)}`, 20000);
+  for (const [name, gravity, way] of [['its left side', '9.81:0:0', 'left'], ['its right side', '-9.81:0:0', 'right']]) {
+    adb(`emu sensor set acceleration ${gravity}`);
+    // (the turn takes 0.2 s, and an overloaded emulated phone much longer)
+    const noticed = await heldAs(way) && await until(`(${stands}).doneStands`, 20000);
+    const now = await inPage(stands);
+    check(`held on ${name}, the buttons turn where they stand and the screen doesn't`, noticed && now.doneStands && now.doneIsRight && now.screenUpright, JSON.stringify(now));
+    takePicture(`camera-held-${way}`);
+  }
+  adb('emu sensor set acceleration 0:0:9.81');
+  await wait(3000);
+  check('laid flat above the page, it is still held that way', (await inPage(stands)).held === 'right');
+  adb('emu sensor set acceleration 0:9.81:0');
+  check('upright again, the buttons are too', await heldAs(null) && await until(`!(${stands}).doneStands`, 20000));
+}
+
 async function tryTheCamera() {
   adb(`shell pm grant ${APP} android.permission.CAMERA`);
   await inPage(`document.querySelector('.scanner-bottom-bar .scanner-pill').click()`);
@@ -151,10 +171,7 @@ async function tryTheCamera() {
   // (the emulated camera shows a room without a page: Auto has nothing to take, and says what it is looking for)
   check('Auto is on, and the camera says that it is looking for a page', await until(`document.querySelector('.scanner-camera-auto').textContent === 'Auto: on' && document.querySelector('.scanner-camera-message').textContent === 'Looking for the page…'`, 30000),
     await inPage(`document.querySelector('.scanner-camera-auto').textContent + ' / ' + document.querySelector('.scanner-camera-message').textContent`));
-  // Leaned over sideways first, as on the way to a page: once it is flat, the photos must be upright all the same
-  // (checked below). The screen itself doesn't turn while the camera is open.
-  adb('emu sensor set acceleration 8:0:5.5');
-  await wait(3000);
+  await tryHoldingItSideways();
   // Flat above the page, then tilted: the pictures show the level guide's one cross, then two (its right side and
   // its top lifted: the moving cross goes left and down).
   adb('emu sensor set acceleration 0:0:9.81');
@@ -194,7 +211,7 @@ async function tryTheCamera() {
   check('every photo is kept, the one taken just before Done too', photos.length === 4, `${photos.length} of 4: ${photos.map((photo) => `${photo.width} × ${photo.height}, ${Math.round(photo.bytes / 1024)} KB`).join('; ')}`);
   check('in the order they were taken', photos.every((photo, index) => index === 0 || photo.takenAt >= photos[index - 1].takenAt));
   check('each page keeps its shot\'s times, for the test log', photos.every(({ taken, height }) => taken && taken.height === height && taken.ready > 0 && taken.kept >= taken.ready && taken.focusWait >= 0), JSON.stringify(photos[0]?.taken));
-  check('upright, though the phone leaned sideways before the page', photos.every((photo) => photo.height > photo.width));
+  check('upright, though the phone was held sideways before', photos.every((photo) => photo.height > photo.width));
   check('the page is back to its own background', await inPage(`!document.documentElement.hasAttribute('data-native-camera')`));
 
   await inPage(`location.hash = location.hash.replace(/\\/camera.*$/, '') + '/camera'`);

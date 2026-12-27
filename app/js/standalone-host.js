@@ -326,12 +326,23 @@ async function openNativeCamera() {
   let lastPlace = '';
   let autoOn = false;            // told to the camera once it has started
 
+  // A phone's screen stays upright while the camera is open, however the phone is held, and says how it is held; scanner.css
+  // then turns each button where it stands (Doop frame 7h). A tablet says nothing: its whole screen turns. Upside down
+  // changes nothing: a phone lying flat above a page is easily taken for that.
+  const HELD = { 0: null, 1: 'left', 3: 'right' };
+  function heldThisWay(turn) {
+    if (closed || !(turn in HELD)) return;
+    if (HELD[turn]) document.documentElement.setAttribute('data-camera-held', HELD[turn]);
+    else document.documentElement.removeAttribute('data-camera-held');
+  }
+
   // The app looks for the page itself, and says what stands in the way of a photo ('view') and when one may take itself
   // ('now'): ScannerCameraPlugin, at its top.
   let heard = () => {};
   const listeners = [
     capacitor.addListener('ScannerCamera', 'view', ({ waitsFor }) => { if (!closed) heard({ waitsFor }); }),
     capacitor.addListener('ScannerCamera', 'now', () => { if (!closed) heard({ now: true }); }),
+    capacitor.addListener('ScannerCamera', 'held', ({ turn }) => heldThisWay(turn)),
   ];
 
   // Starts the camera once the box is on the page with a size, then keeps it in place.
@@ -409,6 +420,7 @@ async function openNativeCamera() {
       window.removeEventListener('scroll', follow);
       window.removeEventListener('resize', follow);
       document.documentElement.removeAttribute('data-native-camera');
+      document.documentElement.removeAttribute('data-camera-held');
       if (started) started.then(() => callCamera('stop')).catch(() => {});
     },
   };
@@ -767,7 +779,13 @@ function showBack(back) {
   const link = document.createElement('a');
   link.className = 'standalone-back';
   link.href = back.address;
-  link.textContent = `← ${back.label}`;
+  // (the arrow by itself, so that it can turn, and the words be left out, on a phone held sideways: scanner.css)
+  const arrow = document.createElement('span'), words = document.createElement('span');
+  arrow.className = 'standalone-back-arrow';
+  arrow.textContent = '←';
+  words.className = 'standalone-back-words';
+  words.textContent = ` ${back.label}`;
+  link.append(arrow, words);
   title.replaceChildren(link);
 }
 

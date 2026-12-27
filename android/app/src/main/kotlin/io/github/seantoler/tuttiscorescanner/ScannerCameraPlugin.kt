@@ -24,6 +24,9 @@
 //                                page has its photo), 'cut', 'far', 'dark', 'moving', 'focusing', or 'ready'
 //   now    {}                    Auto: the page has been in view, still and in focus long enough. The page then asks for the
 //                                photo (shoot) as if the round button were pressed.
+//   held   { turn }              on a phone: how it is held, in quarter turns as PhotoTurn counts them, at first and each time
+//                                that changes. A phone's screen stays upright while the camera is open, and the page turns
+//                                each button where it stands (Doop frame 7h). A tablet's screen stays as it was.
 //
 // A photo is the camera's full resolution, 4:3. It is taken at once when the picture is in focus; while the lens is
 // still moving it waits for it, a second at most (FOCUS_WAIT), since a blurred page is worth nothing.
@@ -106,6 +109,8 @@ class ScannerCameraPlugin : Plugin() {
     private var looking: ImageAnalysis? = null
     private var looker: PageLooker? = null
     private var leaning: OrientationEventListener? = null
+    private var holding: Holding? = null
+    private var heldSaid = -1
     private var orientationBefore = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private val shots = HashMap<Int, Shot>()
     private var nextShot = 1
@@ -132,6 +137,8 @@ class ScannerCameraPlugin : Plugin() {
         if (still != null && capture != null) {
             closing = false
             waitsFor = -1
+            heldSaid = -1
+            capture?.let { heldThisWay(it.targetRotation) }
             still.visibility = View.VISIBLE
             put(call)
             return call.resolve(facts())
@@ -139,6 +146,7 @@ class ScannerCameraPlugin : Plugin() {
         if (still != null) takeDown()
         closing = false
         waitsFor = -1
+        heldSaid = -1
         // Photos the page never took (the app was closed at that moment): old ones go.
         val hourAgo = System.currentTimeMillis() - 3_600_000
         folder.listFiles()?.filter { it.lastModified() < hourAgo }?.forEach { it.delete() }
@@ -148,7 +156,7 @@ class ScannerCameraPlugin : Plugin() {
         }
         val level = LevelView(context).apply {
             colors = readColors(call.getObject("colors"))
-            quarterTurns = screenTurn()
+            quarterTurns = screenWhileOpen()
         }
         val outline = readOutline(call.getObject("outline"))
         val box = FrameLayout(context).apply {
@@ -161,17 +169,18 @@ class ScannerCameraPlugin : Plugin() {
         picture = view
         val page = bridge.webView
         (page.parent as ViewGroup).addView(box, 0, ViewGroup.LayoutParams(1, 1))
+        val stood = screenTurn()
         put(call)
         page.setBackgroundColor(Color.TRANSPARENT)
-        // The screen stays the way it is held while the camera is open; the photo still knows which way is up.
+        // The screen doesn't turn while the camera is open; the photo still knows which way is up.
         orientationBefore = activity.requestedOrientation
-        activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LOCKED
+        activity.requestedOrientation = if (onAPhone) ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LOCKED
 
         val asking = ProcessCameraProvider.getInstance(context)
         asking.addListener({
             if (holder !== box) return@addListener call.reject("The camera was closed.")
             try {
-                bind(asking.get(), view, level, outline)
+                bind(asking.get(), view, level, outline, stood)
                 call.resolve(facts())
             } catch (error: Exception) {
                 Log.e(TAG, "The camera couldn't start", error)
@@ -189,8 +198,8 @@ class ScannerCameraPlugin : Plugin() {
     }
 
     @OptIn(ExperimentalCamera2Interop::class)
-    private fun bind(cameras: ProcessCameraProvider, view: PreviewView, level: LevelView, outline: OutlineView?) {
-        val turn = screenTurn()
+    private fun bind(cameras: ProcessCameraProvider, view: PreviewView, level: LevelView, outline: OutlineView?, stood: Int) {
+        val turn = screenWhileOpen()
         val fourToThree = AspectRatioStrategy(AspectRatio.RATIO_4_3, AspectRatioStrategy.FALLBACK_RULE_AUTO)
         val showing = Preview.Builder()
             .setResolutionSelector(ResolutionSelector.Builder().setAspectRatioStrategy(fourToThree).build())
@@ -236,12 +245,29 @@ class ScannerCameraPlugin : Plugin() {
         // (0 means a lens that can't move: there is no focus to wait for)
         hasFocus = (lens.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE) ?: 0f) > 0f
 
-        // Held sideways, the photo is kept sideways up; flat above the page, it goes the way the screen does (PhotoTurn).
+        // The photo is kept the way the phone is held. A phone with a gyroscope knows that also flat above the page (HeldWay);
+        // elsewhere gravity tells while it is held up, and flat the photo goes the way the screen does (PhotoTurn).
+        if (onAPhone) {
+            val way = Holding(context, stood, { turning.speed }) { now -> heldThisWay(now) }
+            if (way.works) {
+                turning.start()
+                holding = way.also { it.start() }
+                return
+            }
+        }
         leaning = object : OrientationEventListener(context) {
             override fun onOrientationChanged(degrees: Int) {
-                capture?.let { it.targetRotation = PhotoTurn.of(degrees.takeIf { known -> known != ORIENTATION_UNKNOWN }, turn, it.targetRotation) }
+                val before = capture?.targetRotation ?: return
+                heldThisWay(PhotoTurn.of(degrees.takeIf { known -> known != ORIENTATION_UNKNOWN }, turn, before))
             }
         }.also { if (it.canDetectOrientation()) it.enable() }
+    }
+
+    private fun heldThisWay(turn: Int) {
+        capture?.targetRotation = turn
+        if (!onAPhone || closing || turn == heldSaid) return
+        heldSaid = turn
+        notifyListeners("held", JSObject().put("turn", turn))
     }
 
     // The camera's small frames, looked at for the page's outline.
@@ -288,6 +314,12 @@ class ScannerCameraPlugin : Plugin() {
         val facts = looker?.facts ?: return call.resolve(JSObject())
         call.resolve(JSObject().put("perSecond", facts.perSecond).put("milliseconds", facts.milliseconds).put("found", facts.found).put("turning", turning.speed.toDouble()))
     }
+
+    // (Android's own line between a phone and a tablet)
+    private val onAPhone get() = context.resources.configuration.smallestScreenWidthDp < 600
+
+    // A phone is turned upright for the camera, which can take a moment longer than the camera needs to start.
+    private fun screenWhileOpen() = if (onAPhone) Surface.ROTATION_0 else screenTurn()
 
     private fun screenTurn() = bridge.webView.display?.rotation ?: Surface.ROTATION_0
 
@@ -467,6 +499,8 @@ class ScannerCameraPlugin : Plugin() {
     private fun takeDown() {
         leaning?.disable()
         leaning = null
+        holding?.stop()
+        holding = null
         turning.stop()
         provider?.unbindAll()
         looking?.clearAnalyzer()

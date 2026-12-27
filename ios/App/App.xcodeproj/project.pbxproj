@@ -34,7 +34,9 @@
 		7A5C000200000000000BA001 /* PageCorners.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000BB001 /* PageCorners.c */; };
 		7A5C000200000000000CA001 /* PageLooker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000CB001 /* PageLooker.swift */; };
 		7A5C000200000000000DA001 /* PhotoTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000DB001 /* PhotoTurn.swift */; };
+		7A5C000300000000000DA001 /* HeldWay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000300000000000DB001 /* HeldWay.swift */; };
 		7A5C000200000000000DA002 /* PhotoTurn.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000DB001 /* PhotoTurn.swift */; };
+		7A5C000300000000000DA002 /* HeldWay.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000300000000000DB001 /* HeldWay.swift */; };
 		7A5C000200000000000EA001 /* PretendCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000EB001 /* PretendCamera.swift */; };
 		7A5C000200000000000FA001 /* ScannerCameraPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C000200000000000FB001 /* ScannerCameraPlugin.swift */; };
 		7A5C0003000000000000A001 /* CameraNumbersTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0003000000000000B001 /* CameraNumbersTest.swift */; };
@@ -82,6 +84,7 @@
 		7A5C000200000000000BB001 /* PageCorners.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PageCorners.c; sourceTree = "<group>"; };
 		7A5C000200000000000CB001 /* PageLooker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PageLooker.swift; sourceTree = "<group>"; };
 		7A5C000200000000000DB001 /* PhotoTurn.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhotoTurn.swift; sourceTree = "<group>"; };
+		7A5C000300000000000DB001 /* HeldWay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HeldWay.swift; sourceTree = "<group>"; };
 		7A5C000200000000000EB001 /* PretendCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PretendCamera.swift; sourceTree = "<group>"; };
 		7A5C000200000000000FB001 /* ScannerCameraPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerCameraPlugin.swift; sourceTree = "<group>"; };
 		7A5C0003000000000000B001 /* CameraNumbersTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraNumbersTest.swift; sourceTree = "<group>"; };
@@ -186,6 +189,7 @@
 				7A5C0003000000000000B004 /* PageCorners.h */,
 				7A5C000200000000000CB001 /* PageLooker.swift */,
 				7A5C000200000000000DB001 /* PhotoTurn.swift */,
+				7A5C000300000000000DB001 /* HeldWay.swift */,
 				7A5C000200000000000EB001 /* PretendCamera.swift */,
 				7A5C000200000000000FB001 /* ScannerCameraPlugin.swift */,
 			);
@@ -314,6 +318,7 @@
 				7A5C000200000000000BA001 /* PageCorners.c in Sources */,
 				7A5C000200000000000CA001 /* PageLooker.swift in Sources */,
 				7A5C000200000000000DA001 /* PhotoTurn.swift in Sources */,
+				7A5C000300000000000DA001 /* HeldWay.swift in Sources */,
 				7A5C000200000000000EA001 /* PretendCamera.swift in Sources */,
 				7A5C000200000000000FA001 /* ScannerCameraPlugin.swift in Sources */,
 			);
@@ -327,6 +332,7 @@
 				7A5C0003000000000000A001 /* CameraNumbersTest.swift in Sources */,
 				7A5C0002000000000007A002 /* Level.swift in Sources */,
 				7A5C000200000000000DA002 /* PhotoTurn.swift in Sources */,
+				7A5C000300000000000DA002 /* HeldWay.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

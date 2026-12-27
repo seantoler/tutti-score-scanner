@@ -1,5 +1,5 @@
-// CameraNumbersTest.swift: tests for the camera screen's arithmetic (PhotoTurn.swift, Level.swift), the same cases as the
-// Android app's (LevelTest.kt, PhotoTurnTest.kt). Run on GitHub with ScannerTest.
+// CameraNumbersTest.swift: tests for the camera screen's arithmetic (PhotoTurn.swift, HeldWay.swift, Level.swift), the same cases as
+// the Android app's (LevelTest.kt, PhotoTurnTest.kt, HeldWayTest.kt). Run on GitHub with ScannerTest.
 
 import XCTest
 
@@ -75,5 +75,90 @@ final class CameraNumbersTest: XCTestCase {
     func testTheCamerasPictureIsSetUpright() {
         // (the camera's own picture stands upright when the device is turned a quarter to the left)
         XCTAssertEqual([0, 1, 2, 3].map(PhotoTurn.cameraDegrees), [90, 0, 270, 180])
+    }
+
+    // MARK: - Which way a phone is held, also flat above the page
+
+    /// How a phone is held, in degrees: the person faces `faces`, the phone is raised from flat by `raised`, turned left on its
+    /// own glass by `spun`, and leans over to its right by `leans`.
+    private struct Pose: Equatable {
+        var faces = 0.0, raised = 0.0, spun = 0.0, leans = 0.0
+
+        func toward(_ to: Pose, _ share: Double) -> Pose {
+            func between(_ a: Double, _ b: Double) -> Double { a + (b - a) * min(1, share) }
+            return Pose(faces: between(faces, to.faces), raised: between(raised, to.raised), spun: between(spun, to.spun), leans: between(leans, to.leans))
+        }
+
+        var reading: [Double] {
+            func times(_ a: [Double], _ b: [Double]) -> [Double] {
+                (0..<9).map { at in
+                    let row = at / 3 * 3, column = at % 3
+                    return a[row] * b[column] + a[row + 1] * b[3 + column] + a[row + 2] * b[6 + column]
+                }
+            }
+            func part(_ degrees: Double) -> (cos: Double, sin: Double) { (cos(degrees * .pi / 180), sin(degrees * .pi / 180)) }
+            func aboutUp(_ degrees: Double) -> [Double] { let by = part(degrees); return [by.cos, -by.sin, 0, by.sin, by.cos, 0, 0, 0, 1] }
+            let lean = part(leans), raise = part(raised)
+            let aboutTop: [Double] = [lean.cos, 0, lean.sin, 0, 1, 0, -lean.sin, 0, lean.cos]
+            let aboutRight: [Double] = [1, 0, 0, 0, raise.cos, -raise.sin, 0, raise.sin, raise.cos]
+            return times(times(aboutUp(faces), aboutTop), times(aboutRight, aboutUp(spun)))
+        }
+    }
+
+    // Goes from pose to pose, half a second each, stays for the seconds given, and says how the phone was held at the end of each.
+    private func held(_ steps: [(seconds: Double, to: Pose)], screen: Int = 0) -> [Int] {
+        var way = HeldWay(turn: screen), time = 0.0, from = steps[0].to
+        return steps.map { step in
+            let readings = Int(step.seconds * 50)
+            for at in 1...readings {
+                time += 0.02
+                let share = Double(at) / Double(min(readings, 25))
+                way.next(from.toward(step.to, share).reading, time: time, turning: share <= 1 && step.to != from ? 1 : 0)
+            }
+            from = step.to
+            return way.turn
+        }
+    }
+
+    func testFlatOverTheBookAQuarterTurnIsNoticedBothWays() {
+        XCTAssertEqual(held([(1, Pose(raised: 70)), (1, Pose()), (1, Pose(spun: 90)), (1, Pose()), (1, Pose(spun: -90))]), [0, 0, 1, 0, 3])
+    }
+
+    func testAPhoneHeldSidewaysStaysSoForAMinute() {
+        XCTAssertEqual(held([(1, Pose()), (1, Pose(spun: -90)), (60, Pose(spun: -90)), (1, Pose())]), [0, 3, 3, 0])
+    }
+
+    func testTurnedWhileUprightAndThenLaidFlat() {
+        XCTAssertEqual(held([(1, Pose(raised: 70)), (1, Pose(raised: 70, spun: 90)), (1, Pose(spun: 90)), (1, Pose())]), [0, 1, 1, 0])
+    }
+
+    func testALeanOnTheWayToThePageIsNotATurnUnlessItLasts() {
+        for leans in [55.0, -55] {
+            XCTAssertEqual(held([(1, Pose(raised: 60)), (1, Pose()), (3, Pose(leans: leans)), (1, Pose())]), [0, 0, 0, 0])
+        }
+        XCTAssertEqual(held([(1, Pose(raised: 60)), (1, Pose()), (6, Pose(leans: 55))]), [0, 0, 3])
+    }
+
+    func testAPersonWhoTurnsRoundTakesThePhoneAlong() {
+        XCTAssertEqual(held([(1, Pose(raised: 70)), (1, Pose(faces: 90, raised: 70)), (1, Pose(faces: 90)), (1, Pose(faces: 90, spun: 90))]), [0, 0, 0, 1])
+        XCTAssertEqual(held([0, 15, 30, 45, 60].map { (seconds: 4.0, to: Pose(faces: $0)) }), [0, 0, 0, 0, 0])
+    }
+
+    func testAPhoneAtRestIsHeldAsBeforeHoweverItsReadingsDrift() {
+        var way = HeldWay(turn: 0)
+        for at in 0...1000 {
+            way.next(Pose(faces: 0.4 * Double(at)).reading, time: 0.02 * Double(at), turning: 0.01)
+            XCTAssertEqual(way.turn, 0)
+        }
+        // (and a turn after that still counts)
+        for at in 1...50 { way.next(Pose(faces: 400, spun: 1.8 * Double(at)).reading, time: 20 + 0.02 * Double(at), turning: 1.5) }
+        XCTAssertEqual(way.turn, 1)
+    }
+
+    func testOpenedSidewaysUpsideDownOrFlat() {
+        XCTAssertEqual(held([(1, Pose(raised: 70, spun: 90)), (1, Pose(raised: 10, spun: 90))]), [1, 1])
+        XCTAssertEqual(held([(1, Pose(raised: 70)), (1, Pose(raised: 70, spun: 180))]), [0, 2])
+        XCTAssertEqual(held([(1, Pose()), (1, Pose(spun: -90))], screen: 1), [1, 0])
+        XCTAssertEqual(held([(1, Pose()), (1, Pose(spun: 90))], screen: 3), [3, 0])
     }
 }

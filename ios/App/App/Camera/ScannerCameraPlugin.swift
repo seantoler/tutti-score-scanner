@@ -26,12 +26,15 @@
 //                                page has its photo), 'cut', 'far', 'dark', 'moving', 'focusing', or 'ready'
 //   now    {}                    Auto: the page has been in view, still and in focus long enough. The page then asks for the
 //                                photo (shoot) as if the round button were pressed.
+//   held   { turn }              on an iPhone: how it is held, in quarter turns as PhotoTurn counts them, at first and each time
+//                                that changes
 //
 // A photo is taken at once when the picture is in focus; while the lens is still moving it waits for it, a second at most.
 // Photos never leave the device: they are written to the app's own temporary files, and the page takes them from there.
 //
-// Unlike on Android the screen may turn while the camera is open (an iPad's always may): the page lays itself out anew and
-// says where its box is, and the picture turns with it.
+// An iPhone's screen stays upright while the camera is open, as on an Android phone, and the page turns each button where it
+// stands (Doop frame 7h). An iPad's may turn: the page lays itself out anew and says where its box is, and the picture turns
+// with it (Doop frame 7i).
 
 import AVFoundation
 import Capacitor
@@ -70,6 +73,8 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     private var waitsFor = -1
     private var held = HowItIsHeld()
     private var photoTurn = 0
+    private var way: HeldWay?   // (an iPhone's only)
+    private var heldSaid = -1
     private let motion = CMMotionManager()
     private let writer = DispatchQueue(label: "photo writing", qos: .userInitiated)
     private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("camera-photos", isDirectory: true)
@@ -109,6 +114,9 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
             waitsFor = -1
             box.isHidden = false
             put(call)
+            stayUpright(true)
+            heldSaid = -1
+            if way != nil { sayHowItIsHeld() }
             return call.resolve(opened())
         }
         #if targetEnvironment(simulator)
@@ -123,6 +131,9 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         let held = HowItIsHeld()
         self.held = held
         clearOldPhotos()
+        heldSaid = -1
+        way = isAPhone ? HeldWay(turn: page.window?.windowScene.map { CameraBox.turn(of: $0) } ?? 0) : nil
+        stayUpright(true)
         let outline = Self.outline(from: call.getObject("outline")), level = Self.colors(from: call.getObject("colors")).map(LevelView.init(colors:))
         if let share = camera.focalShare { level?.focalShare = share }
         let box = CameraBox(picture: camera.picture, outline: outline, level: level)
@@ -186,15 +197,62 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
 
     // Gravity: for the level guide, and for which way up a photo is kept. The gyroscope: a photo that takes itself waits for a calm moment.
     private func feelHowItIsHeld() {
+        #if targetEnvironment(simulator)
+        if way != nil { return pretendToFeel() }
+        #endif
         guard motion.isDeviceMotionAvailable else { return }
         motion.deviceMotionUpdateInterval = 1 / 50
         motion.startDeviceMotionUpdates(to: .main) { [weak self] now, _ in
             guard let self, let box = self.box, let now else { return }
             let pull = now.gravity, turn = now.rotationRate
-            self.held.turns(at: (turn.x * turn.x + turn.y * turn.y + turn.z * turn.z).squareRoot())
+            let turning = (turn.x * turn.x + turn.y * turn.y + turn.z * turn.z).squareRoot()
+            self.held.turns(at: turning)
             box.level?.show(x: pull.x, y: pull.y, z: pull.z)
-            self.photoTurn = PhotoTurn.of(degrees: PhotoTurn.degrees(x: pull.x, y: pull.y), screen: box.turn, before: self.photoTurn)
+            if self.way != nil {
+                // (Apple's matrix goes from the room to the device; HeldWay asks for the other way, row by row)
+                let place = now.attitude.rotationMatrix
+                self.way?.next([place.m11, place.m21, place.m31, place.m12, place.m22, place.m32, place.m13, place.m23, place.m33], time: now.timestamp, turning: turning)
+                self.sayHowItIsHeld()
+            } else {
+                self.photoTurn = PhotoTurn.of(degrees: PhotoTurn.degrees(x: pull.x, y: pull.y), screen: box.turn, before: self.photoTurn)
+            }
         }
+    }
+
+    private func sayHowItIsHeld() {
+        guard let way else { return }
+        photoTurn = way.turn
+        guard !closing, way.turn != heldSaid else { return }
+        heldSaid = way.turn
+        notifyListeners("held", data: ["turn": way.turn])
+    }
+
+    #if targetEnvironment(simulator)
+    // A pretend iPhone feels nothing, but knows which way it was turned (ScannerTest.swift turns it).
+    private func pretendToFeel() {
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        pretending?.invalidate()
+        pretending = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            guard let self, self.box != nil else { return }
+            let turn: [UIDeviceOrientation: Int] = [.portrait: 0, .landscapeLeft: 1, .portraitUpsideDown: 2, .landscapeRight: 3]
+            self.way = HeldWay(turn: turn[UIDevice.current.orientation] ?? self.photoTurn)
+            self.sayHowItIsHeld()
+        }
+    }
+
+    private var pretending: Timer?
+    #endif
+
+    // --- An iPhone's screen stays upright ----------------------------------------------------------
+
+    private var isAPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
+    private func stayUpright(_ upright: Bool) {
+        guard isAPhone else { return }
+        AppDelegate.staysUpright = upright
+        let window = bridge?.webView?.window
+        window?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        if upright { window?.windowScene?.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) }
     }
 
     @objc func looks(_ call: CAPPluginCall) {
@@ -250,7 +308,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
             self.onceInFocus(camera, until: asked + Self.focusWait) {
                 let waited = 1000 * (CACurrentMediaTime() - asked)
                 var told = false
-                camera.shoot(turn: self.motion.isDeviceMotionActive ? self.photoTurn : self.box?.turn ?? 0, taken: {
+                camera.shoot(turn: self.motion.isDeviceMotionActive || self.way != nil ? self.photoTurn : self.box?.turn ?? 0, taken: {
                     told = true
                     call.resolve(["id": id, "focusWait": waited.rounded()])
                 }, ready: { result in
@@ -360,6 +418,11 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         box = nil
         facts = nil
         photoTurn = 0
+        way = nil
+        #if targetEnvironment(simulator)
+        pretending?.invalidate()
+        #endif
+        stayUpright(false)
         UIApplication.shared.isIdleTimerDisabled = false
         bridge?.webView?.backgroundColor = UIColor(named: "Ground")
         bridge?.webView?.scrollView.backgroundColor = UIColor(named: "Ground")
@@ -424,8 +487,10 @@ private final class CameraBox: UIView {
         screenTurned?(turn)
     }
 
-    private var screenNow: Int {
-        switch window?.windowScene?.interfaceOrientation {
+    private var screenNow: Int { window?.windowScene.map { Self.turn(of: $0) } ?? 0 }
+
+    static func turn(of scene: UIWindowScene) -> Int {
+        switch scene.interfaceOrientation {
         case .landscapeRight: return 1       // (named after the home button's side: the device's top is to the left)
         case .portraitUpsideDown: return 2
         case .landscapeLeft: return 3
