@@ -239,8 +239,8 @@ async function about() {
   return { app: `Android app, version ${facts.version}`, device, testBuild: facts.id.endsWith('.test') };
 }
 
-// The page-flattening model, run by the phone itself (FlattenerPlugin.kt; host-contract.js, flattenWith).
-function flattenOnPhone(input) {
+// The page-flattening model, run by the device itself (FlattenerPlugin.kt, FlattenerPlugin.swift; host-contract.js, flattenWith).
+function flattenOnDevice(input) {
   return input === null ? callPlugin('Flattener', 'warm') : callPlugin('Flattener', 'run', { input });
 }
 
@@ -971,7 +971,7 @@ export function makeStandaloneHost() {
     files,
     pickPhotos,
     openCamera: inNativeApp ? openNativeCamera : openCamera,
-    ...(inAndroidApp ? { flattenWith: flattenOnPhone } : {}),
+    ...(inNativeApp ? { flattenWith: flattenOnDevice } : {}),
     inNativeApp,
     savesTo: inAppleApp ? 'Files' : 'Downloads',
     about,

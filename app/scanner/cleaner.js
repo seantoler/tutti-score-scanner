@@ -82,7 +82,7 @@ export function isWaiting(page) {
 }
 
 export function createCleaner(host) {
-  const HOST_MODEL = typeof host.flattenWith === 'function';   // the host runs the flattening model itself (the Android app)
+  const HOST_MODEL = typeof host.flattenWith === 'function';   // the host runs the flattening model itself (the native apps)
   const listeners = new Set();
   const waiting = [];            // [{ pieceId, pageId }] in the order they came
   const pieces = new Map();      // the latest copy of each piece being cleaned

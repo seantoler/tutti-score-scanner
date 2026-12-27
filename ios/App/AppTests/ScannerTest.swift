@@ -134,6 +134,11 @@ final class ScannerTest: XCTestCase {
 
         // --- Closed, it can be opened again --------------------------------------------------------
         choose("+ Add pages", from: page)
+        // (an overloaded pretend device can lose this tap too: Dec 26 and 27, 2026)
+        if !page.descendants(matching: .any)["Take photos"].waitForExistence(timeout: 15) {
+            print("MEASURED: the tap on + Add pages was lost; tapping again")
+            choose("+ Add pages", from: page)
+        }
         choose("Take photos", from: page)
         find(shutter, "the camera screen again", within: 60)
         ready(shutter)

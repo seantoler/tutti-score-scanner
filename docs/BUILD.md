@@ -315,6 +315,13 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 - **An iPad** (and an Android tablet) keeps its own sideways screen, unchanged: drawn as it is in Doop frame 7i.
 - **For Sean to try:** turn the phone above a wide book, both ways, held up and flat: do the buttons follow at once, and never turn by themselves?
 
+## Faster cleaning on the iPad and iPhone: the flattening model runs in the app itself (Dec 27, 2026)
+
+- Sean asked whether something was being missed that would drastically improve the speed. On the iPad there was: the flattening model still ran inside the web view, where Apple's browser gives it one processor core. In his logs it took 2.0 s of a 5.2 to 5.5 s page, and 4.4 s of a 7.6 to 8.4 s page of a sideways book (the model looks twice there).
+- **Now** the app runs it itself, as the Android app has since Dec 23 (`ios/App/App/Flattener/`). The same model file, with the same answers: on the test computer all 5,580 numbers for one of Sean's photos came out exactly the same.
+- **Time for one look and its mirror image on the test computer:** 2.19 s in a web page on one core, 0.46 s in the app's way on one core, 0.23 s on two.
+- **Not yet measured on the iPad.** Expected: about 3.5 s a page, and about 4 s for a sideways book. The test log of the next pages will tell.
+
 ## Corner marks to fill with the page (Dec 26, 2026)
 
 - Sean asked for a way to encourage people to fill the picture: a larger page is sharper, and its edges are easier to find. Doop frame 7j, approved the same day.

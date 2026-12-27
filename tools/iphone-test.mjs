@@ -44,7 +44,14 @@ const test = spawnSync('xcodebuild', ['test-without-building', '-project', 'ios/
 { encoding: 'utf8', maxBuffer: 1e9, env: { ...process.env, TEST_RUNNER_PRETEND_CAMERA: path.resolve(photo) } });
 const said = `${test.stdout}${test.stderr}`;
 console.log(test.status === 0 ? said.split('\n').filter((line) => /^(FOUND|MEASURED)/.test(line)).join('\n') : said.slice(-30000));
-console.log(test.status === 0 ? `✓ ${kind}` : `✗ ${kind}`);
+
+// The flattening model must have been run by the device itself (FlattenerPlugin.swift says so in the system's log): when it
+// can't be, the web view does it, several times slower, and the page still comes out right.
+const log = run('xcrun', 'simctl', 'spawn', device.udid, 'log', 'show', '--last', '1h', '--style', 'compact', '--predicate', 'category == "flattener"');
+const flattened = log.split('\n').filter((line) => /flattening model|Flattened a page/i.test(line));
+console.log(flattened.slice(-12).join('\n') || 'The flattening model was not run by the device itself.');
+const passed = test.status === 0 && flattened.some((line) => line.includes('Flattened a page'));
+console.log(passed ? `✓ ${kind}` : `✗ ${kind}`);
 
 // The pictures out of the test's result, under the names the test gave them.
 mkdirSync(pictures, { recursive: true });
@@ -56,4 +63,4 @@ for (const entry of JSON.parse(readFileSync(path.join(pictures, 'manifest.json')
     else rmSync(path.join(pictures, exportedFileName));   // (its own notes on each touch)
   }
 }
-process.exit(test.status === 0 ? 0 : 1);
+process.exit(passed ? 0 : 1);
