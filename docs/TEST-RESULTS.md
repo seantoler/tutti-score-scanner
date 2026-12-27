@@ -1939,7 +1939,7 @@ Ten photos taken with Auto: six pages of a vocal book (pp. 148 to 153) and four 
 
 Sean's two pages from the Pixel and the iPad (Primer pp. 22 and 23): the small letters of "e i e i o", the blue box round "Repeat sign" and the icons in the foot came out black. Color was only kept where it had some area to it (`color-layer.js`).
 
-**What was measured.** Every separate mark of 72 finished pages, 26,696 of them outside places already in color: how far the red, green and blue it takes from the paper stand from the page's own black print. (Black ink is not quite even in a photo, so each page's usual print says what its black is.)
+**What was measured.** Every separate mark of 72 finished pages, 26,696 of them outside places already in color: how far the red, green and blue it takes from the paper stand from the page's own black print. (Black ink is not quite even in a photo, so each page's darkest print says what its black is.)
 
 | Distance from the page's black | Marks |
 |---|---|
@@ -1948,10 +1948,12 @@ Sean's two pages from the Pixel and the iPad (Primer pp. 22 and 23): the small l
 | 0.09 to 0.10 | 1 |
 | over 0.10 | 310 |
 
-On the pages printed in black only, no mark comes near it. The cut stands at 0.097, in the gap. (`engine/src/colored-strokes.js`.)
+On the pages printed in black only, no mark comes near it. The cut stands at 0.097, in the gap. Held against its own depth, black print and show-through end at 0.26, and pale colored print lies at 0.3 to 0.5: a mark over 0.28 counts as colored as well. (`engine/src/colored-strokes.js`.)
 
 **What came of it.** The letters, the box and the icons of all four pages are in color; so are "line", "space", "bar line" and "measure" in red and blue, the letters under the keyboard on p. 35, and the red bullets of Level 2A. The shape of every mark is the page's own, as crisp as before: only black turns to its color. The black-and-white export stays black. A mark beside something that was erased is left alone, as before: it may be what is left of a hand. Color says nothing about fingers here either.
 
 **Found on the way: two icons were gone altogether** on p. 29 (speed test 3): the loudspeaker, taken for a punched hole because it is solid and stands near the side, and the hand, taken for a fingertip's shadow because it is pale and near the foot. A thing smaller than a hole and clearly longer than wide is now print, and so is a pale mark in the head or foot that stands next to a letter as dark as print.
+
+**Page 27** ("The Escalator", Sean's photos of the same night, both devices) is crossed by a staircase of pale purple bands with fine white lines between them. There, purple was at first taken for the page's black, because it has more marks than the black print: hence the darkest marks only. The upper half of the staircase is now kept as one whole tint (`color-layer.js`: the size asked of a pale tint is asked of the whole of it, not of the piece it was found by). The lower half runs into the fold, where a colored thing may be a hand, and is still read line by line: patchy purple and gray. Asking lighter marks as well was tried and left out: print that shows through from the back then falls into the gap.
 
 **Checks.** `npm run check` 10 of 10 sets. Through the model, 12 of 12, and all 12 PDFs are the same, byte for byte, as before. It takes 0.10 to 0.15 s a page on the test computer. Still open: on the Pixel, the glare on the black piano of p. 22 shows as gray-brown, as before.

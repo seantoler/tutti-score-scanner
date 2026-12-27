@@ -105,9 +105,9 @@ function coloredPlaces({ photo, toPhoto, toFlat, bad, gray }, { rgb, off, ground
   for (let g = 1; g <= groups.count; g++) {
     let judged = judgeGroup(groups, g, { w, h, big, off, edge, light, color, ground }), from = groups, at = g;
     if (!judged) continue;
-    if (!judged.print && !judged.touchesEdge && judged.color >= STRONG_COLOR && judged.cells >= WEAK_COLOR_CELLS) {
+    if (!judged.print && !judged.touchesEdge && judged.color >= STRONG_COLOR) {
       const whole = wholeTint(groups, g, { w, h, big, off, color }), again = whole && judgeGroup(whole, 1, { w, h, big: whole.tint, off, edge, light, color, ground });
-      if (again && again.print) { judged = again; from = whole; at = 1; for (let i = 0; i < count; i++) if (whole.tint[i]) big[i] = 1; }
+      if (again && again.print && again.cells >= WEAK_COLOR_CELLS) { judged = again; from = whole; at = 1; for (let i = 0; i < count; i++) if (whole.tint[i]) big[i] = 1; }
     }
     found.push(judged);
     if (judged.print) paintGroup(from, at, { w, h, off, light, color, ground: judged.ground ? grow(ground, w, h, 2) : null }, paint);

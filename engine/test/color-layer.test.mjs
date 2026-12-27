@@ -310,3 +310,12 @@ test('a black word on a tint stays black, and a colored letter only half on it i
   assert.equal(Math.max(...pixel(colored, 503, 520)) < 60, true, 'the black letter on the tint');
   const [r, , b] = pixel(colored, 780 + 26, 520); assert.equal(b - r > 50, true, 'the half of the letter past the tint');
 });
+test('a big pattern of pale purple lines is colored, and does not pass for the page\'s black', () => {
+  const PURPLE = [0.62, 0.5, 0.72], page = madeUpPage(({ set }) => {
+    for (let k = 0; k < 14; k++) letter(set, 200 + k * 60, 1480, BLACK);
+    for (let row = 0; row < 12; row++) for (let k = 0; k < 14; k++) box(set, 200 + k * 60, 300 + row * 5, 250 + k * 60, 302 + row * 5, PURPLE);
+  });
+  const colored = layColorOver(page.gray, WIDTH, HEIGHT, printedColor(page).regions);
+  assert.deepEqual(pixel(colored, 203, 1500), [0, 0, 0], 'a black letter');
+  const [r, g, b] = pixel(colored, 220, 301); assert.equal(b - g > 40 && r - g > 20, true, `a purple line: ${[r, g, b]}`);
+});
