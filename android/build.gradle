@@ -8,6 +8,8 @@ buildscript {
     }
     dependencies {
         classpath 'com.android.tools.build:gradle:9.4.1'
+        // (Android's build tool brings Kotlin 2.2, which can't read libraries made with 2.4, such as LiteRT: GraphicsChip.kt)
+        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:2.5.0'
         classpath 'com.google.gms:google-services:4.5.0'
 
         // NOTE: Do not place your application dependencies here; they belong
