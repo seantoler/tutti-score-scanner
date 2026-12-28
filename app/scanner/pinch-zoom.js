@@ -32,6 +32,12 @@ const TAPS_APART = 40;           // pixels, at most, between the two taps
 const STILL = 300;               // milliseconds without the slider moving after which the page comes to rest
 const SETTLES = 220;             // milliseconds: a little longer than scanner.css takes (--scanner-zoom-time)
 
+// A listener that may say no to the web view's own scrolling makes each swipe wait for its answer. Android's web view waits for a
+// fifth of a second at most and then scrolls by itself. Apple's waits as long as it takes, and a swipe made while a page's
+// picture was being unpacked was lost (the pretend iPad, Dec 28, 2026). There the listeners only listen: touch-action, the
+// strip's data-held and overscroll-behavior (scanner.css) keep the web view still while two fingers are down.
+const MAY_SAY_NO = typeof window !== 'undefined' && !('ongesturestart' in window);
+
 const between = (least, value, most) => Math.min(most, Math.max(least, value));
 
 // The view with no bare ground inside the page's own edges: a page larger than the holder covers it, a smaller one lies in its middle.
@@ -169,7 +175,7 @@ export function pinchZoom({ strip, pageNow, begin, close, shown, signal }) {
   function hold(touches) { start = { ...fingers(touches), view }; }
 
   // (preventDefault keeps the web view from scrolling or zooming by itself; it may have begun to scroll already)
-  const mine = (event) => { if (event.cancelable) event.preventDefault(); };
+  const mine = (event) => { if (MAY_SAY_NO && event.cancelable) event.preventDefault(); };
 
   strip.addEventListener('touchstart', (event) => {
     if (event.touches.length < 2) return;
@@ -180,7 +186,7 @@ export function pinchZoom({ strip, pageNow, begin, close, shown, signal }) {
       lift();
     }
     hold(event.touches);
-  }, { signal, passive: false });
+  }, { signal, passive: !MAY_SAY_NO });
 
   strip.addEventListener('touchmove', (event) => {
     if (!start) return;
@@ -189,7 +195,7 @@ export function pinchZoom({ strip, pageNow, begin, close, shown, signal }) {
     const scale = event.touches.length < 2 ? start.view.scale : between(LEAST, start.view.scale * (apart / start.apart), MOST);
     view = withinReach(movedTo(start.view, start.at, at, scale), page, sizeOf(page.holder));
     draw();
-  }, { signal, passive: false });
+  }, { signal, passive: !MAY_SAY_NO });
 
   // One finger lifted: the other goes on moving the page. Both: it comes to rest.
   function lifted(event) {

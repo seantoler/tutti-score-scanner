@@ -995,6 +995,11 @@
   -webkit-touch-callout: none;
 }
 
+/* The viewer fills the window, so there is nothing to pull the whole screen along for: two fingers on a page must not. */
+:root:has(.score-scanner .scanner-viewer) {
+  overscroll-behavior: none;
+}
+
 /* While two fingers are on it (pinch-zoom.js), a page is stretched and moved where it is drawn, and its place cuts it off. */
 .score-scanner .scanner-viewer-place:has(> [data-moving]) {
   overflow: hidden;
