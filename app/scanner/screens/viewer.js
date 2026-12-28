@@ -425,7 +425,6 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     const fresh = await undoSplit(host, pieceId, page);
     if (!fresh) return;
     cleaner.add(pieceId);
-    host.toast({ kind: 'info', text: `Pages ${split.first + 1} and ${split.second + 1} are one page again. It is being cleaned.` });
     if (signal.aborted) return;
     piece = fresh;
     number = split.first + 1;

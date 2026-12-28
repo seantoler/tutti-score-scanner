@@ -332,6 +332,10 @@ Sean's six pages (app 1.0 (77), Primer pp. 22 to 27): **4.4, 4.5, 4.7, 4.9, 5.9 
 - **Time for one look and its mirror image on the test computer:** 2.19 s in a web page on one core, 0.46 s in the app's way on one core, 0.23 s on two.
 - **Not yet measured on the iPad.** Expected: about 3.5 s a page, and about 4 s for a sideways book. The test log of the next pages will tell.
 
+## The striped staircase whole (Dec 27, 2026)
+
+A pale tint printed in stripes keeps its color also where it runs into the fold (docs/TEST-RESULTS.md, Dec 27; `engine/src/striped-tints.js`). Sean's photos of Primer p. 27 on both devices.
+
 ## Colored letters and icons (Dec 27, 2026)
 
 Letters, small icons and lines printed in color keep their color (docs/TEST-RESULTS.md, Dec 27; `engine/src/colored-strokes.js`). Sean's photos of Primer pp. 22 and 23.
@@ -358,4 +362,4 @@ Letters, small icons and lines printed in color keep their color (docs/TEST-RESU
 - **One page** works as before. A photo that clearly shows two whole pages is still split, and says so, because losing a page is worse than having one too many.
 - **Undo the split** is in the viewer's ⋯ on a page that shares its photo with another: the two become one page again, cleaned anew. It also works on photos from the gallery.
 - A page that is retaken is one page, also when it came from a photo of two.
-- **For Sean to try,** on the Pixel and the iPad: the Primer and an upright book, both pages at once, with Auto. Does the fold turn green easily? Do the two outlines stay on their pages? Are both pages sharp enough? (Each has half of the picture: about 220 dots an inch on an upright book, where one page alone gets about 290. If that is too soft to read well, two pages are for quick copies.)
+- **For Sean to try,** on the Pixel and the iPad: the Primer and an upright book, both pages at once, with Auto. Does the fold turn green easily? Do the two outlines stay on their pages? Are both pages sharp enough? (Each has half of the picture: about 200 dots an inch on an upright book, where one page alone gets about 290. If that is too soft to read well, two pages are for quick copies.)

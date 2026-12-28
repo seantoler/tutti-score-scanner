@@ -1958,11 +1958,33 @@ On the pages printed in black only, no mark comes near it. The cut stands at 0.0
 
 **Checks.** `npm run check` 10 of 10 sets. Through the model, 12 of 12, and all 12 PDFs are the same, byte for byte, as before. It takes 0.10 to 0.15 s a page on the test computer. Still open: on the Pixel, the glare on the black piano of p. 22 shows as gray-brown, as before.
 
+## Dec 27, 2026: the striped staircase whole
+
+Sean's photos of Primer p. 27 with the build of pull request #108 (Pixel 6 and iPad): the lower half of the pale purple staircase came out partly gray, with the rest gone.
+
+**Why.** That half runs into the fold. A colored thing there could be a hand, so the color layer left it out unless something said that it is print. What was then left were the gray tatters that the black-and-white cleaning makes of a pale tint.
+
+**The rule now** (`engine/src/striped-tints.js`). The paper looks through a tint printed in stripes, line after line, all over. A hand covers the paper it lies on. Such a tint is print wherever it reaches, and it is drawn from the photo, stripes and paper; black print on it comes from the finished page as before. Color says nothing about hands here either.
+
+**Measured on all 266 test photos:** how much of a pale tint (a square inch or more) lies on paper between two stripes.
+
+| What | Share |
+|---|---|
+| the staircase, both halves, on all four photos of p. 27 | 0.23 to 0.31 |
+| the edges of a thick book's leaves beside the page (I Know Things Now, p. 83) | 0.18 |
+| everything else | under 0.10 |
+
+The cut stands at 0.15. The leaves are really striped and pass it: they are told apart by where they lie, wholly in the sheet's outermost margin, where printed stripes come in across the page.
+
+**Found on the way, and put right before this was finished.** White staff lines on a deep blue picture (p. 36) were taken for stripes of paper: the tint on both sides must be pale. On one photo the small icons at the foot hung on to the staircase by the paper's own faint color and came out black: the piece left has to be a square inch as well.
+
+**Checks.** `npm run check` 10 of 10 sets. Through the model, 12 of 12, and all 12 PDFs the same as before, byte for byte. Only the four photos of p. 27 change. Still open there: on one of the two iPad photos the loudspeaker at the foot is missing, and some gray shows through behind "Can you come back", both as before.
+
 ## Dec 28, 2026: both pages of an open book
 
 **The live outline,** on 718 frames of Sean's two clips (an upright songbook and the Primer, both open). The fold was lined up in 537 of them; both pages had their outline in 532 of those, one page in 5. A frame without a fold in its middle scored at most 0.9 for the best line there, one with a fold at least 3.6; the cut is at 2.0. Each half alone put the page's end at the fold in the same place in fewer than half of the frames; found once for both, they always agree. A look takes about 28 ms on the test computer, with the model looking at one page in each look, in turn: as good as looking at both each time. Both apps give the same answers (`node tools/outline-same.mjs`: 336 made-up frames, 48 of them with two pages).
 
-**The cleaning.** There is one real photo of two whole pages so far (Do You Hear What I Hear, Nov 30, upside down): both pages come out whole, as they did before. Four still frames of the clips, only 2 million pixels each, came out as eight whole pages, each the right way up, the Primer's on their own wide sheets. The fold was found in every frame where the book lay near the middle, 13 of 13. Where none is found, the photo is cut in the middle, where the dashed line was.
+**The cleaning.** There is one real photo of two whole pages so far (Do You Hear What I Hear, Nov 30, upside down): both pages come out whole, as they did before. Four still frames of the clips, only 2 million pixels each, came out as eight whole pages, each the right way up, the Primer's on their own wide sheets. The fold was found in 12 of the 13 frames where the book lay near the middle; in the other one the book lay askew. Where none is found, the photo is cut in the middle, where the dashed line was.
 
 **Said to be one page,** page 27 of the Primer (two iPad photos with a strip of the facing page) and a songbook page stay one page each.
 
