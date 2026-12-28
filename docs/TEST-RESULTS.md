@@ -1957,3 +1957,25 @@ On the pages printed in black only, no mark comes near it. The cut stands at 0.0
 **Page 27** ("The Escalator", Sean's photos of the same night, both devices) is crossed by a staircase of pale purple bands with fine white lines between them. There, purple was at first taken for the page's black, because it has more marks than the black print: hence the darkest marks only. The upper half of the staircase is now kept as one whole tint (`color-layer.js`: the size asked of a pale tint is asked of the whole of it, not of the piece it was found by). The lower half runs into the fold, where a colored thing may be a hand, and is still read line by line: patchy purple and gray. Asking lighter marks as well was tried and left out: print that shows through from the back then falls into the gap.
 
 **Checks.** `npm run check` 10 of 10 sets. Through the model, 12 of 12, and all 12 PDFs are the same, byte for byte, as before. It takes 0.10 to 0.15 s a page on the test computer. Still open: on the Pixel, the glare on the black piano of p. 22 shows as gray-brown, as before.
+
+## Dec 27, 2026: the striped staircase whole
+
+Sean's photos of Primer p. 27 with the build of pull request #108 (Pixel 6 and iPad): the lower half of the pale purple staircase came out partly gray, with the rest gone.
+
+**Why.** That half runs into the fold. A colored thing there could be a hand, so the color layer left it out unless something said that it is print. What was then left were the gray tatters that the black-and-white cleaning makes of a pale tint.
+
+**The rule now** (`engine/src/striped-tints.js`). The paper looks through a tint printed in stripes, line after line, all over. A hand covers the paper it lies on. Such a tint is print wherever it reaches, and it is drawn from the photo, stripes and paper; black print on it comes from the finished page as before. Color says nothing about hands here either.
+
+**Measured on all 266 test photos:** how much of a pale tint (a square inch or more) lies on paper between two stripes.
+
+| What | Share |
+|---|---|
+| the staircase, both halves, on all four photos of p. 27 | 0.23 to 0.31 |
+| the edges of a thick book's leaves beside the page (I Know Things Now, p. 83) | 0.18 |
+| everything else | under 0.10 |
+
+The cut stands at 0.15. The leaves are really striped and pass it: they are told apart by where they lie, wholly in the sheet's outermost margin, where printed stripes come in across the page.
+
+**Found on the way, and put right before this was finished.** White staff lines on a deep blue picture (p. 36) were taken for stripes of paper: the tint on both sides must be pale. On one photo the small icons at the foot hung on to the staircase by the paper's own faint color and came out black: the piece left has to be a square inch as well.
+
+**Checks.** `npm run check` 10 of 10 sets. Through the model, 12 of 12, and all 12 PDFs the same as before, byte for byte. Only the four photos of p. 27 change. Still open there: on one of the two iPad photos the loudspeaker at the foot is missing, and some gray shows through behind "Can you come back", both as before.
