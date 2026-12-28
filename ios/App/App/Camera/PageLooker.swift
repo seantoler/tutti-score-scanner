@@ -154,7 +154,7 @@ final class PageLooker {
         look.waitsFor = waits(both.gray, both.width, both.height, seen.sheet, frameAt)
         look.outlines = seen.shown
         // (a page that has its photo already, or is being turned, isn't asked to be lined up)
-        if seen.linedUp || look.waitsFor == Int(AUTO_TAKEN.rawValue) { look.filled = auto_shutter_filled(auto) } else { look.waitsFor = Self.fold }
+        if seen.linedUp || look.waitsFor == AUTO_TAKEN { look.filled = auto_shutter_filled(auto) } else { look.waitsFor = Self.fold }
         look.facts = count(from: began, found: seen.shown.contains { $0 != nil })
         show(look)
     }
