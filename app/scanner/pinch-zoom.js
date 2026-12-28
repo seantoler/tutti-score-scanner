@@ -1,0 +1,193 @@
+// pinch-zoom.js — looking closely at a page in the viewer with two fingers, as in a phone's own photo app (Sean, Dec 28, 2026).
+//
+// Two fingers make the page larger and move it, always keeping the spot between them where it was on the paper. Once they
+// are lifted, one finger moves about the page: that is the device's own scrolling, so it glides on and slows down as
+// everything else there does. A double tap goes close to the spot tapped, and another one back to the whole page.
+// There is no button for it. While a page is large, a finger never turns to the next one by mistake.
+//
+//   const zoom = pinchZoom({ strip, pageNow, begin, close, signal });
+//       strip      the viewer's strip of pages (its data-held stops it while a page is large or two fingers are down)
+//       pageNow()  → { holder, image } of the page on screen, or null when it can't be zoomed now
+//       begin()    two fingers came down, or a double tap: the strip is brought to rest on that page
+//       close()    the page is now shown larger than the screen's own size of it: a sharper picture is worth getting
+//   zoom.reset()   back to the whole page, at once
+//
+// While fingers are down, the picture is moved and stretched where it is drawn (--zoom-scale, --zoom-x, --zoom-y). At rest it
+// is really that large (--zoom) and lies in its holder, which scrolls. scanner.css has the rules for both.
+//
+// A view is { scale, x, y }: how large the page is, 1 being the whole page on the screen, and how far its middle lies
+// from the middle of the holder, in the screen's pixels.
+
+const MOST = 5;           // times the whole page: a note's head is then about as large as a fingertip on a phone
+const LEAST = 0.8;               // pinched smaller than the whole page, it gives a little, and springs back
+const CLOSE = 2.5;               // where a double tap goes
+const HARDLY = 1.03;             // as good as the whole page
+const TAP_MOVES = 10;            // pixels: a finger that moves farther doesn't tap
+const TAP_LASTS = 300;           // milliseconds, at most, and as long between the two taps
+const TAPS_APART = 40;           // pixels, at most, between the two taps
+const SETTLES = 220;             // milliseconds: a little longer than scanner.css takes (--scanner-zoom-time)
+
+const between = (least, value, most) => Math.min(most, Math.max(least, value));
+
+// The view with no bare ground inside the page's own edges: a page larger than the holder covers it, a smaller one lies in its middle.
+export function withinReach({ scale, x, y }, page, holder) {
+  const farX = Math.max(0, (page.width * scale - holder.width) / 2), farY = Math.max(0, (page.height * scale - holder.height) / 2);
+  return { scale, x: between(-farX, x, farX), y: between(-farY, y, farY) };
+}
+
+// The view after what lay at `from` has gone to `to` and the page has become `scale` large. (Places: from the holder's middle.)
+export function movedTo(view, from, to, scale) {
+  const larger = scale / view.scale;
+  return { scale, x: to.x - (from.x - view.x) * larger, y: to.y - (from.y - view.y) * larger };
+}
+
+export function pinchZoom({ strip, pageNow, begin, close, signal }) {
+  let page = null;               // the page that is large, or has fingers on it: { holder, image, width, height } as the whole page
+  let view = { scale: 1, x: 0, y: 0 };
+  let start = null;              // what the fingers began with: { at, apart, view }
+  let settling = 0;
+  let tap = null;                // the last tap, or the finger that may become one: { x, y, at, down }
+
+  const sizeOf = (holder) => ({ width: holder.clientWidth, height: holder.clientHeight });
+
+  function take() {
+    if (page) return true;
+    begin();
+    const now = pageNow();
+    if (!now) return false;
+    page = { ...now, width: now.image.offsetWidth, height: now.image.offsetHeight };
+    view = { scale: 1, x: 0, y: 0 };
+    return true;
+  }
+
+  // (scrolled back first: a holder that no longer scrolls would keep its place, and show it again later)
+  function shrink(holder, image) {
+    holder.scrollTo({ left: 0, top: 0, behavior: 'instant' });
+    delete holder.dataset.zoomed;
+    image.style.removeProperty('--zoom');
+  }
+
+  // The page as it lies in its scrolling holder, as a view; and drawn there again, for the fingers to move.
+  function lift() {
+    if (settling) { clearTimeout(settling); settling = 0; delete page.image.dataset.settling; return; }
+    const { holder, image } = page, room = sizeOf(holder);
+    if (holder.dataset.zoomed !== undefined) {
+      const farX = (page.width * view.scale - room.width) / 2, farY = (page.height * view.scale - room.height) / 2;
+      view = withinReach({ scale: view.scale, x: farX > 0 ? farX - holder.scrollLeft : 0, y: farY > 0 ? farY - holder.scrollTop : 0 }, page, room);
+      shrink(holder, image);
+    }
+    strip.dataset.held = '';
+    draw();
+  }
+
+  function draw() {
+    const { style } = page.image;
+    style.setProperty('--zoom-scale', view.scale);
+    style.setProperty('--zoom-x', view.x);
+    style.setProperty('--zoom-y', view.y);
+    page.image.dataset.moving = '';
+  }
+
+  // The fingers are off: the page takes its new size and scrolls from where it lies, or is the whole page again.
+  function layDown() {
+    const { holder, image } = page;
+    delete image.dataset.moving;
+    delete image.dataset.settling;
+    for (const name of ['--zoom-scale', '--zoom-x', '--zoom-y']) image.style.removeProperty(name);
+    if (view.scale <= HARDLY) {
+      delete strip.dataset.held;
+      page = null;
+      return;
+    }
+    const room = sizeOf(holder);
+    image.style.setProperty('--zoom', view.scale);
+    holder.dataset.zoomed = '';
+    holder.scrollTo({ left: Math.max(0, (page.width * view.scale - room.width) / 2 - view.x), top: Math.max(0, (page.height * view.scale - room.height) / 2 - view.y), behavior: 'instant' });
+    close();
+  }
+
+  function glideTo(goal) {
+    view = goal;
+    void page.image.offsetWidth;   // (the place it glides from is drawn first)
+    page.image.dataset.settling = '';
+    draw();
+    settling = setTimeout(() => { settling = 0; layDown(); }, SETTLES);
+  }
+
+  function reset() {
+    start = null;
+    if (!page) return;
+    clearTimeout(settling);
+    settling = 0;
+    const { holder, image } = page;
+    shrink(holder, image);
+    view = { scale: 1, x: 0, y: 0 };
+    layDown();
+  }
+
+  // --- Two fingers ---
+  // Where the fingers are: the middle between them (or the one that is left), and how far apart.
+  function fingers(touches) {
+    const box = page.holder.getBoundingClientRect(), [one, other = one] = touches;
+    return {
+      at: { x: (one.clientX + other.clientX) / 2 - box.left - box.width / 2, y: (one.clientY + other.clientY) / 2 - box.top - box.height / 2 },
+      apart: Math.max(1, Math.hypot(one.clientX - other.clientX, one.clientY - other.clientY)),
+    };
+  }
+
+  function hold(touches) { start = { ...fingers(touches), view }; }
+
+  // (preventDefault keeps the web view from scrolling or zooming by itself; it may have begun to scroll already)
+  const mine = (event) => { if (event.cancelable) event.preventDefault(); };
+
+  strip.addEventListener('touchstart', (event) => {
+    if (event.touches.length < 2) return;
+    mine(event);
+    tap = null;
+    if (!start) {
+      if (!take()) return;
+      lift();
+    }
+    hold(event.touches);
+  }, { signal, passive: false });
+
+  strip.addEventListener('touchmove', (event) => {
+    if (!start) return;
+    mine(event);
+    const { at, apart } = fingers(event.touches);
+    const scale = event.touches.length < 2 ? start.view.scale : between(LEAST, start.view.scale * (apart / start.apart), MOST);
+    view = withinReach(movedTo(start.view, start.at, at, scale), page, sizeOf(page.holder));
+    draw();
+  }, { signal, passive: false });
+
+  // One finger lifted: the other goes on moving the page. Both: it comes to rest.
+  function lifted(event) {
+    if (!start) return;
+    if (event.touches.length > 0) { hold(event.touches); return; }
+    start = null;
+    if (view.scale < 1) glideTo({ scale: 1, x: 0, y: 0 }); else layDown();
+  }
+  strip.addEventListener('touchend', lifted, { signal });
+  strip.addEventListener('touchcancel', lifted, { signal });
+
+  // --- A double tap (or a double click) ---
+  strip.addEventListener('pointerdown', (event) => {
+    if (!event.isPrimary || event.button !== 0) { tap = null; return; }
+    const again = tap && !tap.down && event.timeStamp - tap.at < TAP_LASTS && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) < TAPS_APART;
+    tap = { x: event.clientX, y: event.clientY, at: event.timeStamp, down: true, again };
+  }, { signal });
+  strip.addEventListener('pointercancel', () => { tap = null; }, { signal });
+  strip.addEventListener('pointerup', (event) => {
+    const isTap = tap && tap.down && event.timeStamp - tap.at < TAP_LASTS && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) < TAP_MOVES;
+    const isSecond = isTap && tap.again;
+    tap = isTap && !isSecond ? { x: event.clientX, y: event.clientY, at: event.timeStamp, down: false } : null;
+    if (!isSecond || start || settling || !take()) return;
+    const isLarge = view.scale > HARDLY;
+    lift();
+    const { at } = fingers([event]);
+    glideTo(isLarge ? { scale: 1, x: 0, y: 0 } : withinReach(movedTo(view, at, at, CLOSE), page, sizeOf(page.holder)));
+  }, { signal });
+
+  signal.addEventListener('abort', () => clearTimeout(settling));
+  return { reset };
+}

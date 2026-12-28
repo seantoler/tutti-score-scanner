@@ -38,6 +38,7 @@
   --scanner-cleaning-shade: rgb(0 0 0 / 0.45); /* over the photo being cleaned, under its spinner */
   --scanner-spinner: 1.75rem;                 /* the spinner: 28px */
   --scanner-spinner-line: 0.1875rem;          /* its ring: 3px */
+  --scanner-zoom-time: 200ms;                 /* in the viewer, a double tap's way in and out */
   --scanner-viewer-spinner: 4rem;             /* in the viewer, the dark round its spinner turns on: 64px */
   --scanner-ghost-tilt: -2deg;                /* a page being dragged leans a little, as a picked-up card does */
   --scanner-ghost-grow: 1.06;                 /* ...and is drawn a little larger */
@@ -953,13 +954,15 @@
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  touch-action: pan-x pan-y;       /* (two fingers are the viewer's own: pinch-zoom.js) */
 }
 
-.score-scanner .scanner-viewer-strip::-webkit-scrollbar {
+.score-scanner .scanner-viewer-strip::-webkit-scrollbar,
+.score-scanner .scanner-viewer-place::-webkit-scrollbar {
   display: none;
 }
 
-.score-scanner .scanner-viewer-strip[data-zoomed] {
+.score-scanner .scanner-viewer-strip:is([data-zoomed], [data-held]) {
   overflow-x: hidden;
 }
 
@@ -978,12 +981,51 @@
 /* The page as large as it fits (--page-shape: its width over its height, set by viewer.js), white paper in both themes. */
 .score-scanner .scanner-viewer-picture {
   display: block;
-  width: min(100cqw, calc(100cqh * var(--page-shape, 0.75)));
+  width: calc(min(100cqw, 100cqh * var(--page-shape, 0.75)) * var(--zoom, 1));
   height: auto;
   background: var(--scanner-page-paper);
   box-shadow: var(--scanner-page-shadow);
   user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* While two fingers are on it (pinch-zoom.js), a page is stretched and moved where it is drawn, and its place cuts it off. */
+.score-scanner .scanner-viewer-place:has(> [data-moving]) {
+  overflow: hidden;
+}
+
+.score-scanner .scanner-viewer-picture[data-moving] {
+  scale: var(--zoom-scale, 1);
+  translate: calc(var(--zoom-x, 0) * 1px) calc(var(--zoom-y, 0) * 1px);
+}
+
+.score-scanner .scanner-viewer-picture[data-settling] {
+  transition: scale var(--scanner-zoom-time) ease-out, translate var(--scanner-zoom-time) ease-out;
+}
+
+/* At rest it is really that large, and its place scrolls. */
+.score-scanner .scanner-viewer-place[data-zoomed] {
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.score-scanner .scanner-viewer-place[data-zoomed] .scanner-viewer-picture {
+  flex: none;
+  max-width: none;
+  margin: auto;
+}
+
+.score-scanner .scanner-viewer-place:is([data-zoomed], :has(> [data-moving])) .scanner-viewer-spinner {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .score-scanner .scanner-viewer-picture[data-settling] {
+    transition: none;
+  }
 }
 
 /* A page just turned by Rotate, until its own turned picture is there. Lying on its side, its width runs down the screen. */
