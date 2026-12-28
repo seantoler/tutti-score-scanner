@@ -17,13 +17,15 @@
 //   forget({ path })             the page has the photo: the file goes
 //   focusAt({ x, y })            focuses there (shares of the picture) for a moment; answers { worked }
 //   auto({ on })                 whether photos take themselves: then the page's outline fills with color before each one
+//   pages({ two })               whether both pages of an open book are looked for, each with its outline (Doop frame 7k), or one page
 //   looks()                      how the looking for the page goes: { perSecond, milliseconds, found, turned (the way the
 //                                screen stands, as PhotoTurn counts), turning (radians a second) }, or {} before the first
 //   stop()                       closes the camera, once the photos being taken are written
 //
 // What it tells the page (addListener):
 //   view   { waitsFor }          what stands in the way of a photo, each time that changes: 'looking' (no page), 'taken' (this
-//                                page has its photo), 'cut', 'far', 'dark', 'moving', 'focusing', or 'ready'
+//                                page has its photo), 'cut', 'far', 'dark', 'moving', 'focusing', or 'ready'; with two pages
+//                                also 'fold' (it isn't lined up with the middle) and 'sideways' (the picture isn't wide)
 //   now    {}                    Auto: the page has been in view, still and in focus long enough. The page then asks for the
 //                                photo (shoot) as if the round button were pressed.
 //   held   { turn }              on an iPhone: how it is held, in quarter turns as PhotoTurn counts them, at first and each time
@@ -45,11 +47,11 @@ import UIKit
 final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "ScannerCameraPlugin"
     let jsName = "ScannerCamera"
-    let pluginMethods: [CAPPluginMethod] = ["checkPermissions", "requestPermissions", "start", "place", "shoot", "photo", "forget", "focusAt", "auto", "looks", "stop"]
+    let pluginMethods: [CAPPluginMethod] = ["checkPermissions", "requestPermissions", "start", "place", "shoot", "photo", "forget", "focusAt", "auto", "pages", "looks", "stop"]
         .map { CAPPluginMethod(name: $0, returnType: CAPPluginReturnPromise) }
 
-    /// AutoShutter's answers, as the page hears them.
-    private static let waits = ["looking", "taken", "cut", "far", "dark", "moving", "focusing", "ready"]
+    /// PageLooker's answers (AutoShutter's, then its own two), as the page hears them.
+    private static let waits = ["looking", "taken", "cut", "far", "dark", "moving", "focusing", "ready", "fold", "sideways"]
 
     /// The longest a photo waits for the lens, in seconds.
     private static let focusWait = 1.0
@@ -70,6 +72,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     private var nextShot = 1
     private var closing = false
     private var takesItself = false   // (Auto is on)
+    private var twoPages = false
     private var waitsFor = -1
     private var held = HowItIsHeld()
     private var photoTurn = 0
@@ -130,6 +133,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         facts = nil
         waitsFor = -1
         let held = HowItIsHeld()
+        held.twoPages(twoPages)
         self.held = held
         clearOldPhotos()
         heldSaid = -1
@@ -197,6 +201,14 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    @objc func pages(_ call: CAPPluginCall) {
+        DispatchQueue.main.async {
+            self.twoPages = call.getBool("two") ?? false
+            self.held.twoPages(self.twoPages)
+            call.resolve()
+        }
+    }
+
     // Gravity: for the level guide, and for which way up a photo is kept. The gyroscope: a photo that takes itself waits for a calm moment.
     private func feelHowItIsHeld() {
         #if targetEnvironment(simulator)
@@ -227,6 +239,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         guard !closing, way.turn != heldSaid else { return }
         heldSaid = way.turn
         if way.turn != 2 { up = way.turn }
+        held.stands(up: up)
         notifyListeners("held", data: ["turn": way.turn])
     }
 

@@ -164,15 +164,33 @@ async function tryHoldingItSideways() {
   check('upright again, the buttons are too', await heldAs(null) && await until(`!(${stands}).doneStands`, 20000));
 }
 
+// Two pages of an open book (Doop frame 7k): the phone is to be held sideways, and then the fold brought to the dashed line.
+// (The emulated camera shows no book: that both pages are found is tried on the pretend iPhone, and by hand.)
+async function tryTwoPages() {
+  const says = (words) => until(`document.querySelector('.scanner-camera-message').textContent === ${JSON.stringify(words)}`, 30000);
+  const said = () => inPage(`document.querySelector('.scanner-camera-message').textContent`);
+  const lineShown = `getComputedStyle(document.querySelector('.scanner-camera-fold')).display !== 'none'`;
+  await inPage(`document.querySelector('.scanner-camera-pages button:last-child').click()`);
+  check('two pages: an upright phone is to be turned sideways', await says('Turn sideways for two pages') && !await inPage(lineShown), await said());
+  adb('emu sensor set acceleration 9.81:0:0');
+  check('held sideways, it asks for the fold, and shows the line for it', await says('Line up the fold with the dashed line') && await inPage(lineShown), await said());
+  takePicture('camera-two-pages');
+  await inPage(`document.querySelector('.scanner-camera-pages button:first-child').click()`);
+  check('one page again: it looks for a page', await says('Looking for the page…') && !await inPage(lineShown), await said());
+  adb('emu sensor set acceleration 0:9.81:0');
+  await until(`!document.documentElement.hasAttribute('data-camera-held')`, 20000);
+}
+
 async function tryTheCamera() {
   adb(`shell pm grant ${APP} android.permission.CAMERA`);
   await inPage(`document.querySelector('.scanner-bottom-bar .scanner-pill').click()`);
   check('the camera opens', await openTheCamera());
   // (the emulated camera shows a room without a page: Auto has nothing to take, and says what it is looking for)
-  check('Auto is on, and the camera says that it is looking for a page', await until(`document.querySelector('.scanner-camera-auto').textContent === 'Auto: on' && document.querySelector('.scanner-camera-message').textContent === 'Looking for the page…'`, 30000),
-    await inPage(`document.querySelector('.scanner-camera-auto').textContent + ' / ' + document.querySelector('.scanner-camera-message').textContent`));
+  check('Auto is on, and the camera says that it is looking for a page', await until(`document.querySelector('.scanner-camera-auto').getAttribute('aria-label') === 'Auto: on' && document.querySelector('.scanner-camera-message').textContent === 'Looking for the page…'`, 30000),
+    await inPage(`document.querySelector('.scanner-camera-auto').getAttribute('aria-label') + ' / ' + document.querySelector('.scanner-camera-message').textContent`));
   check('four corner marks stand on the picture, not filled while there is no page', await inPage(`document.querySelectorAll('.scanner-camera-mark').length === 4 && document.querySelector('.scanner-camera-frame').dataset.fills === 'no'`));
   await tryHoldingItSideways();
+  await tryTwoPages();
   // Flat above the page, then tilted: the pictures show the level guide's one cross, then two (its right side and
   // its top lifted: the moving cross goes left and down).
   adb('emu sensor set acceleration 0:0:9.81');
@@ -217,7 +235,7 @@ async function tryTheCamera() {
 
   await inPage(`location.hash = location.hash.replace(/\\/camera.*$/, '') + '/camera'`);
   check('the camera opens again', await openTheCamera());
-  check('Auto is still off', await inPage(`document.querySelector('.scanner-camera-auto').textContent === 'Auto: off'`));
+  check('Auto is still off', await inPage(`document.querySelector('.scanner-camera-auto').getAttribute('aria-label') === 'Auto: off'`));
   takePicture('camera-again');
   await inPage(`document.querySelector('.scanner-camera-done').click()`);
 }

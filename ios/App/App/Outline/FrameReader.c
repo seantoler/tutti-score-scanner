@@ -10,6 +10,7 @@ struct FrameReader {
     int width, height;              // the gray picture's
     uint8_t *gray;
     int frame_width, frame_height, turned;
+    int first, last;                // the upright frame's columns that are read: from the first up to the last, that one not
     int *gray_x, *gray_y, *model_x, *model_y;   // which small column or row each upright column or row of the frame falls in
     int *gray_sum, *gray_count, *model_count;
     int *model_sum;                 // red, green and blue, one after the other in each pixel
@@ -49,15 +50,17 @@ static int *counts(const int *columns, int wide, const int *rows, int high, int 
     return counts;
 }
 
-static bool prepare(FrameReader *r, int wide, int high, int turn) {
-    if (fewer(wide, high) < FRAME_GRAY) return false;
+static bool prepare(FrameReader *r, int wide, int high, int turn, int begins, int ends) {
+    bool sideways = turn == 90 || turn == 270;
+    int upright_wide = ends - begins, upright_high = sideways ? wide : high;
+    if (fewer(upright_wide, upright_high) < FRAME_GRAY) return false;
     clear(r);
     r->frame_width = wide;
     r->frame_height = high;
     r->turned = turn;
-    bool sideways = turn == 90 || turn == 270;
-    int upright_wide = sideways ? high : wide, upright_high = sideways ? wide : high;
-    float smaller = FRAME_GRAY / (float) fewer(wide, high);
+    r->first = begins;
+    r->last = ends;
+    float smaller = FRAME_GRAY / (float) fewer(upright_wide, upright_high);
     r->width = nearest(upright_wide * smaller);
     r->height = nearest(upright_high * smaller);
     int size = r->width * r->height;
@@ -74,20 +77,29 @@ static bool prepare(FrameReader *r, int wide, int high, int turn) {
 }
 
 bool frame_reader_read(FrameReader *r, const uint8_t *pixels, int row_stride, int wide, int high, int turn, bool blue_first, float *model) {
-    if ((wide != r->frame_width || high != r->frame_height || turn != r->turned) && !prepare(r, wide, high, turn)) return false;
+    return frame_reader_read_part(r, pixels, row_stride, wide, high, turn, blue_first, 0, 1, model);
+}
+
+bool frame_reader_read_part(FrameReader *r, const uint8_t *pixels, int row_stride, int wide, int high, int turn, bool blue_first, float from_share, float to_share, float *model) {
+    bool sideways = turn == 90 || turn == 270, backward = turn == 180 || turn == 270;
+    int begins = nearest(from_share * (float) (sideways ? high : wide)), ends = nearest(to_share * (float) (sideways ? high : wide));
+    if ((wide != r->frame_width || high != r->frame_height || turn != r->turned || begins != r->first || ends != r->last) && !prepare(r, wide, high, turn, begins, ends)) return false;
     int size = r->width * r->height;
     memset(r->gray_sum, 0, (size_t) size * sizeof(int));
     memset(r->model_sum, 0, 3 * FRAME_MODEL * FRAME_MODEL * sizeof(int));
-    bool sideways = turn == 90 || turn == 270;
+    // (across the frame's rows the upright columns run along each row, or stand one to a row)
+    int first_along = sideways ? 0 : backward ? wide - r->last : r->first, last_along = sideways ? wide : backward ? wide - r->first : r->last;
     int red = blue_first ? 2 : 0, blue = 2 - red;
     for (int row = 0; row < high; row++) {
         const uint8_t *from = pixels + (size_t) row * (size_t) row_stride;
         // where this row of the frame lies in the upright picture: a column of it (sideways), or a row
         int across = turn == 90 || turn == 180 ? high - 1 - row : row;
-        for (int c = 0; c < wide; c++) {
-            int along = turn == 180 || turn == 270 ? wide - 1 - c : c, x = sideways ? across : along, y = sideways ? along : across;
+        if (sideways && (across < r->first || across >= r->last)) continue;
+        for (int c = first_along; c < last_along; c++) {
+            int along = backward ? wide - 1 - c : c, x = (sideways ? across : along) - r->first, y = sideways ? along : across;
             int R = from[4 * c + red], G = from[4 * c + 1], B = from[4 * c + blue];
             r->gray_sum[r->gray_y[y] + r->gray_x[x]] += (R * 77 + G * 150 + B * 29) >> 8;
+            if (!model) continue;
             int *color = r->model_sum + 3 * (r->model_y[y] + r->model_x[x]);
             color[0] += R;
             color[1] += G;
@@ -95,6 +107,7 @@ bool frame_reader_read(FrameReader *r, const uint8_t *pixels, int row_stride, in
         }
     }
     for (int i = 0; i < size; i++) r->gray[i] = (uint8_t) (r->gray_sum[i] / r->gray_count[i]);
+    if (!model) return true;
     for (int m = 0; m < FRAME_MODEL * FRAME_MODEL; m++) for (int k = 0; k < 3; k++) *model++ = (r->model_sum[3 * m + k] / (255.0f * r->model_count[m]) - MEAN[k]) / SPREAD[k];
     return true;
 }

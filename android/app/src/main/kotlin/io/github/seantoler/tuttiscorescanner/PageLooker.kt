@@ -2,6 +2,7 @@
 // phase 3): FrameReader makes the frame small and upright, PageCorners finds the corners, PageKeeper (with PageOutline) follows the page's
 // real edges, OutlineFollower keeps the result calm, and AutoShutter says when a photo may take itself. A frame that comes while one is still being looked at is passed
 // over (CameraX keeps only the newest), so the outline is never behind by more than one look.
+// Of an open book both pages are looked for, when the person says so (BothPages).
 //
 // It runs on a thread of its own, off the screen's; only `show` hands the answer on. No frame is ever kept.
 
@@ -18,20 +19,21 @@ import java.util.concurrent.atomic.AtomicBoolean
 class LookFacts(val perSecond: Double, val milliseconds: Double, val found: Boolean)
 
 /**
- * One look's answer: the outline to show (shares of the upright picture: x, y, x, y …), or null for none; the picture's
- * proportions; when its frame was there (seconds on System.nanoTime's clock); and what stands in the way of a photo
- * (AutoShutter.LOOKING to READY) with how far its wait has come, 0 to 1.
+ * One look's answer: the outlines to show (shares of the upright picture: x, y, x, y …), one for each page looked for, null where
+ * there is none; the picture's proportions; when its frame was there (seconds on System.nanoTime's clock); and what stands in
+ * the way of a photo (AutoShutter.LOOKING to READY, or PageLooker.FOLD or SIDEWAYS) with how far its wait has come, 0 to 1.
  */
-class Look(val outline: FloatArray?, val wide: Int, val high: Int, val frameAt: Double, val waitsFor: Int, val filled: Float)
+class Look(val outlines: List<FloatArray?>, val wide: Int, val high: Int, val frameAt: Double, val waitsFor: Int, val filled: Float)
 
 /**
- * [turning] says how fast the device turns (radians a second), [inFocus] whether the lens is at rest; [show] is called with each
- * look's answer. All three on the looking thread.
+ * [turning] says how fast the device turns (radians a second), [inFocus] whether the lens is at rest, [up] how a phone is held
+ * whose screen doesn't turn with it (quarter turns, PhotoTurn); [show] is called with each look's answer. All four on the looking thread.
  */
 class PageLooker(
     private val context: Context,
     private val turning: () -> Float,
     private val inFocus: () -> Boolean,
+    private val up: () -> Int,
     private val show: (Look) -> Unit,
 ) : ImageAnalysis.Analyzer {
     private val reader = FrameReader()
@@ -39,6 +41,7 @@ class PageLooker(
     private var keeper: PageKeeper? = null
     private var follower: OutlineFollower? = null
     private val auto = AutoShutter()
+    private val both = BothPages()
     private val taken = AtomicBoolean()
     private val again = AtomicBoolean()
     private var size = 0 to 0
@@ -60,6 +63,9 @@ class PageLooker(
     /** The wait for a photo starts over. */
     fun waitAgain() = again.set(true)
 
+    /** Whether both pages of an open book are looked for, or one page. */
+    @Volatile var twoPages = false
+
     override fun analyze(frame: ImageProxy) {
         frame.use {
             if (broken || rests()) return
@@ -69,7 +75,7 @@ class PageLooker(
                 // The camera is worth having without the outline: it is left out, and the log says why.
                 Log.e(TAG, "The page can't be looked for", error)
                 broken = true
-                show(Look(null, 1, 1, 0.0, AutoShutter.LOOKING, 0f))
+                show(Look(listOf(null), 1, 1, 0.0, AutoShutter.LOOKING, 0f))
             }
         }
     }
@@ -87,6 +93,17 @@ class PageLooker(
         val stamp = frame.imageInfo.timestamp / 1e9
         clocksApart = minOf(clocksApart, System.nanoTime() / 1e9 - stamp)
         val corners = model ?: PageCorners(context).also { model = it }
+        if (taken.getAndSet(false)) auto.taken()
+        if (again.getAndSet(false)) auto.again()
+        val look = if (twoPages) lookAtBoth(frame, corners, stamp) else lookAtOne(frame, corners, stamp)
+        lookedAt = began
+        saw = look.outlines.any { it != null }
+        waitsFor = look.waitsFor
+        show(look)
+        count(began, saw)
+    }
+
+    private fun lookAtOne(frame: ImageProxy, corners: PageCorners, stamp: Double): Look {
         val plane = frame.planes[0]
         reader.read(plane.buffer, plane.rowStride, frame.width, frame.height, frame.imageInfo.rotationDegrees, corners.picture)
         if (size != reader.width to reader.height) {
@@ -97,13 +114,25 @@ class PageLooker(
         val found = corners.look()
         val seen = keeper?.next(reader.gray, if (found.sure >= SURE) found.corners else null, stamp)
         val shown = follower?.next(seen, stamp)
-        if (taken.getAndSet(false)) auto.taken()
-        if (again.getAndSet(false)) auto.again()
-        waitsFor = auto.next(reader.gray, reader.width, reader.height, seen, stamp, turning(), inFocus())
-        lookedAt = began
-        saw = shown != null
-        show(Look(shown, reader.width, reader.height, stamp + clocksApart, waitsFor, auto.filled()))
-        count(began, shown != null)
+        val waits = auto.next(reader.gray, reader.width, reader.height, seen, stamp, turning(), inFocus())
+        return Look(listOf(shown), reader.width, reader.height, stamp + clocksApart, waits, auto.filled())
+    }
+
+    private fun lookAtBoth(frame: ImageProxy, corners: PageCorners, stamp: Double): Look {
+        val plane = frame.planes[0]
+        val turn = frame.imageInfo.rotationDegrees
+        val held = up()
+        val across = if (turn % 180 == 0) frame.width else frame.height
+        val down = if (turn % 180 == 0) frame.height else frame.width
+        // (two pages side by side need a wide picture)
+        if (!both.isWide(frame.width, frame.height, turn, held)) return Look(listOf(null, null), across, down, stamp + clocksApart, SIDEWAYS, 0f)
+        val seen = both.look(plane.buffer, plane.rowStride, frame.width, frame.height, turn, held, stamp, corners.picture) {
+            corners.look().let { found -> found.corners.takeIf { found.sure >= SURE } }
+        }
+        val waits = auto.next(both.gray, both.width, both.height, seen.sheet, stamp, turning(), inFocus())
+        // (a page that has its photo already, or is being turned, isn't asked to be lined up)
+        return if (seen.linedUp || waits == AutoShutter.TAKEN) Look(seen.shown, across, down, stamp + clocksApart, waits, auto.filled())
+        else Look(seen.shown, across, down, stamp + clocksApart, FOLD, 0f)
     }
 
     private fun count(began: Long, found: Boolean) {
@@ -122,14 +151,17 @@ class PageLooker(
         broken = true
     }
 
-    private companion object {
-        const val TAG = "PageLooker"
+    companion object {
+        /** What stands in the way of a photo of two pages, beside AutoShutter's reasons: the fold isn't lined up; the phone should be held sideways. */
+        const val FOLD = 8
+        const val SIDEWAYS = 9
+        private const val TAG = "PageLooker"
         /** The model is this sure, or there is no page. */
-        const val SURE = 0.5f
-        const val LOOKS_KEPT = 30
+        private const val SURE = 0.5f
+        private const val LOOKS_KEPT = 30
         /** Radians a second: slower than this the phone lies or is held steady. */
-        const val STEADY = 0.05f
+        private const val STEADY = 0.05f
         /** Milliseconds from one look to the next while resting. */
-        const val REST = 200L
+        private const val REST = 200L
     }
 }

@@ -6,6 +6,7 @@ import io.github.seantoler.tuttiscorescanner.FrameReader;
 import io.github.seantoler.tuttiscorescanner.OutlineFollower;
 import io.github.seantoler.tuttiscorescanner.OutlineGlide;
 import io.github.seantoler.tuttiscorescanner.PageKeeper;
+import io.github.seantoler.tuttiscorescanner.TwoPages;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -25,6 +26,8 @@ public final class Same {
         OutlineFollower follower = null;
         OutlineGlide glide = new OutlineGlide();
         AutoShutter auto = new AutoShutter();   // (one for all scenes: it must know a page again after another)
+        FrameReader left = new FrameReader(), right = new FrameReader();
+        TwoPages two = null;
         int width = 0, height = 0;
         long looking = 0;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(files[0]), 1 << 20));
@@ -36,6 +39,8 @@ public final class Same {
                 boolean sure = in.readInt() == 1, afresh = in.readInt() == 1;
                 float[] corners = new float[8];
                 for (int k = 0; k < 8; k++) corners[k] = in.readFloat();
+                float[][] halves = new float[2][8];
+                for (int k = 0; k < 16; k++) halves[k / 8][k % 8] = in.readFloat();
                 byte[] pixels = new byte[4 * wide * high];
                 in.readFully(pixels);
                 long began = System.nanoTime();
@@ -46,6 +51,7 @@ public final class Same {
                     keeper = new PageKeeper(width, height);
                     follower = new OutlineFollower(width, height);
                     glide = new OutlineGlide();
+                    two = null;
                 }
                 float[] seen = keeper.next(reader.gray, sure ? corners : null, time);
                 float[] shown = follower.next(seen, time);
@@ -68,6 +74,15 @@ public final class Same {
                 }
                 out.writeInt(says);
                 out.writeFloat(filled);
+                // the same frame as an open book's two pages; the model looks at one half at a time
+                float half = 0.5f + TwoPages.PAST;
+                left.read(ByteBuffer.wrap(pixels), 4 * wide, wide, high, turn, 0, half, null);
+                right.read(ByteBuffer.wrap(pixels), 4 * wide, wide, high, turn, 1 - half, 1, null);
+                if (two == null) two = new TwoPages(left.width, left.height, width, height);
+                float[][] pages = two.next(left.gray, n % 2 == 0 ? halves[0] : null, right.gray, n % 2 == 1 ? halves[1] : null, reader.gray, time);
+                for (float[] page : pages) write(out, page);
+                write(out, TwoPages.together(pages[0], pages[1]));
+                for (float value : two.fold()) out.writeFloat(value);
             }
             System.out.printf("%.2f", looking / 1e6 / frames);
         }

@@ -9,7 +9,7 @@ const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mill
 // A stand-in for the cleaning worker. Every worker made is kept in `made`; `busy` counts photos being
 // cleaned across all of them, and `mostBusy` remembers the most at once.
 function standInWorkers() {
-  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: null, threadsAsked: [], flattened: [], hostModel: null };
+  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: null, threadsAsked: [], flattened: [], hostModel: null, pagesAsked: [] };
   class StandInWorker {
     constructor() { this.lane = state.made.length; state.made.push(this); this.ended = false; }
     postMessage(message) {
@@ -27,6 +27,7 @@ function standInWorkers() {
       if (message.type === 'flattened') { state.flattened.push(message); return; }
       if (message.type !== 'clean') return;
       state.hostModel = message.hostModel;
+      state.pagesAsked.push(message.pages);
       if (message.hostModel) setTimeout(() => this.answer({ job: message.job, type: 'flatten', input: `picture ${message.job}` }), 1);
       state.threadsAsked.push({ worker: state.made.indexOf(this), threads: message.threads });
       state.busy += 1; state.mostBusy = Math.max(state.mostBusy, state.busy);
@@ -44,7 +45,9 @@ function standInWorkers() {
         const color = state.withColor ? { colorRegions: [{ x: 4, y: 5, w: 1, h: 2, lightTint: false }], colorPixels: new Uint8Array([9, 8, 7, 6, 5, 4, 255, 255]).buffer } : {};
         this.answer({
           job: message.job, type: 'cleaned',
-          pages: [{ side: 'single', rotation: 0, data: { pixels, W: 10, H: 10, Wr: 8, pre: true, ct: 1, cb: 9, ...color }, preview: new Blob(['p']), staffWidth: 8 }],
+          // (two pages where the person said so, or a photo that is itself called an open book)
+          pages: (message.pages === 2 || message.photo.type === 'open/book' ? ['left', 'right'] : ['single']).map((side) => (
+            { side, rotation: 0, data: { pixels: pixels.slice(0), W: 10, H: 10, Wr: 8, pre: true, ct: 1, cb: 9, ...color }, preview: new Blob(['p']), staffWidth: 8 })),
           timing: { total: 10, read: 1, model: 4, engine: 5, preview: 0, usedModel: !state.noModel, threads: state.noModel ? 0 : 1 },
         });
       }, 12 + 7 * (message.job % 3)); // photos take different times, so they do not finish in the order they began
@@ -93,14 +96,16 @@ function pieceOf(pageCount) {
 
 // Runs a piece's photos through a fresh cleaner. `address` is what follows the app's address ('' or '?two').
 let copy = 0;
-async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null, photosWhileCleaning = 0, noModel = false, flattenWith = null, stored = {} } = {}) {
+async function cleanPiece(pageCount, address, { breakLane = null, withColor = false, afterwards = null, photosWhileCleaning = 0, noModel = false, flattenWith = null, stored = {}, change = null } = {}) {
   const { state, StandInWorker } = standInWorkers();
   state.breakNext = breakLane; state.withColor = withColor; state.noModel = noModel;
   globalThis.Worker = StandInWorker;
   globalThis.location = { search: address };
   copy += 1;
   const { createCleaner } = await import(`../../app/scanner/cleaner.js?copy=${copy}`); // a fresh copy reads the address again
-  const host = standInHost(pieceOf(pageCount));
+  const made = pieceOf(pageCount);
+  if (change) change(made);
+  const host = standInHost(made);
   if (flattenWith) host.flattenWith = flattenWith;
   for (const [key, blob] of Object.entries(stored)) host.stored.set(key, blob);
   const cleaner = createCleaner(host);
@@ -340,4 +345,28 @@ test('the app went away while two photos were cleaned: one at a time until it is
   assert.equal(state.mostBusy, 1);
   assert.ok(piece.pages.every((page) => page.cleanKey));
   assert.deepEqual(JSON.parse(await host.stored.get('scanner-choices').text()), { 'two-photos-under-way': false }, 'the next start may try two again');
+});
+
+test('a photo of two pages, as the person said, is cleaned as two, and that is no news', async () => {
+  const { state, piece, host } = await cleanPiece(2, '', { change: (made) => { made.pages[0].pages = 2; } });
+  assert.deepEqual(state.pagesAsked, [2, undefined]);
+  assert.equal(piece.pages.length, 3);
+  assert.deepEqual(piece.pages.map((page) => page.photoKey), ['photo-1', 'photo-1', 'photo-2']);
+  assert.equal(host.toasts.filter((toast) => /two pages/.test(toast.text)).length, 0);
+});
+
+test('a photo found to show two pages is split, and the person is told', async () => {
+  const { piece, host } = await cleanPiece(1, '', { stored: { 'photo-1': new Blob(['photo'], { type: 'open/book' }) } });
+  assert.equal(piece.pages.length, 2);
+  assert.equal(host.toasts.filter((toast) => /was split into pages 1 and 2/.test(toast.text)).length, 1);
+});
+
+test('the new photo of a page from a photo of two is of that page alone', async () => {
+  const { state, piece } = await cleanPiece(1, '', {
+    stored: { 'photo-new': new Blob(['photo']) },
+    change: (made) => { made.pages[0] = { ...made.pages[0], pages: 2, cleanKey: 'clean', clean: { Wr: 8 }, previewKey: 'preview', retakeKey: 'photo-new' }; },
+  });
+  assert.deepEqual(state.pagesAsked, [undefined]);
+  assert.equal(piece.pages.length, 1);
+  assert.equal(piece.pages[0].pages, undefined);
 });

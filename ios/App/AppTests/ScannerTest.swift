@@ -7,7 +7,7 @@
 // Checked: the app opens; the keyboard types a title; a photo comes in from the photo library; its page is cleaned on the
 // device; and the Export menu's Send to an app, Save to Files and Print each open Apple's own screen. On the camera screen:
 // the picture shows; the page in it is found and followed; with Auto on it takes its photo by itself, once and no more; photos
-// taken quickly are all kept; it closes and opens again.
+// taken quickly are all kept; it closes and opens again. Of an open book, both pages are taken at once and come out as two.
 
 import XCTest
 
@@ -188,6 +188,44 @@ final class ScannerTest: XCTestCase {
         XCTAssertEqual(stood.last, 0, "The camera didn't notice the device being upright again.")
     }
 
+    // Both pages of an open book in one photo (Doop frame 7k). The picture filmed has the book on its side, as an iPhone held with
+    // its top to the left sees it. (A pretend iPad films an upright picture always: there, only the first words are seen.)
+    func testTwoPagesOfABookAreTakenAtOnce() {
+        part = "Two pages "
+        app.launchEnvironment["PRETEND_CAMERA"] = ProcessInfo.processInfo.environment["PRETEND_BOOK"]
+        defer { XCUIDevice.shared.orientation = .portrait }
+        let page = openANewPiece()
+        page.textFields["Title"].tap()
+        page.textFields["Title"].typeText("An open book\n")
+        page.buttons["Take photos"].tap()
+        find(page.buttons["Take a photo"], "the camera screen's shutter", within: 60)
+        auto(false, in: page)
+        let one = choice("One page in a photo", in: page), before = pages(in: page)   // (Auto may have been quicker)
+        choice("Two pages in a photo", in: page).tap()
+        find(page.staticTexts["Turn sideways for two pages"], "the word to turn it sideways", within: 60)
+        picture("Upright")
+        if UIDevice.current.userInterfaceIdiom == .phone {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            find(page.staticTexts["Ready"], "both pages, lined up", within: 60)
+            picture("Both pages found")
+            XCTAssertGreaterThan(outlinePixels(), 1000, "The outlines round the pages can't be seen.")
+            auto(true, in: page)
+            find(page.staticTexts["Pages \(before + 1) and \(before + 2) taken. Turn the page."], "the word that both pages are taken", within: 60)
+            picture("Both pages taken")
+            sleep(5)
+            XCTAssertEqual(pages(in: page), before + 2, "The same two pages were taken twice.")
+            auto(false, in: page)
+            XCUIDevice.shared.orientation = .portrait
+            sleep(2)
+        }
+        one.tap()   // (the app remembers it)
+        page.buttons["Done"].tap()
+        guard UIDevice.current.userInterfaceIdiom == .phone else { return }
+        XCTAssertTrue(page.otherElements["Page \(before + 2)"].waitForExistence(timeout: 600), "The book's second page was never clean.")
+        XCTAssertFalse(page.otherElements["Page \(before + 3)"].exists, "The book's photo made more than two pages.")
+        picture("Both pages clean")
+    }
+
     // An iPhone's camera screen stays upright, and each button turns where it stands (Doop frame 7h).
     private func theButtonsTurnWhereTheyStand(in page: XCUIElement) {
         let done = page.buttons["Done"], upright = done.frame, shutter = page.buttons["Take a photo"].frame
@@ -224,6 +262,11 @@ final class ScannerTest: XCTestCase {
 
     private func autoButton(in page: XCUIElement) -> XCUIElement {
         page.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Auto: '")).firstMatch
+    }
+
+    // One of the two Pages buttons. (A button that is one of a choice is not among iOS's plain buttons.)
+    private func choice(_ words: String, in page: XCUIElement) -> XCUIElement {
+        page.descendants(matching: .any).matching(NSPredicate(format: "label == %@", words)).firstMatch
     }
 
     // Auto on or off, whatever it was before (the app remembers it).

@@ -16,12 +16,14 @@
 //   forget({ path })             the page has the photo: the file goes
 //   focusAt({ x, y })            focuses there (shares of the picture) for a moment; answers { worked }
 //   auto({ on })                 whether photos take themselves: then the page's outline fills with color before each one
+//   pages({ two })               whether both pages of an open book are looked for, each with its outline (Doop frame 7k), or one page
 //   looks()                      how the looking for the page goes: { perSecond, milliseconds, found }, or {} before the first
 //   stop()                       closes the camera, once the photos being taken are written
 //
 // What it tells the page (addListener):
 //   view   { waitsFor }          what stands in the way of a photo, each time that changes: 'looking' (no page), 'taken' (this
-//                                page has its photo), 'cut', 'far', 'dark', 'moving', 'focusing', or 'ready'
+//                                page has its photo), 'cut', 'far', 'dark', 'moving', 'focusing', or 'ready'; with two pages
+//                                also 'fold' (it isn't lined up with the middle) and 'sideways' (the picture isn't wide)
 //   now    {}                    Auto: the page has been in view, still and in focus long enough. The page then asks for the
 //                                photo (shoot) as if the round button were pressed.
 //   held   { turn }              on a phone: how it is held, in quarter turns as PhotoTurn counts them, at first and each time
@@ -111,7 +113,8 @@ class ScannerCameraPlugin : Plugin() {
     private var leaning: OrientationEventListener? = null
     private var holding: Holding? = null
     private var heldSaid = -1
-    private var up = 0   // (the turn that the page's buttons stand by: never upside down, as in standalone-host.js)
+    private var twoPages = false
+    @Volatile private var up = 0   // (the turn that the page's buttons stand by: never upside down, as in standalone-host.js)
     private var orientationBefore = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private val shots = HashMap<Int, Shot>()
     private var nextShot = 1
@@ -275,8 +278,8 @@ class ScannerCameraPlugin : Plugin() {
 
     // The camera's small frames, looked at for the page's outline.
     private fun lookForThePage(outline: OutlineView, turn: Int, fourToThree: AspectRatioStrategy): ImageAnalysis {
-        val watching = PageLooker(context.applicationContext, { turning.speed }, { !hasFocus || !lensMoves && focusState !in OUT_OF_FOCUS }) { look -> main.post { show(look, outline) } }
-        looker = watching
+        val watching = PageLooker(context.applicationContext, { turning.speed }, { !hasFocus || !lensMoves && focusState !in OUT_OF_FOCUS }, { up }) { look -> main.post { show(look, outline) } }
+        looker = watching.also { it.twoPages = twoPages }
         turning.start()
         return ImageAnalysis.Builder()
             .setResolutionSelector(
@@ -307,6 +310,16 @@ class ScannerCameraPlugin : Plugin() {
     fun auto(call: PluginCall) {
         activity.runOnUiThread {
             auto = call.getBoolean("on") == true
+            looker?.waitAgain()
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
+    fun pages(call: PluginCall) {
+        activity.runOnUiThread {
+            twoPages = call.getBoolean("two") == true
+            looker?.twoPages = twoPages
             looker?.waitAgain()
             call.resolve()
         }
@@ -529,8 +542,8 @@ class ScannerCameraPlugin : Plugin() {
 
     private companion object {
         const val TAG = "ScannerCamera"
-        /** AutoShutter's answers, as the page hears them. */
-        val WAITS_FOR = listOf("looking", "taken", "cut", "far", "dark", "moving", "focusing", "ready")
+        /** PageLooker's answers (AutoShutter's, then its own two), as the page hears them. */
+        val WAITS_FOR = listOf("looking", "taken", "cut", "far", "dark", "moving", "focusing", "ready", "fold", "sideways")
         /** The lens has stopped without finding a focus. */
         val OUT_OF_FOCUS = listOf(CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED, CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED)
         const val JPEG_QUALITY = 95

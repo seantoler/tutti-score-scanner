@@ -237,3 +237,31 @@ export async function removePage(host, pieceId, page) {
   }
   return saved;
 }
+
+// The two pages that were made from one photo, when this page is one of them: { first, second }, their places in the piece
+// counted from 0, or null. A page being retaken is not: its new photo is of that page alone.
+export function splitFromOnePhoto(piece, page) {
+  const pages = (piece && piece.pages) || [];
+  if (!page || !page.photoKey) return null;
+  const both = pages.map((other, index) => ({ other, index })).filter(({ other }) => other.photoKey === page.photoKey);
+  if (both.length !== 2 || both.some(({ other }) => other.retakeKey)) return null;
+  return { first: both[0].index, second: both[1].index };
+}
+
+// Makes the two pages of one photo one page again (the viewer's "Undo the split", Doop frame 4f): the first of them waits to be
+// cleaned anew, as one page this time (pages: 1), and the second goes, with what was made of both. The photo stays. Answers the piece as saved, or null when there was nothing to undo.
+export async function undoSplit(host, pieceId, page) {
+  let old = [];
+  const saved = await host.library.update(pieceId, (fresh) => {
+    const split = splitFromOnePhoto(fresh, (fresh.pages || []).find((other) => other.id === page.id));
+    if (!split) return null;
+    const pages = [...fresh.pages], first = pages[split.first];
+    old = [first, pages[split.second]];
+    pages[split.first] = { id: first.id, photoKey: first.photoKey, ...(first.taken ? { taken: first.taken } : {}), pages: 1 };
+    pages.splice(split.second, 1);
+    return { ...fresh, pages };
+  });
+  if (!saved || old.length === 0) return null;
+  for (const made of old) for (const key of [made.cleanKey, made.previewKey, made.colorKey]) if (key) await host.files.remove(key).catch(() => {});
+  return saved;
+}

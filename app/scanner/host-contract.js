@@ -60,11 +60,14 @@
 //                          watch(heard) for a camera that looks for the page itself (a native one: it draws the
 //                            outline too; the screen adds the corner marks): heard({ waitsFor }) says what stands
 //                            in the way of a photo each time that changes ('looking', 'taken', 'cut', 'far' (the
-//                            page doesn't fill the picture), 'dark', 'moving', 'focusing', 'ready'), heard({ now: true }) that a photo may take itself (optional),
+//                            page doesn't fill the picture), 'dark', 'moving', 'focusing', 'ready'; and with two pages 'fold' (it isn't
+//                            along the picture's middle) and 'sideways' (the picture isn't wide)), heard({ now: true }) that a photo may take itself (optional),
 //                          (A phone's native camera keeps the screen upright. Its host puts data-camera-held="left" or
 //                            "right" on the page's root while the phone is held with its top to the left or right, and
 //                            scanner.css turns each button where it stands.)
 //                          auto(on) → tells such a camera whether photos take themselves,
+//                          pages(two) → tells such a camera whether a photo shows both pages of an open book: it then
+//                            draws an outline round each (optional; without it the screen offers one page only),
 //                          close() }, or { problem: 'refused' | 'unavailable' } when there is none
 //                          (refused: with allowIn, the words for where to allow it).
 //                        The host asks the camera to keep itself in focus where it can.

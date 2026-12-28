@@ -5,7 +5,7 @@
 //
 // The outline's code exists twice, in Java (android/app/src/main/java/…) and in C (ios/App/App/Outline/). This gives both the
 // same frames and compares every answer of every step: the small pictures, the page's edges, the calmed outline, where it
-// is drawn between looks, and when a photo takes itself. Needs Java's compiler and a C compiler.
+// is drawn between looks, when a photo takes itself, and the two pages of an open book. Needs Java's compiler and a C compiler.
 
 import { execFileSync } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeSync } from 'node:fs';
@@ -35,6 +35,8 @@ const SCENES = [
   { name: 'on a pale table', turn: 0, move: (t) => ({ table: 214 - 8 * t, curl: 8, x: 20 * t }) },
   { name: 'a book on a pale table, off the picture', turn: 0, move: (t) => ({ table: 205, facing: true, x: -60 - 40 * t, angle: -0.06 }) },
   { name: 'an open book in flat light', turn: 0, move: (t) => ({ facing: true, valley: 12, x: 20 + 10 * t }) },
+  { name: 'the two pages of an open book', turn: 0, wide: 640, high: 480, move: (t) => ({ facing: true, x: -150 + 12 * Math.sin(4 * t), curl: 5, angle: 0.03 * t }) },
+  { name: 'two pages in flat light, on a strip of mat', turn: 90, wide: 640, high: 480, move: (t) => ({ facing: true, valley: 14, x: -158 + 6 * t, size: 0.95, strip: 8 }) },
   { name: 'close to the rim of the picture', turn: 90, move: (t) => ({ x: 78 + 14 * t }) },
 ];
 const FRAMES = 24;
@@ -48,10 +50,9 @@ function chance() {
 
 function frame(scene, n) {
   const time = n / 15;
-  const { x = 0, angle = 0, size = 1, curl = 0, hand = 0, facing = false, valley = 60, table = 0 } = scene.move(time);
+  const { x = 0, angle = 0, size = 1, curl = 0, hand = 0, facing = false, valley = 60, table = 0, strip = 0 } = scene.move(time);
   const sideways = scene.turn === 90 || scene.turn === 270;
-  const wide = 480;
-  const high = 640;   // upright; the camera gives it turned
+  const { wide = 480, high = 640 } = scene;   // upright; the camera gives it turned
   const cos = Math.cos(angle) / size;
   const sin = Math.sin(angle) / size;
   const shade = (px, py) => {
@@ -62,6 +63,8 @@ function frame(scene, n) {
     const v = dy * cos - dx * sin + curl * Math.cos((Math.PI * dx * cos) / 300);
     if (hand && py > high - 150 - hand && px > 120 && px < 200) return [190, 140, 120];
     const across = facing && u > 150 && u < 440;
+    // (strip: a dark mat that shows this far past the page's foot, on a lighter table)
+    if (strip && v > 200 + strip) return [170, 150, 60];
     if (Math.abs(v) > 200 || (Math.abs(u) > 150 && !across)) return table ? [table, table - 2, table - 6] : [70, 55, 45];
     const fold = facing ? valley * Math.exp(-(((u - 150) / 5) ** 2)) : 0;
     const title = v > -180 && v < -165 && Math.abs(u) < 70 && Math.floor(u / 5) % 2 === 0;
@@ -90,6 +93,12 @@ function frame(scene, n) {
       pixels.set(upright.subarray(from, from + 4), 4 * (r * w + c));
     }
   }
+  // the model's corners in each half of the picture: those of the page there
+  const halves = [[-150, 150, 0], [150, 440, 0.425]].flatMap(([left, right, from]) => [[left, -200], [right, -200], [right, 200], [left, 200]].flatMap(([u, v]) => {
+    const px = u * Math.cos(angle) * size - v * Math.sin(angle) * size + wide / 2 + x + 8 * (chance() - 0.5);
+    const py = u * Math.sin(angle) * size + v * Math.cos(angle) * size + high / 2 + 8 * (chance() - 0.5);
+    return [Math.max(0, Math.min(1, (px / wide - from) / 0.575)), Math.max(0, Math.min(1, py / high))];
+  }));
   // the model's corners: the page's own, a few pixels off; now and then it sees none, or a corner that is badly wrong
   const corners = [[-150, -200], [150, -200], [150, 200], [-150, 200]].flatMap(([u, v]) => {
     const wrong = n % 11 === 7 && u > 0 && v > 0 ? -90 : 0;
@@ -97,7 +106,7 @@ function frame(scene, n) {
     const py = (u + wrong) * Math.sin(angle) * size + v * Math.cos(angle) * size + high / 2 + 8 * (chance() - 0.5);
     return [Math.max(0, Math.min(1, px / wide)), Math.max(0, Math.min(1, py / high))];
   });
-  return { time: 100 + time, wide: w, high: h, turn: scene.turn, sure: n % 9 !== 5, afresh: n === 0, corners, pixels };
+  return { time: 100 + time, wide: w, high: h, turn: scene.turn, sure: n % 9 !== 5, afresh: n === 0, corners, halves, pixels };
 }
 
 function writeFrames(file) {
@@ -107,11 +116,11 @@ function writeFrames(file) {
   writeSync(to, count);
   for (const scene of SCENES) {
     for (let n = 0; n < FRAMES; n += 1) {
-      const { time, wide, high, turn, sure, afresh, corners, pixels } = frame(scene, n);
-      const head = Buffer.alloc(8 + 5 * 4 + 8 * 4);
+      const { time, wide, high, turn, sure, afresh, corners, halves, pixels } = frame(scene, n);
+      const head = Buffer.alloc(8 + 5 * 4 + 24 * 4);
       head.writeDoubleBE(time, 0);
       [wide, high, turn, Number(sure), Number(afresh)].forEach((value, k) => head.writeInt32BE(value, 8 + 4 * k));
-      corners.forEach((value, k) => head.writeFloatBE(value, 28 + 4 * k));
+      [...corners, ...halves].forEach((value, k) => head.writeFloatBE(value, 28 + 4 * k));
       writeSync(to, head);
       writeSync(to, pixels);
     }
@@ -123,7 +132,7 @@ function writeFrames(file) {
 //
 // Made-up frames don't reach every limit, so the numbers themselves are compared as well, by their names.
 
-const PARTS = ['FrameReader', 'PageOutline', 'PageKeeper', 'OutlineFollower', 'OutlineGlide', 'AutoShutter'];
+const PARTS = ['FrameReader', 'PageOutline', 'PageKeeper', 'OutlineFollower', 'OutlineGlide', 'AutoShutter', 'TwoPages'];
 
 function settingsApart() {
   const apart = [];
@@ -160,23 +169,26 @@ try {
   const appleTime = run(path.join(room, 'same'), frames, path.join(room, 'c.bin'));
 
   // What each wrote for a frame: the gray picture's sum, the colors' sum, two outlines, then four drawn ones with "still moves",
-  // and what stands in the way of a photo (AutoShutter) with how far its wait has come.
+  // what stands in the way of a photo (AutoShutter) with how far its wait has come, and the two pages (TwoPages): left, right,
+  // both as one sheet, and the fold.
   const one = readFileSync(path.join(room, 'java.bin'));
   const other = readFileSync(path.join(room, 'c.bin'));
   const OUTLINE = 201;
-  const PER_FRAME = 2 + 2 * OUTLINE + 4 * (OUTLINE + 1) + 2;
+  const BEFORE_TWO = 2 + 2 * OUTLINE + 4 * (OUTLINE + 1) + 2;
+  const PER_FRAME = BEFORE_TWO + 3 * OUTLINE + 3;
   const count = one.length / 4 / PER_FRAME;
   if (one.length !== other.length) throw new Error('They didn’t answer as many times.');
   let farthest = 0;
   let pages = 0;
   let photos = 0;
+  let spreads = 0;
   const said = new Set();
   const apart = [];
   for (let n = 0; n < count; n += 1) {
     const at = 4 * n * PER_FRAME;
     let same = one.readInt32BE(at) === other.readInt32BE(at) && Math.abs(one.readFloatBE(at + 4) - other.readFloatBE(at + 4)) < 0.01;
-    for (let k = 0; k < 6; k += 1) {
-      const start = at + 4 * (2 + k * OUTLINE + Math.max(0, k - 2));
+    for (let k = 0; k < 9; k += 1) {
+      const start = at + 4 * (k < 6 ? 2 + k * OUTLINE + Math.max(0, k - 2) : BEFORE_TWO + (k - 6) * OUTLINE);
       if (one.readInt32BE(start) !== other.readInt32BE(start)) same = false;
       for (let p = 1; p < OUTLINE; p += 1) {
         const far = Math.abs(one.readFloatBE(start + 4 * p) - other.readFloatBE(start + 4 * p));
@@ -184,20 +196,22 @@ try {
         if (!(far <= AS_GOOD_AS_SAME)) same = false;
       }
       if (k === 0) pages += one.readInt32BE(start);
+      if (k === 8) spreads += one.readInt32BE(start);
     }
-    const says = at + 4 * (PER_FRAME - 2);
+    for (let k = 1; k <= 3; k += 1) if (Math.abs(one.readFloatBE(at + 4 * (PER_FRAME - k)) - other.readFloatBE(at + 4 * (PER_FRAME - k))) > (k === 1 ? 0.01 : AS_GOOD_AS_SAME)) same = false;
+    const says = at + 4 * (BEFORE_TWO - 2);
     if (one.readInt32BE(says) !== other.readInt32BE(says) || Math.abs(one.readFloatBE(says + 4) - other.readFloatBE(says + 4)) > 0.001) same = false;
     if (one.readFloatBE(says + 4) >= 1) photos += 1;
     said.add(one.readInt32BE(says));
     if (!same) apart.push(n);
   }
-  console.log(`${count} frames, a page found in ${pages}, ${photos} photos took themselves, ${said.size} different answers; farthest apart: ${farthest} of the picture. A look: ${javaTime} ms in Java, ${appleTime} ms in C.`);
+  console.log(`${count} frames, a page found in ${pages}, two pages in ${spreads}, ${photos} photos took themselves, ${said.size} different answers; farthest apart: ${farthest} of the picture. A look: ${javaTime} ms in Java, ${appleTime} ms in C.`);
   const named = (n) => (process.argv[2] ? `frame ${n}` : `“${SCENES[Math.floor(n / FRAMES)].name}” ${n % FRAMES}`);
   const settings = settingsApart();
   for (const line of settings) console.log(`✗ ${line}`);
   if (apart.length > 0) console.log(`✗ They differ in ${apart.length} frames: ${apart.slice(0, 10).map(named).join(', ')}`);
   else if (settings.length === 0) console.log('✓ The iPhone and iPad app follows the page as the Android app does.');
-  process.exitCode = apart.length > 0 || settings.length > 0 || pages < count / 2 || photos === 0 ? 1 : 0;
+  process.exitCode = apart.length > 0 || settings.length > 0 || pages < count / 2 || photos === 0 || (!process.argv[2] && spreads < 1.5 * FRAMES) ? 1 : 0;
 } finally {
   rmSync(room, { recursive: true, force: true });
 }

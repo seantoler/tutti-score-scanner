@@ -325,6 +325,7 @@ async function openNativeCamera() {
   let closed = false;
   let lastPlace = '';
   let autoOn = false;            // told to the camera once it has started
+  let bothPages = false;         // (so is this)
 
   // A phone's screen stays upright while the camera is open, however the phone is held, and says how it is held; scanner.css
   // then turns each button where it stands (Doop frame 7h). A tablet says nothing: its whole screen turns. Upside down
@@ -362,6 +363,7 @@ async function openNativeCamera() {
       started = callCamera('start', { ...place, colors, outline }).then((facts) => {
         camera.testBuild = facts.testBuild;
         callCamera('auto', { on: autoOn }).catch(() => {});
+        callCamera('pages', { two: bothPages }).catch(() => {});
         return facts;
       });
       started.catch((error) => {
@@ -411,6 +413,10 @@ async function openNativeCamera() {
     auto(on) {
       autoOn = on;
       if (started) started.then(() => callCamera('auto', { on })).catch(() => {});
+    },
+    pages(two) {
+      bothPages = two;
+      if (started) started.then(() => callCamera('pages', { two })).catch(() => {});
     },
     close() {
       closed = true;

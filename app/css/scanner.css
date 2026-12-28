@@ -52,9 +52,15 @@
   --scanner-camera-last: 3rem;                /* the last page taken, at the bar's left: 48px wide */
   --scanner-camera-flash: 0.35;               /* how far the view dims for a moment as a photo is taken */
   --scanner-camera-replaced: 0.55;            /* how faded the page being retaken is at the lower left (Doop frame 7c) */
-  --scanner-held-auto: 4rem;                  /* on a phone held sideways (Doop frame 7h): Auto's button, 64px wide on two lines... */
-  --scanner-held-auto-height: 2.875rem;       /* ...and 46px high */
-  --scanner-held-last: 5.5rem;                /* the last page with its words under it: 88px each way */
+  --scanner-camera-choice: 3rem;              /* the buttons Auto, one page and two pages: 48px wide (44px high, as any; Doop frames 7k and 7l)... */
+  --scanner-camera-icon: 2.5rem;              /* ...with a picture 40px wide in them */
+  --scanner-camera-icon-faint: 0.32;          /* the facing page in the picture for one page */
+  --scanner-fold-line: 3px;                   /* the dashed line for an open book's fold: this thick... */
+  --scanner-fold-dash: 12px;                  /* ...each dash this long... */
+  --scanner-fold-step: 21px;                  /* ...and each with the gap after it this long */
+  --scanner-fold-end: 12%;                    /* how far from the picture's foot it ends, above the message */
+  --scanner-page-number: 2.625rem;            /* the round behind each page's number: 42px */
+  --scanner-held-last: 5.5rem;                /* on a phone held sideways (Doop frame 7h): the last page with its words under it, 88px each way */
   --scanner-held-last-page: 2.25rem;          /* that page's picture: 36px wide */
   --scanner-held-time: 0.2s;                  /* how long a button takes to turn */
   --scanner-outline: #3fc5a6;                 /* the outline round the page the camera found: a clear green on any photo */
@@ -1431,10 +1437,128 @@
   transform: translateX(-50%);
 }
 
-/* Auto capture's switch, beside the tip under the picture (Doop frame 7d). */
-.score-scanner .scanner-camera-auto {
+/* The line an open book's fold is brought to, while two pages are taken (Doop frame 7k): amber until the fold is there. */
+.score-scanner .scanner-camera-fold,
+.score-scanner .scanner-camera-number {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+}
+
+.score-scanner .scanner-camera-frame[data-pages="two"]:is([data-fold="yes"], [data-fold="no"]) .scanner-camera-fold {
+  display: block;
+  inset: 0 auto var(--scanner-fold-end) 50%;
+  width: var(--scanner-fold-line);
+  translate: -50%;
+  background: repeating-linear-gradient(to bottom, var(--scanner-outline-problem) 0 var(--scanner-fold-dash), transparent var(--scanner-fold-dash) var(--scanner-fold-step)), var(--scanner-message-ground);
+  box-shadow: 0 0 0 1px var(--scanner-message-ground);
+}
+
+.score-scanner .scanner-camera-frame[data-pages="two"][data-fold="yes"] .scanner-camera-fold {
+  background: repeating-linear-gradient(to bottom, var(--scanner-outline) 0 var(--scanner-fold-dash), transparent var(--scanner-fold-dash) var(--scanner-fold-step)), var(--scanner-message-ground);
+}
+
+/* 1 on the left page, 2 on the right one, once both are along the line. */
+.score-scanner .scanner-camera-frame[data-pages="two"][data-fold="yes"] .scanner-camera-number {
+  display: grid;
+  place-items: center;
+  left: 25%;
+  top: 50%;
+  width: var(--scanner-page-number);
+  height: var(--scanner-page-number);
+  translate: -50% -50%;
+  border-radius: var(--radius-pill);
+  background: var(--scanner-message-ground);
+  color: var(--scanner-message-text);
+  font-size: var(--heading-card);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.score-scanner .scanner-camera-frame[data-pages="two"][data-fold="yes"] .scanner-camera-number[data-page="2"] {
+  left: 75%;
+}
+
+/* The corner marks show how large one page should be. */
+.score-scanner .scanner-camera-frame[data-pages="two"] .scanner-camera-mark {
+  display: none;
+}
+
+/* Auto, and how many pages a photo shows, beside the tip under the picture (Doop frames 7d, 7k and 7l): pictures. The one
+   that is on has the accent's tint. */
+.score-scanner .scanner-camera-choices {
+  display: flex;
   flex: none;
-  min-height: var(--scanner-bar-button);
+  align-items: center;
+  gap: var(--space-small);
+}
+
+.score-scanner .scanner-camera-choices:not(:has(> :not([hidden]))),
+.score-scanner .scanner-camera-pages[hidden] {
+  display: none;
+}
+
+.score-scanner .scanner-camera-pages {
+  display: flex;
+}
+
+.score-scanner .scanner-camera-choice {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--scanner-camera-choice);
+  height: var(--tap-target);
+  padding: 0;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+}
+
+.score-scanner .scanner-camera-choice[hidden] {
+  display: none;
+}
+
+.score-scanner .scanner-camera-choice:is([aria-pressed="true"], [data-on="yes"]) {
+  background: var(--color-accent-tint);
+  color: var(--color-accent);
+}
+
+/* The two page buttons are one pair, joined in the middle. */
+.score-scanner .scanner-camera-pages .scanner-camera-choice:first-child {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.score-scanner .scanner-camera-pages .scanner-camera-choice:last-child {
+  margin-inline-start: -1px;
+  border-start-start-radius: 0;
+  border-end-start-radius: 0;
+}
+
+.score-scanner .scanner-camera-icon {
+  display: block;
+  width: var(--scanner-camera-icon);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.score-scanner .scanner-camera-icon-faint {
+  opacity: var(--scanner-camera-icon-faint);
+}
+
+.score-scanner .scanner-camera-icon-solid {
+  fill: currentColor;
+  stroke: none;
+}
+
+.score-scanner .scanner-camera-icon-page {
+  stroke-width: 1.8;
+}
+
+.score-scanner .scanner-camera-auto[data-on="yes"] .scanner-camera-icon-page {
+  fill: currentColor;
 }
 
 /* Where the camera was told to focus: a ring that tightens and fades. */
@@ -1635,8 +1759,9 @@
     text-align: center;
   }
 
-  .score-scanner .scanner-camera-auto {
+  .score-scanner .scanner-camera-choices {
     grid-area: switch;
+    flex-direction: column-reverse;   /* Auto first */
   }
 
   .score-scanner .scanner-camera-side {
@@ -1764,11 +1889,11 @@
   --scanner-held-turn: -90deg;
 }
 
-:root[data-native-camera] :is(.standalone-back-arrow, .theme-toggle, .scanner-camera-auto, .scanner-camera-last, .scanner-camera-done) {
+:root[data-native-camera] :is(.standalone-back-arrow, .theme-toggle, .scanner-camera-icon, .scanner-camera-last, .scanner-camera-done) {
   transition: rotate var(--scanner-held-time) ease;
 }
 
-:root[data-camera-held] :is(.standalone-back-arrow, .theme-toggle, .scanner-camera-auto, .scanner-camera-last, .scanner-camera-done) {
+:root[data-camera-held] :is(.standalone-back-arrow, .theme-toggle, .scanner-camera-icon, .scanner-camera-last, .scanner-camera-done) {
   rotate: var(--scanner-held-turn);
 }
 
@@ -1790,20 +1915,54 @@
   display: none;
 }
 
-/* A turned button keeps the room it had lying down, so its margins make up the difference. */
+/* The choices run down from the picture's upper corner, as the phone is held: Auto, one page, two pages. */
 :root[data-camera-held] .score-scanner .scanner-camera-tip-row {
   justify-content: flex-end;
-  padding: var(--space-tiny) 0;
+  padding: var(--space-small) 0;
 }
 
-:root[data-camera-held] .score-scanner .scanner-camera-auto {
-  width: var(--scanner-held-auto);
-  height: var(--scanner-held-auto-height);
-  margin: calc((var(--scanner-held-auto) - var(--scanner-held-auto-height)) / 2) calc((var(--scanner-held-auto-height) - var(--scanner-held-auto)) / 2);
-  padding: 0 var(--space-small);
-  font-size: var(--text-small);
-  line-height: 1.3;
-  white-space: normal;
+:root[data-camera-held="right"] .score-scanner .scanner-camera-tip-row {
+  justify-content: flex-start;
+}
+
+:root[data-camera-held="right"] .score-scanner .scanner-camera-choices {
+  flex-direction: row-reverse;
+}
+
+:root[data-camera-held="left"] .score-scanner .scanner-camera-pages {
+  direction: rtl;                   /* (the first button at the right, and its round corners with it) */
+}
+
+/* The line for the fold runs across the upright screen then, and the left page is the upper or the lower one. */
+:root[data-camera-held] .score-scanner .scanner-camera-frame[data-pages="two"]:is([data-fold="yes"], [data-fold="no"]) .scanner-camera-fold {
+  inset: 50% 0 auto var(--scanner-fold-end);
+  width: auto;
+  height: var(--scanner-fold-line);
+  translate: 0 -50%;
+  background: repeating-linear-gradient(to right, var(--scanner-outline-problem) 0 var(--scanner-fold-dash), transparent var(--scanner-fold-dash) var(--scanner-fold-step)), var(--scanner-message-ground);
+}
+
+:root[data-camera-held] .score-scanner .scanner-camera-frame[data-pages="two"][data-fold="yes"] .scanner-camera-fold {
+  background: repeating-linear-gradient(to right, var(--scanner-outline) 0 var(--scanner-fold-dash), transparent var(--scanner-fold-dash) var(--scanner-fold-step)), var(--scanner-message-ground);
+}
+
+:root[data-camera-held="right"] .score-scanner .scanner-camera-frame[data-pages="two"]:is([data-fold="yes"], [data-fold="no"]) .scanner-camera-fold {
+  inset: 50% var(--scanner-fold-end) auto 0;
+}
+
+:root[data-camera-held] .score-scanner .scanner-camera-frame[data-pages="two"][data-fold="yes"] .scanner-camera-number {
+  left: 50%;
+  top: 25%;
+  rotate: var(--scanner-held-turn);
+}
+
+:root[data-camera-held] .score-scanner .scanner-camera-frame[data-pages="two"][data-fold="yes"] .scanner-camera-number[data-page="2"],
+:root[data-camera-held="right"] .score-scanner .scanner-camera-frame[data-pages="two"][data-fold="yes"] .scanner-camera-number {
+  top: 75%;
+}
+
+:root[data-camera-held="right"] .score-scanner .scanner-camera-frame[data-pages="two"][data-fold="yes"] .scanner-camera-number[data-page="2"] {
+  top: 25%;
 }
 
 :root[data-camera-held] .score-scanner .scanner-camera-done {
@@ -1845,7 +2004,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  :root[data-native-camera] :is(.standalone-back-arrow, .theme-toggle, .scanner-camera-auto, .scanner-camera-last, .scanner-camera-done) {
+  :root[data-native-camera] :is(.standalone-back-arrow, .theme-toggle, .scanner-camera-icon, .scanner-camera-last, .scanner-camera-done) {
     transition: none;
   }
 

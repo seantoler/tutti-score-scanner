@@ -1957,3 +1957,13 @@ On the pages printed in black only, no mark comes near it. The cut stands at 0.0
 **Page 27** ("The Escalator", Sean's photos of the same night, both devices) is crossed by a staircase of pale purple bands with fine white lines between them. There, purple was at first taken for the page's black, because it has more marks than the black print: hence the darkest marks only. The upper half of the staircase is now kept as one whole tint (`color-layer.js`: the size asked of a pale tint is asked of the whole of it, not of the piece it was found by). The lower half runs into the fold, where a colored thing may be a hand, and is still read line by line: patchy purple and gray. Asking lighter marks as well was tried and left out: print that shows through from the back then falls into the gap.
 
 **Checks.** `npm run check` 10 of 10 sets. Through the model, 12 of 12, and all 12 PDFs are the same, byte for byte, as before. It takes 0.10 to 0.15 s a page on the test computer. Still open: on the Pixel, the glare on the black piano of p. 22 shows as gray-brown, as before.
+
+## Dec 28, 2026: both pages of an open book
+
+**The live outline,** on 718 frames of Sean's two clips (an upright songbook and the Primer, both open). The fold was lined up in 537 of them; both pages had their outline in 532 of those, one page in 5. A frame without a fold in its middle scored at most 0.9 for the best line there, one with a fold at least 3.6; the cut is at 2.0. Each half alone put the page's end at the fold in the same place in fewer than half of the frames; found once for both, they always agree. A look takes about 28 ms on the test computer, with the model looking at one page in each look, in turn: as good as looking at both each time. Both apps give the same answers (`node tools/outline-same.mjs`: 336 made-up frames, 48 of them with two pages).
+
+**The cleaning.** There is one real photo of two whole pages so far (Do You Hear What I Hear, Nov 30, upside down): both pages come out whole, as they did before. Four still frames of the clips, only 2 million pixels each, came out as eight whole pages, each the right way up, the Primer's on their own wide sheets. The fold was found in every frame where the book lay near the middle, 13 of 13. Where none is found, the photo is cut in the middle, where the dashed line was.
+
+**Said to be one page,** page 27 of the Primer (two iPad photos with a strip of the facing page) and a songbook page stay one page each.
+
+**Not yet measured:** a photo of two pages taken with the new camera, and how sharp each page is then.
