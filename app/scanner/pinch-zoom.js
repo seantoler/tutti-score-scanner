@@ -3,14 +3,17 @@
 // Two fingers make the page larger and move it, always keeping the spot between them where it was on the paper. Once they
 // are lifted, one finger moves about the page: that is the device's own scrolling, so it glides on and slows down as
 // everything else there does. A double tap goes close to the spot tapped, and another one back to the whole page.
-// There is no button for it. While a page is large, a finger never turns to the next one by mistake.
+// The slider under the page (zoom-slider.js) does the same about the middle of what is seen. While a page is large, a finger never turns to the next one by mistake.
 //
-//   const zoom = pinchZoom({ strip, pageNow, begin, close, signal });
+//   const zoom = pinchZoom({ strip, pageNow, begin, close, shown, signal });
 //       strip      the viewer's strip of pages (its data-held stops it while a page is large or two fingers are down)
 //       pageNow()  → { holder, image } of the page on screen, or null when it can't be zoomed now
-//       begin()    two fingers came down, or a double tap: the strip is brought to rest on that page
+//       begin()    two fingers came down, a double tap, or the slider moved: the strip is brought to rest on that page
 //       close()    the page is now shown larger than the screen's own size of it: a sharper picture is worth getting
-//   zoom.reset()   back to the whole page, at once
+//       shown(scale)   how large the page is now, told at every change
+//   zoom.reset()       back to the whole page, at once
+//   zoom.to(scale)     so large, at once: the slider is being moved
+//   zoom.step(way)     a step larger (1) or smaller (-1)
 //
 // While fingers are down, the picture is moved and stretched where it is drawn (--zoom-scale, --zoom-x, --zoom-y). At rest it
 // is really that large (--zoom) and lies in its holder, which scrolls. scanner.css has the rules for both.
@@ -18,13 +21,15 @@
 // A view is { scale, x, y }: how large the page is, 1 being the whole page on the screen, and how far its middle lies
 // from the middle of the holder, in the screen's pixels.
 
-const MOST = 5;           // times the whole page: a note's head is then about as large as a fingertip on a phone
+export const MOST = 5;           // times the whole page: a note's head is then about as large as a fingertip on a phone
 const LEAST = 0.8;               // pinched smaller than the whole page, it gives a little, and springs back
 const CLOSE = 2.5;               // where a double tap goes
+const STEP = 1.5;                // times larger or smaller, one tap on a magnifying glass
 const HARDLY = 1.03;             // as good as the whole page
 const TAP_MOVES = 10;            // pixels: a finger that moves farther doesn't tap
 const TAP_LASTS = 300;           // milliseconds, at most, and as long between the two taps
 const TAPS_APART = 40;           // pixels, at most, between the two taps
+const STILL = 300;               // milliseconds without the slider moving after which the page comes to rest
 const SETTLES = 220;             // milliseconds: a little longer than scanner.css takes (--scanner-zoom-time)
 
 const between = (least, value, most) => Math.min(most, Math.max(least, value));
@@ -41,11 +46,12 @@ export function movedTo(view, from, to, scale) {
   return { scale, x: to.x - (from.x - view.x) * larger, y: to.y - (from.y - view.y) * larger };
 }
 
-export function pinchZoom({ strip, pageNow, begin, close, signal }) {
+export function pinchZoom({ strip, pageNow, begin, close, shown, signal }) {
   let page = null;               // the page that is large, or has fingers on it: { holder, image, width, height } as the whole page
   let view = { scale: 1, x: 0, y: 0 };
   let start = null;              // what the fingers began with: { at, apart, view }
   let settling = 0;
+  let sliding = 0;               // the slider is moving the page: the timer that says it has stopped
   let tap = null;                // the last tap, or the finger that may become one: { x, y, at, down }
 
   const sizeOf = (holder) => ({ width: holder.clientWidth, height: holder.clientHeight });
@@ -69,6 +75,7 @@ export function pinchZoom({ strip, pageNow, begin, close, signal }) {
 
   // The page as it lies in its scrolling holder, as a view; and drawn there again, for the fingers to move.
   function lift() {
+    if (sliding) { clearTimeout(sliding); sliding = 0; return; }
     if (settling) { clearTimeout(settling); settling = 0; delete page.image.dataset.settling; return; }
     const { holder, image } = page, room = sizeOf(holder);
     if (holder.dataset.zoomed !== undefined) {
@@ -86,6 +93,7 @@ export function pinchZoom({ strip, pageNow, begin, close, signal }) {
     style.setProperty('--zoom-x', view.x);
     style.setProperty('--zoom-y', view.y);
     page.image.dataset.moving = '';
+    shown(view.scale);
   }
 
   // The fingers are off: the page takes its new size and scrolls from where it lies, or is the whole page again.
@@ -97,6 +105,7 @@ export function pinchZoom({ strip, pageNow, begin, close, signal }) {
     if (view.scale <= HARDLY) {
       delete strip.dataset.held;
       page = null;
+      shown(1);
       return;
     }
     const room = sizeOf(holder);
@@ -118,11 +127,33 @@ export function pinchZoom({ strip, pageNow, begin, close, signal }) {
     start = null;
     if (!page) return;
     clearTimeout(settling);
+    clearTimeout(sliding);
     settling = 0;
+    sliding = 0;
     const { holder, image } = page;
     shrink(holder, image);
     view = { scale: 1, x: 0, y: 0 };
     layDown();
+  }
+
+  // --- The slider and its magnifying glasses: about the middle of what is seen ---
+  const MIDDLE = { x: 0, y: 0 };
+  const aboutTheMiddle = (scale) => withinReach(movedTo(view, MIDDLE, MIDDLE, scale), page, sizeOf(page.holder));
+
+  function to(scale) {
+    if (start) return;
+    if (!take()) { shown(1); return; }
+    lift();
+    view = aboutTheMiddle(scale);
+    draw();
+    sliding = setTimeout(() => { sliding = 0; layDown(); }, STILL);
+  }
+
+  function step(way) {
+    if (start || !take()) return;
+    lift();
+    const scale = between(1, way > 0 ? view.scale * STEP : view.scale / STEP, MOST);
+    glideTo(aboutTheMiddle(scale <= HARDLY ? 1 : scale));
   }
 
   // --- Two fingers ---
@@ -188,6 +219,6 @@ export function pinchZoom({ strip, pageNow, begin, close, signal }) {
     glideTo(isLarge ? { scale: 1, x: 0, y: 0 } : withinReach(movedTo(view, at, at, CLOSE), page, sizeOf(page.holder)));
   }, { signal });
 
-  signal.addEventListener('abort', () => clearTimeout(settling));
-  return { reset };
+  signal.addEventListener('abort', () => { clearTimeout(settling); clearTimeout(sliding); });
+  return { reset, to, step };
 }

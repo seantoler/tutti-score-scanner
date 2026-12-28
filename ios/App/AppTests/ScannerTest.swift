@@ -172,6 +172,15 @@ final class ScannerTest: XCTestCase {
         sleep(2)
         XCTAssertEqual(shown.frame.width, whole, accuracy: 2, "A double tap didn't show the whole page again.")
         XCTAssertTrue(page.staticTexts["Page \(number) of 4"].exists, "Looking closely turned the page.")
+        // The slider under the page (app/scanner/zoom-slider.js), its knob drawn from its start to a little past its middle.
+        let slider = page.sliders["Magnification"].firstMatch
+        find(slider, "the magnification slider", within: 20)
+        let knob = slider.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 22, dy: 0))
+        knob.press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)))
+        sleep(2)
+        picture("Viewer, the slider moved")
+        print("MEASURED: the page is \(Int(shown.frame.width)) points wide after the slider was moved")
+        XCTAssertGreaterThan(shown.frame.width, 1.4 * whole, "The slider didn't make the page larger.")
     }
 
     // A device turned on its side, and then end over end, which leaves the screen as large as it was: the camera's picture must

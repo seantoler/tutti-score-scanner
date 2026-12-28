@@ -367,7 +367,8 @@ Letters, small icons and lines printed in color keep their color (docs/TEST-RESU
 
 ## Looking closely in the viewer (Dec 28, 2026)
 
-- Sean asked for the usual pinch, on the cleaned page and on its photo, without a button. The apps' web view has its own zooming switched off (it would enlarge the bars and buttons too), so the viewer does it (`app/scanner/pinch-zoom.js`).
+- Sean asked for the usual pinch, on the cleaned page and on its photo. The apps' web view has its own zooming switched off (it would enlarge the bars and buttons too), so the viewer does it (`app/scanner/pinch-zoom.js`).
 - Two fingers make the page up to 5 times larger, keeping the spot between them in its place. One finger then moves about the page with the device's own scrolling. It never turns the page while it is large.
 - A double tap goes to 2.5 times at the spot tapped; another shows the whole page again. So do another page, the other tab and Rotate.
 - A page looked at closely gets every dot it has: 2700 × 3600 for a clean page in place of 1350 × 1800, and a photo at its full size in place of 2400 dots.
+- **A magnification slider** (Doop frame 4g, approved by Sean on Dec 28) under the page, with a magnifying glass at each end and the number beside it. It moves along with the fingers. On a wide screen it stands in the bar, so that the page keeps its height (`app/scanner/zoom-slider.js`).

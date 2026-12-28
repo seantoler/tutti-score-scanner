@@ -19,7 +19,7 @@
 // The clean page first shows its small preview, then a sharper copy drawn
 // by the cleaning worker (cleaner.pagePicture) once it is ready.
 //
-// Two fingers, or a double tap, make the page or its photo larger (pinch-zoom.js). It then gets its sharpest picture, with
+// Two fingers, a double tap, or the slider under the page (zoom-slider.js, Doop frame 4g), make the page or its photo larger (pinch-zoom.js). It then gets its sharpest picture, with
 // every dot of the PDF's page or of the photo. Another page, the other tab or Rotate shows the whole page again.
 
 import { element, button, icon } from '../dom.js';
@@ -27,7 +27,8 @@ import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 import { removePage, splitFromOnePhoto, undoSplit } from '../pieces.js';
 import { uprightPhotos } from '../upright-photos.js';
-import { pinchZoom } from '../pinch-zoom.js';
+import { pinchZoom, MOST } from '../pinch-zoom.js';
+import { zoomSlider } from '../zoom-slider.js';
 
 // Which tab was chosen, kept while the app is open, so swiping through the photos stays on Photo.
 let shownKind = 'clean';
@@ -124,7 +125,8 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   const pageMenuList = element('ul', 'menu-list');
   pageMenuList.append(turnEntry.row, retakeEntry.row, joinEntry.row, deleteEntry.row);
   pageMenu.append(pageMenuList);
-  bar.append(done, turning, moreButton, pageMenu);
+  const slider = zoomSlider({ most: MOST, to: (scale) => zoom.to(scale), step: (way) => zoom.step(way), signal });
+  bar.append(slider.root, done, turning, moreButton, pageMenu);
   root.append(tabs, stage, bar);
 
   // Each file's picture is read once and kept while the screen shows, so flicking through many
@@ -334,7 +336,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     }
   }
 
-  // --- Looking closely: two fingers or a double tap ------------------------------------------
+  // --- Looking closely: two fingers, a double tap or the slider ------------------------------------------
   const zoom = pinchZoom({
     strip,
     signal,
@@ -348,6 +350,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
       restTimer = setTimeout(atRest, AT_REST);
     },
     close: showEveryDot,
+    shown: (scale) => slider.show(scale),
   });
 
   // The page on screen with every dot of the PDF's page or of the photo.

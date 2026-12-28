@@ -1,8 +1,9 @@
 // pinch-zoom.test.mjs — looking closely at a page in the viewer (app/scanner/pinch-zoom.js): where the page goes under two
-// fingers. The touches themselves are tried in the apps (tools/phone-test.mjs, ios/App/AppTests/ScannerTest.swift).  npm test
+// fingers, and what the slider under it (zoom-slider.js) makes of a size. The touches themselves are tried in the apps (tools/phone-test.mjs, ios/App/AppTests/ScannerTest.swift).  npm test
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { withinReach, movedTo } from '../../app/scanner/pinch-zoom.js';
+import { shareOf, scaleAt, inWords } from '../../app/scanner/zoom-slider.js';
 
 const page = { width: 360, height: 480 }, holder = { width: 360, height: 620 };
 // Which spot of the paper (pixels of the whole page, from its middle) lies at a place of the holder.
@@ -25,4 +26,17 @@ test('a page smaller than its holder lies in the middle', () => {
   // (a little larger than the whole page: wider than the holder, but not yet as tall)
   assert.deepEqual(withinReach({ scale: 1.2, x: 100, y: 100 }, page, holder), { scale: 1.2, x: 36, y: 0 });
   assert.deepEqual(withinReach({ scale: 0.8, x: 50, y: 50 }, page, holder), { scale: 0.8, x: 0, y: 0 });
+});
+
+test('the slider goes as far from 1 to 2 as from 2 to 4, and ends at the whole page and the largest', () => {
+  assert.ok(Math.abs((shareOf(4, 5) - shareOf(2, 5)) - shareOf(2, 5)) < 1e-9);
+  assert.equal(shareOf(1, 5), 0);
+  assert.equal(shareOf(5, 5), 1);
+  // (pinched a little smaller than the whole page, it stays at its end)
+  assert.equal(shareOf(0.8, 5), 0);
+  for (const scale of [1, 1.7, 2.5, 5]) assert.ok(Math.abs(scaleAt(shareOf(scale, 5), 5) - scale) < 1e-9);
+});
+
+test('its number has one place after the point, or none', () => {
+  assert.deepEqual([1, 1.04, 2.5, 3.333, 5].map(inWords), ['1', '1', '2.5', '3.3', '5']);
 });

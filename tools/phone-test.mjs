@@ -14,7 +14,7 @@
 //     model runs); the camera opens again afterwards;
 //   - the viewer: a swipe turns the page and the strip comes to rest on one (the phone's own scrolling, viewer.js);
 //     two fingers make a page larger, one then moves about it without turning it (pinch-zoom.js; these touches go in by the
-//     debugging door, for adb has only one finger);
+//     debugging door, for adb has only one finger); the slider under it does the same (zoom-slider.js);
 //   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
 //     mirror image.
 
@@ -318,6 +318,16 @@ async function tryLookingClosely() {
   check('one finger then moves about the page, and doesn’t turn it', moved.left < large.left - 50 && moved.wide === large.wide && moved.strip === whole.strip, JSON.stringify(moved));
   const again = await pinch(140, 30);
   check('brought together, they show the whole page again', again.wide === whole.wide && again.strip === whole.strip, JSON.stringify(again));
+  // (a finger of adb's own on the slider's knob, from its start to a little past its middle)
+  const [left, middle, long, ratio] = await inPage(`(() => { const box = document.querySelector('.scanner-zoom-slider').getBoundingClientRect(); return [box.x + 22, box.y + box.height / 2, box.width - 44, devicePixelRatio]; })()`);
+  adb(`shell input swipe ${Math.round(left * ratio)} ${Math.round(middle * ratio)} ${Math.round((left + 0.6 * long) * ratio)} ${Math.round(middle * ratio)} 800`);
+  await wait(2000);
+  const slid = await seen(), number = await inPage(`document.querySelector('.scanner-zoom-number').textContent`);
+  check('the slider makes the page larger, and says by how much', slid.wide > 1.4 * whole.wide && slid.strip === whole.strip && Math.abs(slid.wide / whole.wide - parseFloat(number)) < 0.1, `${number} ${JSON.stringify(slid)}`);
+  takePicture('viewer-slider');
+  await tap('.scanner-viewer-tab[data-kind="photo"]');
+  await wait(1500);
+  check('the other tab shows the whole page', await inPage(`document.querySelector('.scanner-zoom-number').textContent`) === '1×');
 }
 
 // The flattening model, asked once as the cleaning worker asks it (a made-up picture: a bright page on a dark table), and the
