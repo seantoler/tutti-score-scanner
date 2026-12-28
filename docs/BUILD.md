@@ -353,3 +353,13 @@ Letters, small icons and lines printed in color keep their color (docs/TEST-RESU
 
 - The marks and the outline work well once the page is lined up; the buttons turn right. His two Primer pages are the straightest yet of pages without staves, on both devices.
 - **Fixed:** on a phone held sideways the color that rises before a photo takes itself went on from the screen's foot, so it ran from right to left. It now rises from the side that is down (`PhotoTurn.filled`, in both apps).
+
+## Both pages of an open book in one photo (Dec 28, 2026)
+
+- Sean asked for it by hand, near Auto, and as vFlat does it: an outline round each page along its own curves, and a dashed line down the middle. Doop frames 7k, 7l and 4f, approved by him on Dec 28.
+- **Built** in the Android app and the iPhone and iPad app. Beside Auto stand two buttons, one page and two pages, as pictures of an open book with its page numbers; Auto is a picture too now. The choice is kept. Auto's button says for a moment what it has just done.
+- **With two pages,** the phone or iPad is held sideways over the book ("Turn sideways for two pages"). The dashed line is amber until the book's fold lies along it, then green, with a 1 and a 2 on the pages. Auto then takes one photo of both, and it always comes out as two pages (`TwoPages`, `BothPages`, `engine/src/chosen-pages.js`).
+- **One page** works as before. A photo that clearly shows two whole pages is still split, and says so, because losing a page is worse than having one too many.
+- **Undo the split** is in the viewer's ⋯ on a page that shares its photo with another: the two become one page again, cleaned anew. It also works on photos from the gallery.
+- A page that is retaken is one page, also when it came from a photo of two.
+- **For Sean to try,** on the Pixel and the iPad: the Primer and an upright book, both pages at once, with Auto. Does the fold turn green easily? Do the two outlines stay on their pages? Are both pages sharp enough? (Each has half of the picture: about 200 dots an inch on an upright book, where one page alone gets about 290. If that is too soft to read well, two pages are for quick copies.)

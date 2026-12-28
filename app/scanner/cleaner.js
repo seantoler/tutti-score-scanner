@@ -318,7 +318,7 @@ export function createCleaner(host) {
       failure = 'Its photo is missing.';
     } else {
       try {
-        answer = await ask({ type: 'clean', photo, otherWidths, onePass: ONE_PASS, threads: threadsNow(), hostModel: HOST_MODEL }, (fraction) => {
+        answer = await ask({ type: 'clean', photo, pages: retaking ? undefined : page.pages, otherWidths, onePass: ONE_PASS, threads: threadsNow(), hostModel: HOST_MODEL }, (fraction) => {
           task.fraction = fraction;
           tell({ pieceId, progress: true });
         }, [], lane);
@@ -405,6 +405,7 @@ export function createCleaner(host) {
         delete base.previewWidth;
         delete base.colorKey;
         delete base.cleaning;
+        delete base.pages;   // (the new photo is of this page alone)
         base.taken = base.retakeTaken;   // (the new photo's times; none when the device's own camera took it)
         delete base.retakeTaken;
         base.photoKey = page.retakeKey;
@@ -458,7 +459,7 @@ export function createCleaner(host) {
     // Messages name the photo by its own number: a photo of an open book makes two pages,
     // so the photo's number and its first page's number drift apart after one.
     const photoNumber = pages.slice(0, index + 1).filter((made) => !made.part).length;
-    if (replacements.length === 2) {
+    if (replacements.length === 2 && before.pages !== 2) {   // (no news to one who asked for two pages)
       host.toast({ kind: 'info', text: `Photo ${photoNumber} showed two pages. It was split into pages ${position} and ${position + 1}.` });
     }
     if (SHOW_TIMING && answer && answer.timing) {

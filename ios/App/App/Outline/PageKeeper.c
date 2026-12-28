@@ -47,6 +47,7 @@ void page_keeper_free(PageKeeper *keeper) {
 }
 
 static void forget(PageKeeper *k) { k->kept.there = k->before.there = k->other.there = false; }
+void page_keeper_forget(PageKeeper *keeper) { forget(keeper); }
 
 static bool keep(PageKeeper *k, const Reading *reading, double time, float *outline) {
     if (!reading->there) return false;

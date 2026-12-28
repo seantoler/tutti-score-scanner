@@ -1979,3 +1979,13 @@ The cut stands at 0.15. The leaves are really striped and pass it: they are told
 **Found on the way, and put right before this was finished.** White staff lines on a deep blue picture (p. 36) were taken for stripes of paper: the tint on both sides must be pale. On one photo the small icons at the foot hung on to the staircase by the paper's own faint color and came out black: the piece left has to be a square inch as well.
 
 **Checks.** `npm run check` 10 of 10 sets. Through the model, 12 of 12, and all 12 PDFs the same as before, byte for byte. Only the four photos of p. 27 change. Still open there: on one of the two iPad photos the loudspeaker at the foot is missing, and some gray shows through behind "Can you come back", both as before.
+
+## Dec 28, 2026: both pages of an open book
+
+**The live outline,** on 718 frames of Sean's two clips (an upright songbook and the Primer, both open). The fold was lined up in 537 of them; both pages had their outline in 532 of those, one page in 5. A frame without a fold in its middle scored at most 0.9 for the best line there, one with a fold at least 3.6; the cut is at 2.0. Each half alone put the page's end at the fold in the same place in fewer than half of the frames; found once for both, they always agree. A look takes about 28 ms on the test computer, with the model looking at one page in each look, in turn: as good as looking at both each time. Both apps give the same answers (`node tools/outline-same.mjs`: 336 made-up frames, 48 of them with two pages).
+
+**The cleaning.** There is one real photo of two whole pages so far (Do You Hear What I Hear, Nov 30, upside down): both pages come out whole, as they did before. Four still frames of the clips, only 2 million pixels each, came out as eight whole pages, each the right way up, the Primer's on their own wide sheets. The fold was found in 12 of the 13 frames where the book lay near the middle; in the other one the book lay askew. Where none is found, the photo is cut in the middle, where the dashed line was.
+
+**Said to be one page,** page 27 of the Primer (two iPad photos with a strip of the facing page) and a songbook page stay one page each.
+
+**Not yet measured:** a photo of two pages taken with the new camera, and how sharp each page is then.

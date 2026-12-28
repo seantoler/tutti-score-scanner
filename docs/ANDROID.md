@@ -90,7 +90,7 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
   upright and the page turns its buttons, Doop frame 7h; the arithmetic, tested by `HeldWayTest.kt`, is the iPhone's too). The outline round the page: `PageLooker.kt` (frame by frame),
   `PageCorners.kt` (the page-corner model, run by ONNX Runtime) and `OutlineView.kt` (the drawing); its
   arithmetic is plain Java in `android/app/src/main/java/` (`FrameReader`, `PageOutline`, `PageKeeper`, `OutlineFollower`, `OutlineGlide`,
-  tested by `OutlineTest.java`; `AutoShutter`, which says when a photo may take itself, tested by `AutoShutterTest.java`; `Turning.kt` reads the gyroscope for it), so that it can be measured on a computer on frames from real clips.
+  tested by `OutlineTest.java`; `TwoPages`, which follows both pages of an open book, with `BothPages.kt`, tested by `BothPagesTest.kt`; `AutoShutter`, which says when a photo may take itself, tested by `AutoShutterTest.java`; `Turning.kt` reads the gyroscope for it), so that it can be measured on a computer on frames from real clips.
   The page-flattening model: `FlattenerPlugin.kt`, on four processor cores instead of the web view's one (the cleaning
   worker asks for it through the host, `flattenWith`; where it fails, the model runs in the web view as before).
 - **Every test build is also used on an emulated Pixel 6** on GitHub (`tools/phone-test.mjs`): the

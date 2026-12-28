@@ -1,7 +1,8 @@
 // Outline.h: finding and following the page in the camera's frames, for the iPhone and iPad app (Dec 24, 2026).
 //
-// These are the Android app's six files, word for word in C, so that both apps answer the same (android/app/src/main/java/
-// io/github/seantoler/tuttiscorescanner/: FrameReader, PageOutline, PageKeeper, OutlineFollower, OutlineGlide, AutoShutter). What each does
+// These are the Android app's seven files, word for word in C, so that both apps answer the same (android/app/src/main/java/
+// io/github/seantoler/tuttiscorescanner/: FrameReader, PageOutline, PageKeeper, OutlineFollower, OutlineGlide, AutoShutter,
+// TwoPages). What each does
 // and why is told there; the names are the same. Change both or neither: tools/outline-same.mjs gives both the same frames
 // and compares every answer.
 //
@@ -28,6 +29,7 @@ typedef struct PageKeeper PageKeeper;
 typedef struct OutlineFollower OutlineFollower;
 typedef struct OutlineGlide OutlineGlide;
 typedef struct AutoShutter AutoShutter;
+typedef struct TwoPages TwoPages;
 
 // --- FrameReader: a camera frame made small and upright ------------------------------------------
 
@@ -40,6 +42,9 @@ void frame_reader_free(FrameReader *reader);
  * Answers false when the frame is too small to use.
  */
 bool frame_reader_read(FrameReader *reader, const uint8_t *pixels, int row_stride, int wide, int high, int turn, bool blue_first, float *model);
+
+/** The same for a part of the upright frame, from one share of its width to another. Without a model's picture (NULL) only the gray one is made. */
+bool frame_reader_read_part(FrameReader *reader, const uint8_t *pixels, int row_stride, int wide, int high, int turn, bool blue_first, float from, float to, float *model);
 
 /** The gray picture of the frame last read, and its size. */
 const uint8_t *frame_reader_gray(const FrameReader *reader);
@@ -67,6 +72,9 @@ void page_keeper_free(PageKeeper *keeper);
 
 /** The next frame, the model's corners (or NULL when it saw no page) and the frame's time in seconds. Answers whether a page was read. */
 bool page_keeper_next(PageKeeper *keeper, const uint8_t *gray, const float *corners, double time, float *outline);
+
+/** Starts afresh. */
+void page_keeper_forget(PageKeeper *keeper);
 
 // --- OutlineFollower: calm on a page held still ------------------------------------------------------
 
@@ -115,5 +123,33 @@ void auto_shutter_taken(AutoShutter *shutter);
 
 /** The wait starts over (Auto was switched on, a place was tapped to focus on). */
 void auto_shutter_again(AutoShutter *shutter);
+
+// --- TwoPages: the two pages of an open book, each half of the picture looked at on its own ---------------
+
+/** Each half of the picture reaches this far past the middle, as a share of the whole width. */
+#define TWO_PAGES_PAST 0.075f
+
+/** For halves and whole pictures of one size. */
+TwoPages *two_pages_new(int half_width, int half_height, int width, int height);
+void two_pages_free(TwoPages *pages);
+
+/**
+ * The next frame: its left and its right part, the model's corners in each (or NULL), the whole picture, and its time in
+ * seconds. Each page's outline goes to its place, as shares of the whole picture; found[0] and found[1] say which were seen.
+ */
+void two_pages_next(TwoPages *pages, const uint8_t *left, const float *left_corners, const uint8_t *right, const float *right_corners,
+                    const uint8_t *whole, double time, float *left_outline, float *right_outline, bool found[2]);
+
+/** Whether the fold was seen a moment ago, near enough to the middle. */
+bool two_pages_lined_up(const TwoPages *pages, double time);
+
+/** The fold's two ends, as shares of the width at the picture's top and foot, and how clear it was: 3 numbers. */
+void two_pages_fold(const TwoPages *pages, float *fold);
+
+/** Both pages as one sheet: its top from the left page's outer corner to the right one's, and so on round. */
+void two_pages_together(const float *left, const float *right, float *sheet);
+
+/** Starts afresh. */
+void two_pages_forget(TwoPages *pages);
 
 #endif

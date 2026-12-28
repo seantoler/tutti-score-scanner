@@ -36,6 +36,8 @@ int main(int count, char **files) {
     OutlineFollower *follower = NULL;
     OutlineGlide *glide = outline_glide_new();
     AutoShutter *automatic = auto_shutter_new();
+    FrameReader *left = frame_reader_new(), *right = frame_reader_new();
+    TwoPages *two = NULL;
     int width = 0, height = 0, frames = read_int();
     double looking = 0;
     for (int n = 0; n < frames; n++) {
@@ -44,6 +46,8 @@ int main(int count, char **files) {
         bool sure = read_int() == 1, afresh = read_int() == 1;
         float corners[8], seen[OUTLINE_NUMBERS], shown[OUTLINE_NUMBERS], drawn[OUTLINE_NUMBERS];
         for (int k = 0; k < 8; k++) corners[k] = read_float();
+        float halves[2][8], pages[2][OUTLINE_NUMBERS], sheet[OUTLINE_NUMBERS], fold[3];
+        for (int k = 0; k < 16; k++) halves[k / 8][k % 8] = read_float();
         size_t size = 4 * (size_t) wide * (size_t) high;
         uint8_t *pixels = malloc(size);
         if (fread(pixels, 1, size, in) != size) return 1;
@@ -60,6 +64,8 @@ int main(int count, char **files) {
             keeper = page_keeper_new(width, height);
             follower = outline_follower_new(width, height);
             glide = outline_glide_new();
+            two_pages_free(two);
+            two = NULL;
         }
         bool read = page_keeper_next(keeper, frame_reader_gray(reader), sure ? corners : NULL, time, seen);
         bool showing = outline_follower_next(follower, read ? seen : NULL, time, shown);
@@ -83,6 +89,18 @@ int main(int count, char **files) {
         }
         write_int((uint32_t) says);
         write_float(filled);
+        // the same frame as an open book's two pages; the model looks at one half at a time
+        float half = 0.5f + TWO_PAGES_PAST;
+        if (!frame_reader_read_part(left, pixels, 4 * wide, wide, high, turn, n % 2, 0, half, NULL)) return 1;
+        if (!frame_reader_read_part(right, pixels, 4 * wide, wide, high, turn, n % 2, 1 - half, 1, NULL)) return 1;
+        if (!two) two = two_pages_new(frame_reader_width(left), frame_reader_height(left), width, height);
+        bool found[2];
+        two_pages_next(two, frame_reader_gray(left), n % 2 == 0 ? halves[0] : NULL, frame_reader_gray(right), n % 2 == 1 ? halves[1] : NULL, frame_reader_gray(reader), time, pages[0], pages[1], found);
+        for (int k = 0; k < 2; k++) write_outline(found[k] ? pages[k] : NULL);
+        if (found[0] && found[1]) two_pages_together(pages[0], pages[1], sheet);
+        write_outline(found[0] && found[1] ? sheet : NULL);
+        two_pages_fold(two, fold);
+        for (int k = 0; k < 3; k++) write_float(fold[k]);
         free(pixels);
     }
     printf("%.2f", looking * 1000 / frames);
@@ -91,6 +109,9 @@ int main(int count, char **files) {
     outline_glide_free(glide);
     auto_shutter_free(automatic);
     frame_reader_free(reader);
+    frame_reader_free(left);
+    frame_reader_free(right);
+    two_pages_free(two);
     free(model);
     return fclose(out);
 }

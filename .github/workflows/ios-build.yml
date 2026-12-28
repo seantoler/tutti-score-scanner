@@ -52,10 +52,12 @@ jobs:
           xcodebuild -version
           xcodebuild build-for-testing -project App.xcodeproj -scheme App -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build CODE_SIGNING_ALLOWED=NO ARCHS=arm64 2>&1 | tee build.log | grep -E " error: |App/App/.*warning: |^\*\* " || { tail -60 build.log; exit 1; }
-      - name: Make a made-up photo
-        run: node tools/made-up-photo.mjs photo.png && sips -s format jpeg photo.png --out photo.jpg
+      - name: Make two made-up photos
+        run: |
+          node tools/made-up-photo.mjs photo.png && sips -s format jpeg photo.png --out photo.jpg
+          node tools/made-up-photo.mjs book.png book && sips -s format jpeg book.png --out book.jpg
       - name: Use the app on the pretend ${{ matrix.device }}
-        run: node tools/iphone-test.mjs ${{ matrix.device }} photo.jpg iphone-test
+        run: node tools/iphone-test.mjs ${{ matrix.device }} photo.jpg book.jpg iphone-test
       - name: Put the app together for a real iPad and iPhone   # (as it goes to TestFlight, but nothing is sent)
         if: matrix.device == 'iPad'
         working-directory: ios/App

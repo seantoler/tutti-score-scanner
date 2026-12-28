@@ -4,7 +4,9 @@
 // It runs as a Web Worker (cleaner.js starts it) and does only image work:
 // it never touches storage or the screen. Two kinds of message come in:
 //
-//   { type: 'clean', job, photo, otherWidths, onePass, threads }
+//   { type: 'clean', job, photo, pages, otherWidths, onePass, threads }
+//       pages: 1 or 2 where the person said what the photo shows, one page or both pages of an open book; the photo is then
+//       never split otherwise (engine/src/chosen-pages.js). Nothing: the photo itself is asked.
 //       onePass (for timing trials): show the model the page once, not also mirrored.
 //       threads (for timing trials): how many threads the model is to use, where the page allows several.
 //       hostModel: true when the host can run the flattening model itself (host-contract.js, flattenWith). The
@@ -56,6 +58,7 @@ import { packRegions, unpackRegions, downscaleColor } from '../../engine/src/col
 import { turnedByQuarters, asWholeSheet } from '../../engine/src/turn-page.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
 import { sheetFor, sheetOfPage } from '../../engine/src/sheet-size.js';
+import { layoutAsChosen } from '../../engine/src/chosen-pages.js';
 import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
 
 // The sheet a cleaned page is set on, in pixels: upright, or on its side for a page of a sideways book (sheet-size.js).
@@ -191,7 +194,7 @@ function scaledCopy(photo, width, height, scale) {
 }
 
 // The photo's pixels, turned upright and scaled for the engine.
-async function readPhoto(photo) {
+async function readPhoto(photo, pages) {
   const opened = await createImageBitmap(photo);
   const fullWidth = opened.width;
   const fullHeight = opened.height;
@@ -211,7 +214,8 @@ async function readPhoto(photo) {
   smallContext.drawImage(smallBitmap, 0, 0);
   smallBitmap.close();
   if (!wide) opened.close();
-  const layout = detectLayout(smallContext.getImageData(0, 0, smallWidth, smallHeight).data, smallWidth, smallHeight);
+  const small = smallContext.getImageData(0, 0, smallWidth, smallHeight).data;
+  const layout = layoutAsChosen(detectLayout(small, smallWidth, smallHeight), pages, small, smallWidth, smallHeight);
 
   // 2. The full photo, turned upright, scaled so the page is about 4272 px tall.
   const turnedSideways = layout.rot === 90 || layout.rot === 270;
@@ -292,7 +296,7 @@ async function clean(message) {
   const progress = (fraction) => postMessage({ type: 'progress', job, fraction });
   progress(0.05);
   const readStarted = performance.now();
-  const { rgba, width, height, layout, photoWidth, photoHeight } = await readPhoto(message.photo);
+  const { rgba, width, height, layout, photoWidth, photoHeight } = await readPhoto(message.photo, message.pages);
   const readTime = performance.now() - readStarted;
   progress(0.2);
 
@@ -337,6 +341,7 @@ async function clean(message) {
       share(0.4);
       // source: the engine works things out on the model's flat copy, then draws the page once from the upright photo
       const source = { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, fold: flat.fold };
+      if (layout.only) flat.facing = null;   // (the person said which pages there are)
       if (flat.facing) parts.splice(index + 1, 0, { part, keep: flat.facing });
       const [page] = processImage(flat.data, flat.w, flat.h, { ...options, ...sheetFor(flat.w, flat.h), parts: [[0, 1]], preflattened: true, source });
       pages.push({ ...page, side: keep || (flat.facing ? otherSide(flat.facing) : parts.length === 1 ? 'single' : index === 0 ? 'left' : 'right') });

@@ -12,8 +12,8 @@
 // real sense of motion.") Only the pages near the one on screen have their pictures.
 //
 // ⋯ at the right of the bar (Doop frames 4c and 4e) holds Rotate (a quarter turn to the right; the menu stays
-// open, so tapping again turns the page further), Retake this page (the camera for one photo, frame 7c) and Delete page
-// (asks first). A page being retaken keeps showing its old clean
+// open, so tapping again turns the page further), Retake this page (the camera for one photo, frame 7c), Undo the split
+// (only on the two pages made from one photo: they become one page again; frame 4f) and Delete page (asks first). A page being retaken keeps showing its old clean
 // page, with a note, until the new photo is cleaned; the screen follows the cleaner.
 //
 // The clean page first shows its small preview, then a sharper copy drawn
@@ -22,7 +22,7 @@
 import { element, button, icon } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
-import { removePage } from '../pieces.js';
+import { removePage, splitFromOnePhoto, undoSplit } from '../pieces.js';
 import { uprightPhotos } from '../upright-photos.js';
 
 // Which tab was chosen, kept while the app is open, so swiping through the photos stays on Photo.
@@ -114,9 +114,10 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   }
   const turnEntry = menuEntry('turn', 'Rotate', 'A quarter turn to the right. Tap again to turn it further.');
   const retakeEntry = menuEntry('camera', 'Retake this page', 'A new photo takes its place.');
+  const joinEntry = menuEntry('join', 'Undo the split', ' ');
   const deleteEntry = menuEntry('trash', 'Delete page', '', true);
   const pageMenuList = element('ul', 'menu-list');
-  pageMenuList.append(turnEntry.row, retakeEntry.row, deleteEntry.row);
+  pageMenuList.append(turnEntry.row, retakeEntry.row, joinEntry.row, deleteEntry.row);
   pageMenu.append(pageMenuList);
   bar.append(done, turning, moreButton, pageMenu);
   root.append(tabs, stage, bar);
@@ -408,7 +409,29 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     turnBy(event.key === 'ArrowLeft' ? -1 : 1);
   }, { signal });
 
-  // --- The page's ⋯: Rotate, Retake this page, Delete page (Doop frames 4c, 4e) ---
+  // --- The page's ⋯: Rotate, Retake this page, Undo the split, Delete page (Doop frames 4c, 4e, 4f) ---
+  // (Undo the split is there only for a page that shares its photo with another)
+  pageMenu.addEventListener('beforetoggle', () => {
+    const split = splitFromOnePhoto(piece, piece && (piece.pages || [])[number - 1]);
+    joinEntry.row.hidden = !split;
+    if (split) joinEntry.entry.querySelector('.scanner-export-note').textContent = `Pages ${split.first + 1} and ${split.second + 1} are one photo. Make them one page again.`;
+  }, { signal });
+
+  joinEntry.entry.addEventListener('click', async () => {
+    pageMenu.hidePopover();
+    const page = piece && (piece.pages || [])[number - 1];
+    const split = splitFromOnePhoto(piece, page);
+    if (!split) return;
+    const fresh = await undoSplit(host, pieceId, page);
+    if (!fresh) return;
+    cleaner.add(pieceId);
+    if (signal.aborted) return;
+    piece = fresh;
+    number = split.first + 1;
+    goTo(`/piece/${encodeURIComponent(pieceId)}/view/${number}`, null, { replace: true });
+    draw();
+  }, { signal });
+
   turnEntry.entry.addEventListener('click', () => {
     const page = piece && (piece.pages || [])[number - 1];
     if (!page) return;

@@ -11,6 +11,11 @@
 //
 // Auto's switch sits beside the tip under the picture (Doop frame 7d), so
 // nothing covers the picture but the outline, the message and the ring.
+// Beside it, where the camera looks for the page itself, two buttons say how
+// many pages a photo shows (Doop frames 7k and 7l; Sean, Dec 27, 2026): one,
+// or both pages of an open book. For two the device is held sideways and the
+// book's fold lined up with a dashed line down the middle; the photo then
+// always makes two pages (engine/src/chosen-pages.js).
 //
 // The camera itself comes from the host (host.openCamera, host-contract.js):
 // the module never talks to the device's camera directly. Where the host has
@@ -55,11 +60,15 @@ import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 import { recall, remember } from '../remembered.js';
 import { whenLifted } from '../when-lifted.js';
+import { onePageIcon, twoPagesIcon, autoIcon } from '../camera-icons.js';
 import { findPage, steadyLook, pageMoved, pageFromCorners, evenedCorners, sharpnessOf, pictureChange } from '../../../engine/src/page-finder.js';
 
 // Auto capture's choice. It is kept from one visit to the next (Sean, Dec 20, 2026: it came back on every
 // time the camera opened): remembered.js keeps it, and each opening of the camera reads it.
 let autoCapture = true;
+// Whether a photo shows both pages of an open book (kept the same way).
+let twoPages = false;
+const SAID_FOR = 2200;         // milliseconds that what a button has just done is said over the picture
 
 // Tuned for a phone held in the hand (Sean, Dec 7, 2026: the first numbers only worked on a stand).
 const LOOK_EVERY = 140;        // milliseconds between looks at the camera's picture
@@ -84,7 +93,11 @@ const WAITS_FOR = {
   dark: [PROBLEM_WORDS.dark, 'problem'],
   moving: ['Hold still', 'problem'],
   focusing: ['Focusing…', 'problem'],
+  fold: ['Line up the fold with the dashed line', 'problem'],
+  sideways: ['Turn sideways for two pages', 'problem'],
 };
+// While it waits for one of these, no open book lies along the dashed line: the two pages aren't numbered.
+const NOT_LINED_UP = ['looking', 'fold', 'sideways'];
 
 // While it waits for one of these, the page doesn't fill the picture (or isn't whole in it): the corner marks stay white.
 const TOO_SMALL_OR_NOT_WHOLE = ['looking', 'cut', 'far'];
@@ -95,6 +108,9 @@ function drawn(tag, className) {
   if (className) made.setAttribute('class', className);
   return made;
 }
+
+const ONE_PAGE_TIP = 'Fill the corner marks with the page. Fingers on the edges are fine.';
+const TWO_PAGES_TIP = 'Hold it sideways over the open book, its fold along the dashed line.';
 
 // The four corner marks, each an angle drawn twice: a dark edge under a light line, to show on paper and table alike.
 function cornerMarks() {
@@ -154,12 +170,54 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   message.hidden = true;
   const ring = element('span', 'scanner-focus-ring');
   ring.hidden = true;
-  const auto = button('outlined', '');
+  // The dashed line for the fold, and the two pages' numbers, over the picture while two pages are taken.
+  const foldLine = element('span', 'scanner-camera-fold');
+  const pageNumbers = ['1', '2'].map((number) => {
+    const shown = element('span', 'scanner-camera-number', number);
+    shown.dataset.page = number;
+    return shown;
+  });
+  for (const mark of [foldLine, ...pageNumbers]) mark.setAttribute('aria-hidden', 'true');
+
+  function pictureButton(picture, name) {
+    const made = button('outlined', '');
+    made.classList.add('scanner-camera-choice');
+    made.append(picture);
+    made.setAttribute('aria-label', name);
+    made.title = name;
+    return made;
+  }
+  const choices = element('div', 'scanner-camera-choices');
+  const pagesChoice = element('div', 'scanner-camera-pages');
+  pagesChoice.setAttribute('role', 'group');
+  pagesChoice.setAttribute('aria-label', 'Pages in a photo');
+  pagesChoice.hidden = true;
+  const oneButton = pictureButton(onePageIcon(), 'One page in a photo');
+  const twoButton = pictureButton(twoPagesIcon(), 'Two pages in a photo');
+  pagesChoice.append(oneButton, twoButton);
+  function showPages() {
+    oneButton.setAttribute('aria-pressed', twoPages ? 'false' : 'true');
+    twoButton.setAttribute('aria-pressed', twoPages ? 'true' : 'false');
+    frame.dataset.pages = takesTwo() ? 'two' : 'one';
+    if (!retakeId && camera && camera.watch) tip.textContent = takesTwo() ? TWO_PAGES_TIP : ONE_PAGE_TIP;
+  }
+  // (a retake is one photo of one page)
+  const takesTwo = () => Boolean(twoPages && !retakeId && camera && camera.pages);
+  recall(host, 'cameraPages', twoPages ? 2 : 1).then((kept) => {
+    if (signal.aborted || (kept !== 1 && kept !== 2)) return;
+    twoPages = kept === 2;
+    showPages();
+    if (camera && camera.pages) camera.pages(takesTwo());
+  });
+
+  const auto = pictureButton(autoIcon(), '');
   auto.classList.add('scanner-camera-auto');
   auto.hidden = true;
+  choices.append(pagesChoice, auto);
   function showAuto() {
-    auto.textContent = autoCapture ? 'Auto: on' : 'Auto: off';
-    auto.setAttribute('aria-pressed', autoCapture ? 'true' : 'false');
+    auto.dataset.on = autoCapture ? 'yes' : 'no';
+    auto.title = autoCapture ? 'Auto: on' : 'Auto: off';
+    auto.setAttribute('aria-label', auto.title);
   }
   showAuto();
   recall(host, 'cameraAuto', autoCapture).then((kept) => {
@@ -194,7 +252,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   // Auto sits beside the tip, under the picture, not over it (Sean, Dec 20, 2026: over the picture's
   // corner it hid part of the page; Doop frame 7d).
   const tipRow = element('div', 'scanner-camera-tip-row');
-  tipRow.append(tip, auto);
+  tipRow.append(tip, choices);
   // --- The bar: the last page, the round button, Done ---------------------------------
   const bar = element('div', 'scanner-camera-bar');
   const last = element('a', 'scanner-camera-last');
@@ -236,6 +294,11 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     return index >= 0 ? `/piece/${encodeURIComponent(pieceId)}/view/${index + 1}` : `/piece/${encodeURIComponent(pieceId)}`;
   }
 
+  // How many pages were taken: a photo of two that still waits to be cleaned stands as one page in the piece until then.
+  function pagesTaken() {
+    return ((piece && piece.pages) || []).reduce((sum, page) => sum + (page.pages === 2 && !page.clean && !page.failed ? 2 : 1), 0);
+  }
+
   async function drawLast() {
     const pages = (piece && piece.pages) || [];
     const retakeIndex = retakeId ? pages.findIndex((page) => page.id === retakeId) : -1;
@@ -244,7 +307,8 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       pagesLine.textContent = retakeIndex >= 0 ? `Page ${retakeIndex + 1}` : 'Page';
       cleaningLine.textContent = 'to replace';
     } else {
-      pagesLine.textContent = pages.length ? countOf(pages.length, 'page', 'pages') : 'No pages yet';
+      const count = pagesTaken();
+      pagesLine.textContent = count ? countOf(count, 'page', 'pages') : 'No pages yet';
       const running = cleaner.status().some((entry) => entry.pieceId === pieceId && entry.kind === 'running');
       cleaningLine.textContent = cleaning ? `${cleaning} ${running ? 'cleaning' : 'waiting'}` : '';
     }
@@ -283,12 +347,13 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   let taking = false;                  // the camera is taking a picture: no other can start
   let keeping = Promise.resolve();     // photos are kept one after another, in the order they were taken
   // takenNow() gives the shot's times, kept with the page for the test log (test-log.js).
-  async function keepPhoto(photo, takenNow) {
+  // two: the photo shows both pages of an open book, as the person said.
+  async function keepPhoto(photo, takenNow, two) {
     if (retakeId) {
       await keepRetake(photo, takenNow);
       return;
     }
-    const page = { id: newId(), photoKey: `photo-${newId()}` };
+    const page = { id: newId(), photoKey: `photo-${newId()}`, ...(two ? { pages: 2 } : {}) };
     await host.files.put(page.photoKey, photo);
     page.taken = takenNow();
     // Added to the piece as it is now, in one step: the cleaner may be saving another page at this moment.
@@ -332,7 +397,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     taking = true;
     shutter.setAttribute('aria-disabled', 'true');
     view.classList.add('scanner-camera-flash');
-    const pressed = performance.now(), at = new Date().toISOString();
+    const pressed = performance.now(), at = new Date().toISOString(), two = takesTwo();
     let readyAgain = null;
     // The round button is ready for the next page: as soon as the picture is taken where the camera says so
     // (host-contract.js, whenTaken), while the photo is still being written and kept; at the end elsewhere.
@@ -354,7 +419,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
         if (!photo || (closed && retakeId)) return;
         takenLock = true;
         const shot = photo.shot || null;
-        await keepPhoto(photo, () => ({ at, ready: readyAgain ?? performance.now() - pressed, kept: performance.now() - pressed, byItself, ...shot }));
+        await keepPhoto(photo, () => ({ at, ready: readyAgain ?? performance.now() - pressed, kept: performance.now() - pressed, byItself, ...shot }), two);
         sayWhatItWaitsFor();
         if (camera && camera.testBuild && !closed) {
           const whole = performance.now() - pressed;
@@ -418,14 +483,28 @@ export function cameraScreen({ host, address, signal, cleaner }) {
 
   // (a retake's page keeps its number, and the viewer opens as soon as the photo is kept)
   function pageTaken() {
-    const count = piece && piece.pages ? piece.pages.length : 0;
+    const count = pagesTaken(), newest = count && !retakeId ? piece.pages[piece.pages.length - 1] : null;
+    if (newest && newest.pages === 2 && count > 1) return `Pages ${count - 1} and ${count} taken. Turn the page.`;
     return count && !retakeId ? `Page ${count} taken. Turn the page.` : 'Taken. Turn the page.';
   }
 
+  let said = '';                 // what the looking says...
+  let justDone = '';             // ...and for a moment instead of it, what a button has just done
+  let doneTimer = null;
+  function showMessage() {
+    message.textContent = justDone || said;
+    message.hidden = !(justDone || said);
+  }
   function say(words, kind) {
-    message.textContent = words;
-    message.hidden = !words;
+    said = words;
     frame.dataset.state = kind;
+    showMessage();
+  }
+  function sayWhatWasDone(words) {
+    justDone = words;
+    showMessage();
+    clearTimeout(doneTimer);
+    doneTimer = setTimeout(() => { justDone = ''; showMessage(); }, SAID_FOR);
   }
 
   // A camera that looks for the page itself: what it said last, in words. While a photo is being taken nothing is said.
@@ -433,6 +512,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
   function sayWhatItWaitsFor() {
     if (closed || !waitsFor) return;
     frame.dataset.fills = TOO_SMALL_OR_NOT_WHOLE.includes(waitsFor) ? 'no' : 'yes';
+    frame.dataset.fold = waitsFor === 'sideways' ? 'none' : NOT_LINED_UP.includes(waitsFor) ? 'no' : 'yes';
     if (taking) say('', 'taken');
     else if (waitsFor === 'ready') say(autoCapture ? 'Hold still…' : 'Ready', 'ready');
     else if (waitsFor === 'taken') say(pageTaken(), 'taken');
@@ -563,8 +643,20 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     showAuto();
     if (camera && camera.auto) camera.auto(autoCapture);
     sayWhatItWaitsFor();
+    sayWhatWasDone(autoCapture ? 'Auto is on: the photo takes itself' : 'Auto is off: press the round button');
     remember(host, 'cameraAuto', autoCapture);
   }, { signal });
+
+  for (const [choice, two] of [[oneButton, false], [twoButton, true]]) {
+    choice.addEventListener('click', () => {
+      if (twoPages === two) return;
+      twoPages = two;
+      showPages();
+      if (camera && camera.pages) camera.pages(takesTwo());
+      sayWhatWasDone(two ? 'Two pages in a photo' : 'One page in a photo');
+      remember(host, 'cameraPages', two ? 2 : 1);
+    }, { signal });
+  }
 
   sideButton.addEventListener('click', () => {
     buttonSide = buttonSide === 'right' ? 'left' : 'right';
@@ -604,7 +696,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     if (opened && opened.view) {
       camera = opened;
       camera.view.classList.add('scanner-camera-picture');
-      frame.append(camera.view, overlay, message, ring);
+      frame.append(camera.view, overlay, foldLine, ...pageNumbers, message, ring);
       view.replaceChildren(frame);
       // The frame takes the picture's own shape once the camera says what it is.
       const shape = () => {
@@ -622,9 +714,11 @@ export function cameraScreen({ host, address, signal, cleaner }) {
       } else if (camera.watch) {
         auto.hidden = false;
         overlay.after(...cornerMarks());
-        if (!retakeId) tip.textContent = 'Fill the corner marks with the page. Fingers on the edges are fine.';
+        pagesChoice.hidden = Boolean(retakeId) || !camera.pages;
+        showPages();
         camera.watch(hearCamera);
         camera.auto(autoCapture);
+        if (camera.pages) camera.pages(takesTwo());
       }
     } else {
       // No camera to show here: the round button opens the phone's own camera instead.
@@ -653,6 +747,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     destroy() {
       closed = true;
       letGo();
+      clearTimeout(doneTimer);
       if (looking) clearInterval(looking);
       if (cornerWorker) cornerWorker.terminate();
       stopListening();

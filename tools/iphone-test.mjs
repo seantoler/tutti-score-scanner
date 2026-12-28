@@ -1,7 +1,7 @@
 // tools/iphone-test.mjs — uses the iPhone and iPad app on a pretend iPhone or iPad (a Mac only).
 //
 //   node tools/iphone-test.mjs iPhone start        starts the device and leaves it starting (it takes some minutes)
-//   node tools/iphone-test.mjs iPhone <a photo for its photo library and its pretend camera> <folder for pictures of the screens>
+//   node tools/iphone-test.mjs iPhone <a photo for its photo library and its pretend camera> <a photo of an open book> <folder for pictures of the screens>
 //                              (or iPad)
 //
 // GitHub runs it on every pull request (.github/workflows/ios-build.yml), after the app and its test are built into
@@ -11,7 +11,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import path from 'node:path';
 
-const [kind, photo, pictures] = process.argv.slice(2);
+const [kind, photo, book, pictures] = process.argv.slice(2);
 const run = (command, ...words) => execFileSync(command, words, { encoding: 'utf8', maxBuffer: 1e9 });
 
 // The newest plain iPhone or iPad among the Mac's pretend devices, on the newest iOS that has one.
@@ -40,8 +40,8 @@ run('xcrun', 'simctl', 'addmedia', device.udid, photo);
 const result = path.resolve('test.xcresult');
 const test = spawnSync('xcodebuild', ['test-without-building', '-project', 'ios/App/App.xcodeproj', '-scheme', 'App',
   '-derivedDataPath', 'ios/App/build', '-destination', `id=${device.udid}`, '-resultBundlePath', result],
-// (xcodebuild hands what is called TEST_RUNNER_… on to the test: the picture that the pretend camera films)
-{ encoding: 'utf8', maxBuffer: 1e9, env: { ...process.env, TEST_RUNNER_PRETEND_CAMERA: path.resolve(photo) } });
+// (xcodebuild hands what is called TEST_RUNNER_… on to the test: the pictures that the pretend camera films)
+{ encoding: 'utf8', maxBuffer: 1e9, env: { ...process.env, TEST_RUNNER_PRETEND_CAMERA: path.resolve(photo), TEST_RUNNER_PRETEND_BOOK: path.resolve(book) } });
 const said = `${test.stdout}${test.stderr}`;
 console.log(test.status === 0 ? said.split('\n').filter((line) => /^(FOUND|MEASURED)/.test(line)).join('\n') : said.slice(-30000));
 

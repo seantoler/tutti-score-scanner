@@ -1,16 +1,35 @@
 // tools/made-up-photo.mjs — writes a made-up photo of a sheet of staves as a .png, for trying the app where a real
 // photo can't be used (the iPhone and iPad test on GitHub: .github/workflows/ios-build.yml).
 //
-//   node tools/made-up-photo.mjs photo.png
+//   node tools/made-up-photo.mjs photo.png        one page
+//   node tools/made-up-photo.mjs book.png book    an open book, both its pages, as a phone held with its top to the left films
+//                                                 it: the book lies on its side in the picture
 //
 // Real photos are copyrighted music and never go on GitHub; this is the page the engine's own tests draw.
 
 import { writeFile } from 'node:fs/promises';
 import { crc32, deflateSync } from 'node:zlib';
-import { fakePhoto } from '../engine/test/fake-music.mjs';
+import { fakePhoto, turnClockwise } from '../engine/test/fake-music.mjs';
+
+// An open book on a dark table: two pages cut from made-up photos of one page, and the shadow where they meet.
+function openBook() {
+  const width = 4272, height = 3204, pageWide = 1720, pageHigh = 2450, tall = Math.round(pageHigh / 0.88), wide = Math.round(pageWide / 0.8);
+  const rgba = new Uint8Array(width * height * 4).fill(255), left = width / 2 - pageWide, top = (height - pageHigh) / 2;
+  for (let at = 0; at < rgba.length; at += 4) rgba[at] = rgba[at + 1] = rgba[at + 2] = 60;
+  for (const [side, staves] of [[0, 8], [1, 7]]) {
+    const page = fakePhoto({ width: wide, height: tall, staves, shading: 0.05 });
+    const fromX = Math.round(wide * 0.1), fromY = Math.round(tall * 0.06);
+    for (let y = 0; y < pageHigh; y += 1) for (let x = 0; x < pageWide; x += 1) {
+      const from = 4 * ((fromY + y) * wide + fromX + x), across = left + side * pageWide + x, to = 4 * ((top + y) * width + across);
+      const light = 1 - 0.35 * Math.exp(-(((across - width / 2) / 30) ** 2));
+      for (let color = 0; color < 3; color += 1) rgba[to + color] = page.rgba[from + color] * light;
+    }
+  }
+  return turnClockwise({ rgba, width, height });
+}
 
 // (tilted no more than this: its lines, thinner than print, break into steps, and at 0.01 the page was taken for two)
-const { rgba, width, height } = fakePhoto({ staves: 10, tilt: 0.005 });
+const { rgba, width, height } = process.argv[3] === 'book' ? openBook() : fakePhoto({ staves: 10, tilt: 0.005 });
 
 // One part of a .png file: its length, its name, what it holds, and its check number.
 function part(name, bytes) {
