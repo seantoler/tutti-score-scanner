@@ -631,13 +631,14 @@ export function createCleaner(host) {
     return answer.pdf;
   }
 
-  // One cleaned page drawn large for the viewer, as a PNG (1350 × 1800): the PDF's page at half its size.
-  async function pagePicture(piece, page) {
+  // One cleaned page drawn large for the viewer, as a PNG (1350 × 1800): the PDF's page at half its size, or (whole) with every
+  // dot of it, for a page looked at closely.
+  async function pagePicture(piece, page, { whole = false } = {}) {
     if (!page.clean || !page.cleanKey) throw new Error('This page isn’t clean yet.');
     const kept = await keptPage(page);
     if (!kept) throw new Error('This cleaned page is missing from this device.');
     const widths = (piece.pages || []).filter((other) => other.clean).map((other) => sizeOf(other.clean));
-    const answer = await ask({ type: 'preview', page: kept.data, staffWidths: widths, shrink: 2 }, () => {}, kept.handOver);
+    const answer = await ask({ type: 'preview', page: kept.data, staffWidths: widths, shrink: whole ? 1 : 2 }, () => {}, kept.handOver);
     return answer.preview;
   }
 

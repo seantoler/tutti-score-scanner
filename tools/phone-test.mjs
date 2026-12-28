@@ -13,6 +13,8 @@
 //     order, upright; one taken just before Done is kept too; the page is looked for in its frames (the page-corner
 //     model runs); the camera opens again afterwards;
 //   - the viewer: a swipe turns the page and the strip comes to rest on one (the phone's own scrolling, viewer.js);
+//     two fingers make a page larger, one then moves about it without turning it (pinch-zoom.js; these touches go in by the
+//     debugging door, for adb has only one finger); the slider under it does the same (zoom-slider.js);
 //   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
 //     mirror image.
 
@@ -48,20 +50,24 @@ async function until(expression, longest = 15000) {
 // --- The page inside the app ---------------------------------------------------------
 let socket = null;
 let asked = 0;
-function inPage(expression) {
+function ask(method, params) {
   return new Promise((resolve, reject) => {
     const id = ++asked;
     function answered(message) {
       const answer = JSON.parse(message.data);
       if (answer.id !== id) return;
       socket.removeEventListener('message', answered);
-      const { result, exceptionDetails } = answer.result || {};
-      if (exceptionDetails) reject(new Error(`${exceptionDetails.exception?.description || exceptionDetails.text} in: ${expression}`));
-      else resolve(result?.value);
+      if (answer.error) reject(new Error(`${answer.error.message} in: ${method}`));
+      else resolve(answer.result || {});
     }
     socket.addEventListener('message', answered);
-    socket.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }));
+    socket.send(JSON.stringify({ id, method, params }));
   });
+}
+async function inPage(expression) {
+  const { result, exceptionDetails } = await ask('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+  if (exceptionDetails) throw new Error(`${exceptionDetails.exception?.description || exceptionDetails.text} in: ${expression}`);
+  return result?.value;
 }
 
 async function openTheApp() {
@@ -280,6 +286,50 @@ async function tryTheViewer() {
   takePicture('viewer');
 }
 
+// Two fingers make the page on screen larger; one finger then moves about it, and the strip stays on that page; two fingers
+// brought together show the whole page again.
+async function tryLookingClosely() {
+  const touch = (type, ...places) => ask('Input.dispatchTouchEvent', { type, touchPoints: places.map(([x, y], id) => ({ x, y, id })) });
+  const seen = () => inPage(`(() => {
+    const strip = document.querySelector('.scanner-viewer-strip');
+    const place = [...document.querySelectorAll('.scanner-viewer-place')].find((each) => Math.abs(each.offsetLeft - strip.scrollLeft) < 2);
+    const picture = place && place.querySelector('img').getBoundingClientRect(), room = strip.getBoundingClientRect();
+    return { strip: Math.round(strip.scrollLeft), wide: picture ? Math.round(picture.width) : 0, left: picture ? Math.round(picture.left) : 0, x: room.x + room.width / 2, y: room.y + room.height / 2 };
+  })()`);
+  const whole = await seen(), { x, y } = whole;
+  async function pinch(from, to) {
+    await touch('touchStart', [x - from, y], [x + from, y]);
+    for (let step = 1; step <= 8; step += 1) {
+      const apart = from + (to - from) * step / 8;
+      await touch('touchMove', [x - apart, y], [x + apart, y]);
+    }
+    await touch('touchEnd');
+    await wait(1500);
+    return seen();
+  }
+  const large = await pinch(40, 120);
+  check('two fingers make the page larger', large.wide > 2.5 * whole.wide && large.strip === whole.strip, JSON.stringify({ whole, large }));
+  takePicture('viewer-close');
+  await touch('touchStart', [x + 100, y]);
+  for (let step = 1; step <= 8; step += 1) await touch('touchMove', [x + 100 - 25 * step, y]);
+  await touch('touchEnd');
+  await wait(2000);
+  const moved = await seen();
+  check('one finger then moves about the page, and doesn’t turn it', moved.left < large.left - 50 && moved.wide === large.wide && moved.strip === whole.strip, JSON.stringify(moved));
+  const again = await pinch(140, 30);
+  check('brought together, they show the whole page again', again.wide === whole.wide && again.strip === whole.strip, JSON.stringify(again));
+  // (a finger of adb's own on the slider's knob, from its start to a little past its middle)
+  const [left, middle, long, ratio] = await inPage(`(() => { const box = document.querySelector('.scanner-zoom-slider').getBoundingClientRect(); return [box.x + 22, box.y + box.height / 2, box.width - 44, devicePixelRatio]; })()`);
+  adb(`shell input swipe ${Math.round(left * ratio)} ${Math.round(middle * ratio)} ${Math.round((left + 0.6 * long) * ratio)} ${Math.round(middle * ratio)} 800`);
+  await wait(2000);
+  const slid = await seen(), number = await inPage(`document.querySelector('.scanner-zoom-number').textContent`);
+  check('the slider makes the page larger, and says by how much', slid.wide > 1.4 * whole.wide && slid.strip === whole.strip && Math.abs(slid.wide / whole.wide - parseFloat(number)) < 0.1, `${number} ${JSON.stringify(slid)}`);
+  takePicture('viewer-slider');
+  await tap('.scanner-viewer-tab[data-kind="photo"]');
+  await wait(1500);
+  check('the other tab shows the whole page', await inPage(`document.querySelector('.scanner-zoom-number').textContent`) === '1×');
+}
+
 // The flattening model, asked once as the cleaning worker asks it (a made-up picture: a bright page on a dark table), and the
 // same picture and its mirror image shown to the web view's own copy of the model: the answers must agree.
 const FLATTEN = `(async () => {
@@ -323,6 +373,7 @@ await wait(3000);
 await tryTheKeyboard();
 await tryTheCamera();
 await tryTheViewer();
+await tryLookingClosely();
 await tryTheFlattener();
 socket.close();
 try { console.log(adb('logcat -d -s ScannerCamera:* AndroidRuntime:E Capacitor/Console:E')); } catch { /* (no log) */ }

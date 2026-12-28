@@ -18,12 +18,17 @@
 //
 // The clean page first shows its small preview, then a sharper copy drawn
 // by the cleaning worker (cleaner.pagePicture) once it is ready.
+//
+// Two fingers, a double tap, or the slider under the page (zoom-slider.js, Doop frame 4g), make the page or its photo larger (pinch-zoom.js). It then gets its sharpest picture, with
+// every dot of the PDF's page or of the photo. Another page, the other tab or Rotate shows the whole page again.
 
 import { element, button, icon } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 import { removePage, splitFromOnePhoto, undoSplit } from '../pieces.js';
 import { uprightPhotos } from '../upright-photos.js';
+import { pinchZoom, MOST } from '../pinch-zoom.js';
+import { zoomSlider } from '../zoom-slider.js';
 
 // Which tab was chosen, kept while the app is open, so swiping through the photos stays on Photo.
 let shownKind = 'clean';
@@ -63,6 +68,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     made.setAttribute('role', 'tab');
     made.dataset.kind = kind;
     made.addEventListener('click', () => {
+      zoom.reset();
       shownKind = kind;
       draw({ stay: true });
     }, { signal });
@@ -119,7 +125,8 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   const pageMenuList = element('ul', 'menu-list');
   pageMenuList.append(turnEntry.row, retakeEntry.row, joinEntry.row, deleteEntry.row);
   pageMenu.append(pageMenuList);
-  bar.append(done, turning, moreButton, pageMenu);
+  const slider = zoomSlider({ most: MOST, to: (scale) => zoom.to(scale), step: (way) => zoom.step(way), signal });
+  bar.append(slider.root, done, turning, moreButton, pageMenu);
   root.append(tabs, stage, bar);
 
   // Each file's picture is read once and kept while the screen shows, so flicking through many
@@ -191,6 +198,8 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     const key = pictureKey(page);
     place.image.alt = clean ? `Page ${itsNumber}, cleaned` : `Page ${itsNumber}, photo`;
     if (place.key === key) { showTurn(place, page); return; }
+    if (itsNumber === number) zoom.reset();   // (another picture: a page that is clean now, or its new photo)
+    if (sharpest === place.key) sharpest = '';
     place.key = key;
     const made = clean ? await pictureFromFile(page.previewKey) : await photoOf(place, page, itsNumber);
     if (made && place.image.dataset.turned) await ready(made);
@@ -237,6 +246,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   }
 
   async function rotatePage(page) {
+    zoom.reset();
     const underWay = wantedRotation.has(page.id);
     wantedRotation.set(page.id, ((underWay ? wantedRotation.get(page.id) : page.rotation || 0) + 90) % 360);
     showTurn(places[number - 1], page);
@@ -269,6 +279,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
       if (away <= PICTURES_EACH_WAY) {
         near.push({ place, page: pages[index], itsNumber: index + 1, away });
       } else if (place.key) {
+        if (sharpest === place.key) sharpest = '';
         place.key = '';
         place.image.removeAttribute('src');
       }
@@ -306,6 +317,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   // The sharper copy, drawn by the worker, only for a page that stays on screen a moment
   // (flicking past ten pages must not ask the worker for ten large drawings).
   let sharpening = 0;
+  let sharpest = '';             // the picture (its key) that has every dot already
   async function sharpen() {
     const turn = ++sharpening;
     const place = places[number - 1], page = piece.pages[number - 1];
@@ -315,13 +327,49 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     const key = `clean:${page.previewKey}`;
     try {
       const sharp = await cleaner.pagePicture(piece, page);
-      if (turn !== sharpening || signal.aborted || place.key !== key) return;
+      if (turn !== sharpening || signal.aborted || place.key !== key || sharpest === key) return;
       const made = URL.createObjectURL(sharp);
       pictureAddresses.push(made);
       place.image.src = made;
     } catch (error) {
       console.error('The page couldn’t be drawn large:', error);
     }
+  }
+
+  // --- Looking closely: two fingers, a double tap or the slider ------------------------------------------
+  const zoom = pinchZoom({
+    strip,
+    signal,
+    pageNow() {
+      const place = places[number - 1];
+      return place && place.image.getAttribute('src') && !place.image.dataset.turned ? { holder: place.holder, image: place.image } : null;
+    },
+    begin() {
+      clearTimeout(restTimer);
+      placeOnPage(false);
+      restTimer = setTimeout(atRest, AT_REST);
+    },
+    close: showEveryDot,
+    shown: (scale) => slider.show(scale),
+  });
+
+  // The page on screen with every dot of the PDF's page or of the photo.
+  async function showEveryDot() {
+    const place = places[number - 1], page = piece.pages[number - 1], { key } = place;
+    if (!key || sharpest === key) return;
+    sharpest = key;
+    let made = null;
+    try {
+      if (showsClean(page)) {
+        made = URL.createObjectURL(await cleaner.pagePicture(piece, page, { whole: true }));
+        pictureAddresses.push(made);
+      } else made = await photos.askWhole(page);
+      if (made) await ready(made);
+    } catch (error) {
+      console.error('The page couldn’t be drawn with every dot:', error);
+    }
+    if (made && !signal.aborted && place.key === key) place.image.src = made;
+    else if (sharpest === key) sharpest = '';   // (tried again the next time)
   }
 
   // Draws everything as the piece and the number say now. stay: the strip is left where it is, as long as the
@@ -374,6 +422,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     if (!piece) return;
     const wanted = Math.min(piece.pages.length, Math.max(1, number + pages));
     if (wanted === number) return;
+    zoom.reset();
     heading = true;
     number = wanted;
     showNumber();
@@ -387,12 +436,13 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   const sizeWatcher = new ResizeObserver(() => {
     if (strip.clientWidth === stripWidth) return;
     stripWidth = strip.clientWidth;
+    zoom.reset();
     if (piece) placeOnPage(false);
   });
   sizeWatcher.observe(strip);
   signal.addEventListener('abort', () => { sizeWatcher.disconnect(); clearTimeout(restTimer); });
 
-  // Zoomed in with two fingers, one finger moves about the page and never turns it.
+  // The whole screen made larger by the browser (from the bars, say): one finger moves about it and never turns the page.
   if (window.visualViewport) {
     window.visualViewport.addEventListener('resize', () => {
       strip.toggleAttribute('data-zoomed', window.visualViewport.scale > 1.05);
@@ -484,6 +534,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     if (newAddress.sub !== 'view' || newAddress.id !== pieceId) return false;
     const wanted = Math.max(1, parseInt(newAddress.subId, 10) || 1);
     if (wanted === number) return true;          // (the strip's own coming to rest)
+    zoom.reset();
     number = wanted;
     draw();
     return true;

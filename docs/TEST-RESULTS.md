@@ -1989,3 +1989,11 @@ The cut stands at 0.15. The leaves are really striped and pass it: they are told
 **Said to be one page,** page 27 of the Primer (two iPad photos with a strip of the facing page) and a songbook page stay one page each.
 
 **Not yet measured:** a photo of two pages taken with the new camera, and how sharp each page is then.
+
+## Dec 28, 2026: two pages at once on the Pixel 6 (version 1.0.169)
+
+Four photos by Auto: two of the Primer (pp. 24 to 27) and two of a songbook ("Red Ryder Carbine Action BB Gun", pp. 58 to 61). All eight pages came out whole, the right way up and cut at the fold, page 27 with its striped staircase in color.
+
+- **Sharpness:** pages 59 to 61 and the Primer read well. Page 58 is rough (dotted stems, broken sharps): that photo is smeared sideways on its left side, from the hand moving during an exposure of 1/38 s. The other photos had 1/40 to 1/60 s.
+- **Marks left:** a small piece of something at the top left of page 27; faint specks in the left margin of page 60 and at the foot of page 58, where the leaves under the page end. The page number 26 is missing; cleaned on the test computer, the same photo keeps it, so it is a close call there.
+- **Time:** 61.6, 35.0, 24.3 and 20.5 s a photo, so 17.7 s a page. The first ran while the camera was open.

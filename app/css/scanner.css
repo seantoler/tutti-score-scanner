@@ -38,6 +38,13 @@
   --scanner-cleaning-shade: rgb(0 0 0 / 0.45); /* over the photo being cleaned, under its spinner */
   --scanner-spinner: 1.75rem;                 /* the spinner: 28px */
   --scanner-spinner-line: 0.1875rem;          /* its ring: 3px */
+  --scanner-zoom-row: 3rem;                   /* the magnification slider's row under it (Doop frame 4g): 48px high... */
+  --scanner-zoom-icon: 1.25rem;               /* ...its magnifying glasses 20px... */
+  --scanner-zoom-knob: 1.375rem;              /* ...its knob 22px across, on a line 4px thick... */
+  --scanner-zoom-line: 0.25rem;
+  --scanner-zoom-number: 2.25rem;             /* ...and room for its number, 36px */
+  --scanner-zoom-width: 18rem;                /* in the bar itself, on a wide screen: at most so wide */
+  --scanner-zoom-time: 200ms;                 /* in the viewer, a double tap's way in and out */
   --scanner-viewer-spinner: 4rem;             /* in the viewer, the dark round its spinner turns on: 64px */
   --scanner-ghost-tilt: -2deg;                /* a page being dragged leans a little, as a picked-up card does */
   --scanner-ghost-grow: 1.06;                 /* ...and is drawn a little larger */
@@ -953,13 +960,15 @@
   scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
+  touch-action: pan-x pan-y;       /* (two fingers are the viewer's own: pinch-zoom.js) */
 }
 
-.score-scanner .scanner-viewer-strip::-webkit-scrollbar {
+.score-scanner .scanner-viewer-strip::-webkit-scrollbar,
+.score-scanner .scanner-viewer-place::-webkit-scrollbar {
   display: none;
 }
 
-.score-scanner .scanner-viewer-strip[data-zoomed] {
+.score-scanner .scanner-viewer-strip:is([data-zoomed], [data-held]) {
   overflow-x: hidden;
 }
 
@@ -978,12 +987,56 @@
 /* The page as large as it fits (--page-shape: its width over its height, set by viewer.js), white paper in both themes. */
 .score-scanner .scanner-viewer-picture {
   display: block;
-  width: min(100cqw, calc(100cqh * var(--page-shape, 0.75)));
+  width: calc(min(100cqw, 100cqh * var(--page-shape, 0.75)) * var(--zoom, 1));
   height: auto;
   background: var(--scanner-page-paper);
   box-shadow: var(--scanner-page-shadow);
   user-select: none;
   -webkit-touch-callout: none;
+}
+
+/* The viewer fills the window, so there is nothing to pull the whole screen along for: two fingers on a page must not. */
+:root:has(.score-scanner .scanner-viewer) {
+  overscroll-behavior: none;
+}
+
+/* While two fingers are on it (pinch-zoom.js), a page is stretched and moved where it is drawn, and its place cuts it off. */
+.score-scanner .scanner-viewer-place:has(> [data-moving]) {
+  overflow: hidden;
+}
+
+.score-scanner .scanner-viewer-picture[data-moving] {
+  scale: var(--zoom-scale, 1);
+  translate: calc(var(--zoom-x, 0) * 1px) calc(var(--zoom-y, 0) * 1px);
+}
+
+.score-scanner .scanner-viewer-picture[data-settling] {
+  transition: scale var(--scanner-zoom-time) ease-out, translate var(--scanner-zoom-time) ease-out;
+}
+
+/* At rest it is really that large, and its place scrolls. */
+.score-scanner .scanner-viewer-place[data-zoomed] {
+  align-items: flex-start;
+  justify-content: flex-start;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.score-scanner .scanner-viewer-place[data-zoomed] .scanner-viewer-picture {
+  flex: none;
+  max-width: none;
+  margin: auto;
+}
+
+.score-scanner .scanner-viewer-place:is([data-zoomed], :has(> [data-moving])) .scanner-viewer-spinner {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .score-scanner .scanner-viewer-picture[data-settling] {
+    transition: none;
+  }
 }
 
 /* A page just turned by Rotate, until its own turned picture is there. Lying on its side, its width runs down the screen. */
@@ -1037,6 +1090,107 @@
 
 .score-scanner .scanner-viewer-bar > .scanner-bar-button {
   justify-self: start;
+}
+
+/* How large the page is shown (Doop frame 4g): a row of its own above the bar's buttons, on a wide screen beside them, so
+   that the page keeps its height. */
+.score-scanner .scanner-zoom {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-tiny);
+  min-width: 0;
+  height: var(--scanner-zoom-row);
+  margin-top: calc(-1 * var(--space-small));
+  border-bottom: 1px solid var(--color-border);
+}
+
+.score-scanner .scanner-zoom-glass {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--tap-target);
+  height: var(--tap-target);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text-muted);
+}
+
+.score-scanner .scanner-zoom-glass .icon,
+.score-scanner .scanner-zoom-glass svg {
+  width: var(--scanner-zoom-icon);
+  height: var(--scanner-zoom-icon);
+}
+
+.score-scanner .scanner-zoom-glass[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.score-scanner .scanner-zoom-number {
+  flex: none;
+  min-width: var(--scanner-zoom-number);
+  font-size: var(--text-small);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+/* The knob is a small round, but takes a finger as any button does: what lies around it is clear. */
+.score-scanner .scanner-zoom-slider {
+  --around: calc((var(--tap-target) - var(--scanner-zoom-knob)) / 2);
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: var(--tap-target);
+  margin: 0 calc(-1 * var(--space-tiny));
+  padding: 0;
+  border: 0;
+  background:
+    linear-gradient(var(--color-accent), var(--color-accent)) var(--around) center / calc((100% - var(--tap-target)) * var(--zoom-share, 0) + var(--scanner-zoom-knob) / 2) var(--scanner-zoom-line) no-repeat,
+    linear-gradient(var(--color-scrollbar-thumb), var(--color-scrollbar-thumb)) center / calc(100% - 2 * var(--around)) var(--scanner-zoom-line) no-repeat;
+  touch-action: none;
+  cursor: pointer;
+}
+
+.score-scanner .scanner-zoom-slider::-webkit-slider-runnable-track {
+  height: var(--tap-target);
+  background: none;
+}
+
+.score-scanner .scanner-zoom-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: var(--tap-target);
+  height: var(--tap-target);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: radial-gradient(circle closest-side, var(--color-accent) calc(var(--scanner-zoom-knob) / 2 - 0.5px), transparent calc(var(--scanner-zoom-knob) / 2 + 0.5px));
+}
+
+.score-scanner .scanner-zoom-slider::-moz-range-track {
+  background: none;
+}
+
+.score-scanner .scanner-zoom-slider::-moz-range-thumb {
+  width: var(--tap-target);
+  height: var(--tap-target);
+  border: 0;
+  background: radial-gradient(circle closest-side, var(--color-accent) calc(var(--scanner-zoom-knob) / 2 - 0.5px), transparent calc(var(--scanner-zoom-knob) / 2 + 0.5px));
+}
+
+@media (min-width: 48rem) {
+  .score-scanner .scanner-viewer-bar {
+    grid-template-columns: 1fr auto minmax(0, var(--scanner-zoom-width)) auto;
+  }
+
+  .score-scanner .scanner-zoom {
+    grid-area: 1 / 3;
+    height: var(--tap-target);
+    margin-top: 0;
+    border-bottom: 0;
+  }
 }
 
 /* ⋯ at the bar's right (Doop frame 4c); its menu opens above it, at the right. */

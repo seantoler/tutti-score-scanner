@@ -363,3 +363,12 @@ Letters, small icons and lines printed in color keep their color (docs/TEST-RESU
 - **Undo the split** is in the viewer's ⋯ on a page that shares its photo with another: the two become one page again, cleaned anew. It also works on photos from the gallery.
 - A page that is retaken is one page, also when it came from a photo of two.
 - **For Sean to try,** on the Pixel and the iPad: the Primer and an upright book, both pages at once, with Auto. Does the fold turn green easily? Do the two outlines stay on their pages? Are both pages sharp enough? (Each has half of the picture: about 200 dots an inch on an upright book, where one page alone gets about 290. If that is too soft to read well, two pages are for quick copies.)
+- **Tried on the Pixel 6 the same day:** 4 photos with Auto, 8 whole pages (docs/TEST-RESULTS.md).
+
+## Looking closely in the viewer (Dec 28, 2026)
+
+- Sean asked for the usual pinch, on the cleaned page and on its photo. The apps' web view has its own zooming switched off (it would enlarge the bars and buttons too), so the viewer does it (`app/scanner/pinch-zoom.js`).
+- Two fingers make the page up to 5 times larger, keeping the spot between them in its place. One finger then moves about the page with the device's own scrolling. It never turns the page while it is large.
+- A double tap goes to 2.5 times at the spot tapped; another shows the whole page again. So do another page, the other tab and Rotate.
+- A page looked at closely gets every dot it has: 2700 × 3600 for a clean page in place of 1350 × 1800, and a photo at its full size in place of 2400 dots.
+- **A magnification slider** (Doop frame 4g, approved by Sean on Dec 28) under the page, with a magnifying glass at each end and the number beside it. It moves along with the fingers. On a wide screen it stands in the bar, so that the page keeps its height (`app/scanner/zoom-slider.js`).

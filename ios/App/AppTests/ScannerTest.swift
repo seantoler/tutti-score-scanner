@@ -155,6 +155,32 @@ final class ScannerTest: XCTestCase {
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.5)).press(forDuration: 0.05, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5)))
         find(page.staticTexts.matching(NSPredicate(format: "label == 'Page 2 of 4' OR label == 'Page 3 of 4'")).firstMatch, "the next page after a swipe", within: 20)
         picture("Viewer after a swipe")
+
+        // --- Two fingers make the page larger, and a double tap shows the whole of it again (app/scanner/pinch-zoom.js) ---
+        let number = page.staticTexts.matching(NSPredicate(format: "label MATCHES 'Page [0-9]+ of 4'")).firstMatch.label.split(separator: " ")[1]
+        let shown = page.images.matching(NSPredicate(format: "label BEGINSWITH %@", "Page \(number), ")).firstMatch
+        find(shown, "the page on screen", within: 20)
+        sleep(1)
+        let whole = shown.frame.width
+        shown.pinch(withScale: 3, velocity: 3)
+        sleep(2)
+        picture("Viewer, looking closely")
+        print("MEASURED: the page is \(Int(whole)) points wide, and \(Int(shown.frame.width)) after two fingers were spread")
+        XCTAssertGreaterThan(shown.frame.width, 1.4 * whole, "Two fingers didn't make the page larger.")
+        let middle = page.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        middle.doubleTap()
+        sleep(2)
+        XCTAssertEqual(shown.frame.width, whole, accuracy: 2, "A double tap didn't show the whole page again.")
+        XCTAssertTrue(page.staticTexts["Page \(number) of 4"].exists, "Looking closely turned the page.")
+        // The slider under the page (app/scanner/zoom-slider.js), its knob drawn from its start to a little past its middle.
+        let slider = page.sliders["Magnification"].firstMatch
+        find(slider, "the magnification slider", within: 20)
+        let knob = slider.coordinate(withNormalizedOffset: CGVector(dx: 0, dy: 0.5)).withOffset(CGVector(dx: 22, dy: 0))
+        knob.press(forDuration: 0.1, thenDragTo: slider.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)))
+        sleep(2)
+        picture("Viewer, the slider moved")
+        print("MEASURED: the page is \(Int(shown.frame.width)) points wide after the slider was moved")
+        XCTAssertGreaterThan(shown.frame.width, 1.4 * whole, "The slider didn't make the page larger.")
     }
 
     // A device turned on its side, and then end over end, which leaves the screen as large as it was: the camera's picture must
