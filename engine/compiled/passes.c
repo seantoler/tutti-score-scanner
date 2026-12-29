@@ -9,7 +9,7 @@
  */
 #include <wasm_simd128.h>
 #define EXPORT(name) __attribute__((export_name(#name))) name
-typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef int i32;
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef int i32; typedef __SIZE_TYPE__ usize;
 
 extern u8 __heap_base;
 u8 *EXPORT(heap)(void) { return &__heap_base; }
@@ -312,7 +312,7 @@ static inline void with_those_after(u8 *a, i32 count, i32 step) {   // each of `
 void EXPORT(reach)(u8 *values, i32 w, i32 h, i32 r, i32 kind, u8 *room) {
   const i32 size = 2 * r + 1; i32 any = 0;
   u8 *across = room + r * w, *line = room + (h + 2 * r) * w;
-  __builtin_memset(room, 0, r * w); __builtin_memset(across + h * w, 0, r * w);
+  __builtin_memset(room, 0, (usize)r * w); __builtin_memset(across + h * w, 0, (usize)r * w);
   for (i32 y = 0; y < h; y++) {
     const u8 *from = values + y * w; u8 *to = line + r;
     if (kind == GROWN) {
@@ -333,7 +333,7 @@ void EXPORT(reach)(u8 *values, i32 w, i32 h, i32 r, i32 kind, u8 *room) {
   for (i32 have = 1; have < size;) { const i32 step = have * 2 <= size ? have : size - have; with_those_after(room, (h + size - have - step) * w, step * w); have += step; }
   if (kind == SHRUNK) for (i32 i = 0; i < w * h; i++) values[i] = room[i] ^ 1;
   else if (kind == DARKEST) for (i32 i = 0; i < w * h; i++) values[i] = 255 - room[i];
-  else __builtin_memcpy(values, room, w * h);
+  else __builtin_memcpy(values, room, (usize)w * h);
 }
 /* The stretches of marks in each row, `least` pixels long or more: row (counted from firstRow), first and last pixel of each,
  * three numbers a stretch. Answers how many. */
@@ -402,7 +402,7 @@ void EXPORT(with_next_row)(const u8 *ink, i32 w, i32 h, u8 *out) {
  * no staff lines. deep: w x h of room. */
 void EXPORT(thin_lines)(const u8 *ink, const u8 *lines, i32 w, i32 h, u8 *deep, u8 *out) {
   for (i32 i = 0; i < w * h; i++) out[i] = ink[i] & (lines[i] | (i >= w ? lines[i - w] : 0));
-  __builtin_memset(deep, 0, w * h);
+  __builtin_memset(deep, 0, (usize)w * h);
   for (i32 y = 0; y + 3 < h; y++) {
     const u8 *a = out + y * w, *b = a + w, *c = b + w, *d = c + w; u8 *p = deep + y * w, *q = p + w, *r = q + w, *s = r + w;
     for (i32 x = 0; x < w; x++) { const u8 four = a[x] & b[x] & c[x] & d[x]; p[x] |= four; q[x] |= four; r[x] |= four; s[x] |= four; }
