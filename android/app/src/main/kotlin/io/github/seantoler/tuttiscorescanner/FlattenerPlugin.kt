@@ -6,16 +6,15 @@
 // What the page can ask (app/js/standalone-host.js, flattenWith):
 //   run({ input })   input: the model's picture, 3 x 712 x 488 32-bit floats as base64 text. Answer: { answers }: the
 //                    model's answer for the picture and then for its mirror image (each 2 x 45 x 31 floats), as base64
-//                    text; cores (and smallShares, below) and milliseconds, and how the phone is doing (powerSaver, and heat
-//                    from 0, cool, to 6), for the test log: both slow everything down.
+//                    text; cores and milliseconds, and how the phone is doing (powerSaver, and heat from 0,
+//                    cool, to 6), for the test log: both slow everything down.
 //   warm()           loads the model, so that the first page doesn't wait for it. Answer: { roomForTwo }: whether the phone has
 //                    memory and cores enough to clean two photos at once (about 0.5 GB more than one: cleaner.js, allowTwo);
 //                    and how fast the phone is at this moment (PhoneSpeed.kt), for the test log
 //
-// A phone's cores are of two or three kinds, fast and slow. The model's work is cut into equal shares, one for each core, and the
-// fast ones then wait for the slowest: beside the open camera a page took 4 to 10 seconds here instead of 1.5 (Dec 26, 2026). ONNX
-// Runtime can also cut it into small shares that each core takes as it gets free, or use fewer cores. Which is quickest only a real
-// phone can say, so the test build takes the three in turn, photo by photo, and the test log says which one a photo had (WAYS).
+// It runs on two cores. A phone has a few fast cores and several slow ones; the work is cut into equal shares, one for each core,
+// and the fast ones then wait for the slowest. Tried three ways on Dec 29, 2026 (docs/TEST-RESULTS.md): on the Pixel 6 two cores
+// took 2.5 s a page on average, four 4.6 and four with small shares 5.9; a Samsung S25 Ultra did about as well with two as with four.
 //
 // The model comes with the app; nothing is fetched and nothing leaves the phone.
 
@@ -41,37 +40,26 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import java.util.concurrent.Executors
 
-/** How the model's work is spread: over how many cores, in equal shares or in small ones taken as a core gets free. */
-private class Way(val cores: Int, val smallShares: Boolean)
-
 @CapacitorPlugin(name = "Flattener")
 class FlattenerPlugin : Plugin() {
     private val runtime: OrtEnvironment by lazy { OrtEnvironment.getEnvironment() }
     private val thread = Executors.newSingleThreadExecutor()
     private var session: OrtSession? = null
-    private var way = 0
-    private val takesTurns by lazy { context.packageName.endsWith(".test") }
     private val power get() = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
 
     @PluginMethod
     fun warm(call: PluginCall) = work(call) { model(); PhoneSpeed.now(power).put("roomForTwo", roomForTwo()) }
 
     @PluginMethod
-    fun run(call: PluginCall) {
-        work(call) { flattened(call) }
-        if (takesTurns) thread.execute(::nextWay)
-    }
-
-    private fun flattened(call: PluginCall): JSObject {
-        model()
+    fun run(call: PluginCall) = work(call) {
         val began = SystemClock.elapsedRealtime()
         val bytes = Base64.decode(call.getString("input") ?: throw IllegalArgumentException("no picture"), Base64.DEFAULT)
         require(bytes.size == 4 * PICTURE) { "the picture has ${bytes.size} bytes" }
         val picture = floats(PICTURE).apply { put(ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()); rewind() }
         val answers = ByteBuffer.allocate(4 * 2 * ANSWER).order(ByteOrder.LITTLE_ENDIAN)
         for (shown in listOf(picture, mirrored(picture))) look(shown, answers)
-        return JSObject().put("answers", Base64.encodeToString(answers.array(), Base64.NO_WRAP))
-            .put("cores", WAYS[way].cores).put("smallShares", WAYS[way].smallShares).put("milliseconds", SystemClock.elapsedRealtime() - began).put("powerSaver", power?.isPowerSaveMode ?: false)
+        JSObject().put("answers", Base64.encodeToString(answers.array(), Base64.NO_WRAP))
+            .put("cores", CORES).put("milliseconds", SystemClock.elapsedRealtime() - began).put("powerSaver", power?.isPowerSaveMode ?: false)
             .put("heat", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) power?.currentThermalStatus ?: 0 else 0)
     }
 
@@ -95,22 +83,9 @@ class FlattenerPlugin : Plugin() {
     }
 
     private fun model(): OrtSession = session ?: OrtSession.SessionOptions().use { options ->
-        options.setIntraOpNumThreads(WAYS[way].cores)
-        if (WAYS[way].smallShares) options.addConfigEntry("session.dynamic_block_base", "4")   // (the size ONNX Runtime's own guide found best)
+        options.setIntraOpNumThreads(CORES)
         runtime.createSession(context.assets.open(MODEL_FILE).use { it.readBytes() }, options)
     }.also { session = it }
-
-    // The test build: the next page gets the next of the ways. (The model is loaded for it now, while the engine finishes this one.)
-    private fun nextWay() {
-        try {
-            session?.close()
-            session = null
-            way = (way + 1) % WAYS.size
-            model()
-        } catch (error: Exception) {
-            Log.e(TAG, "The flattening model couldn't be loaded another way", error)   // (it is tried again with the next page)
-        }
-    }
 
     // One look at a picture; its answer is added to `answers`.
     private fun look(picture: FloatBuffer, answers: ByteBuffer) {
@@ -156,7 +131,7 @@ class FlattenerPlugin : Plugin() {
         const val PICTURE = 3 * WIDTH * HEIGHT
         const val ANSWER = 2 * 45 * 31
 
-        /** The first is what the app uses; a phone has a few fast cores and several slow ones, and the slow ones hold the fast ones back. */
-        val WAYS = listOf(Way(4, false), Way(4, true), Way(2, false))
+        /** The fast ones; more would wait for slow ones (above). */
+        const val CORES = 2
     }
 }
