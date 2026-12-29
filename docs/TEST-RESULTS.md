@@ -2031,7 +2031,7 @@ Sean tried the change above on the Pixel 6: better, but now and then the page st
 
 Sean: the iPad cleans a page in 5 s, the Pixel 6, a year older, in 9 to 30. What holds it back, and how do other apps manage?
 
-**1. While a camera is on, the Pixel holds its cores back on purpose.** Google's own settings for the Pixel 6 (`powerhint-raven-mainline.json` in Android's source, the hints CAMERA_STREAMING_LOW to _EXTREME) hold the three kinds of core to 1401, 1491 and 1826 MHz for as long as any app's camera runs. Those are the very numbers in Sean's logs ("held to 1401 … 1491 … 1826"), from the first photo on, with the phone still cool. The two fast cores then go at 65 in 100 of their speed, the middle ones at 66, the small ones at 78, and the camera and the outline need them too. No app can lift this.
+**1. While a camera is on, the Pixel holds its cores back on purpose.** Google's own settings for the Pixel 6 (`powerhint.json` for its chip, gs101, in Android's source, the hints CAMERA_STREAMING_LOW to _EXTREME) hold the three kinds of core to 1401, 1491 and 1826 MHz for as long as any app's camera runs. Those are the very numbers in Sean's logs ("held to 1401 … 1491 … 1826"), from the first photo on, with the phone still cool. The two fast cores then go at 65 in 100 of their speed, the middle ones at 66, the small ones at 78, and the camera and the outline need them too. No app can lift this.
 
 **2. After that comes heat.** In the later photos of a session the same cores were held to 851 to 1582 MHz with the camera closed.
 
@@ -2052,7 +2052,7 @@ Sean: the iPad cleans a page in 5 s, the Pixel 6, a year older, in 9 to 30. What
 | Primer, both pages (#111, photo 1) | 19.7 | 12.9 |
 | Primer, both pages (#111, photo 3) | 12.3 | 10.4 |
 
-Pages with printed color gain the most. SAME_LINE
+Pages with printed color gain the most. **No page changed:** 275 test photos cleaned by the engine as it was and as it is now gave the same pages, pixel for pixel and color for color, in 5.5 s each instead of 6.9 (without the model). The ten PDFs of `npm run check` are the same byte for byte, and `check:model` passes with 12 of 12.
 
 In the browser, reading a photo took 0.7 s instead of 1.2 there (one photo, two runs each).
 
