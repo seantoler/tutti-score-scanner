@@ -373,7 +373,9 @@ async function tryEditPage() {
   check('Edit page opens from the page’s ⋯', await openIt());
   takePicture('edit-corners');
   await tap('.scanner-edit-tab:nth-child(3)');
-  await wait(3000);
+  // (the cleaned page is drawn while the photos from before are being cleaned: here that can take a while)
+  check('the Eraser shows the cleaned page', await until(`Boolean(document.querySelector('.scanner-edit[data-tool="eraser"] .scanner-edit-paper:not([hidden])'))`, 60000));
+  await wait(1000);
   const paper = `(() => { const box = document.querySelector('.scanner-edit-paper').getBoundingClientRect(); return [box.x, box.y, box.width, box.height, devicePixelRatio]; })()`;
   const [left, top, wide, high, ratio] = await inPage(paper);
   const swipe = (from, to) => adb(`shell input swipe ${[left + from[0] * wide, top + from[1] * high, left + to[0] * wide, top + to[1] * high].map((at) => Math.round(at * ratio)).join(' ')} 700`);
