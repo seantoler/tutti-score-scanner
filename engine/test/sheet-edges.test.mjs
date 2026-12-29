@@ -122,6 +122,19 @@ test('a thick book lying open: the page ends at its own edge, not at the edge of
   near(frame.left.points, 0, () => 200, 3);
 });
 
+test('the edge of a printed picture is not the fold, also where only part of the picture is known for a colored ground', () => {
+  // A page lying on more paper, with a gray picture whose left side runs down the page at x = 420: known for a colored ground
+  // from y = 900 down, and too pale to be known above (Primer p. 12: tan below, a pale green above).
+  const gray = new Uint8Array(W * H).fill(225);
+  for (let y = 250; y < 1750; y++) for (let x = 420; x < 1500; x++) gray[y * W + x] = 190;
+  for (let y = 300; y < 1700; y += 40) for (let x = 520; x < 1400; x++) for (let t = 0; t < 3; t++) gray[(y + t) * W + x] = 30;
+  const box = { x0: 520, y0: 300, x1: 1400, y1: 1702 };
+  assert.equal(findSheetEdges(gray, W, H, box).left?.kind, 'fold', 'with nothing known of the ground, its side does look like a fold');
+  assert.equal(findSheetEdges(gray, W, H, box, null, (x, y) => x >= 420 && x < 1500 && y >= 900 && y < 1750).left, null);
+  // a ground known only at the foot of the page says nothing about the rest of such a line
+  assert.equal(findSheetEdges(gray, W, H, box, null, (x, y) => x >= 420 && x < 1500 && y >= 1450 && y < 1750).left?.kind, 'fold');
+});
+
 test('paper running off the photo on a side: nothing is made up there', () => {
   const { gray } = photo();
   for (let y = 0; y < H; y++) for (let x = 0; x < 200; x++) gray[y * W + x] = 225;   // the page runs on to the photo's left side

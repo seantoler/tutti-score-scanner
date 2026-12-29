@@ -20,6 +20,7 @@ import { findSheetEdges, beyondPaper, reachesPastPaper } from './sheet-edges.js'
 import { dilateMask, erodeMask, components, maxPool, grayDilate, boxBlur, bgRow, either, pile } from './pixel-passes.js';
 import { trimStrokes } from './stroke-edges.js';
 import { marksAlongEdge, nextToLetter } from './edge-marks.js';
+import { takeOutShade } from './shaded-side.js';
 import { evenFoldShade } from './fold-shade.js';
 import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below, eachStretch, smallCopyLines } from './compiled-passes.js';
 import { staffShape } from './staff-shape.js';
@@ -217,7 +218,9 @@ function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
   let darkT = 80;
   if (pre) { const hist = new Uint32Array(256); for (let i = 0; i < n; i += 7) hist[g[i]]++; let c = 0, half = n / 14, m = 0; while (m < 255 && (c += hist[m]) < half) m++; darkT = Math.max(80, Math.round(0.3 * m)); }
   const dark = below(g, darkT);
-  const bgRaw = floodFromBorder(dark, w, h);
+  let bgRaw = floodFromBorder(dark, w, h);
+  // The paper's own shade is no table (only asked of a preflattened picture, which is nearly all paper).
+  if (pre && takeOutShade(g, bgRaw, dark, w, h).length) bgRaw = floodFromBorder(dark, w, h);
   const clips = new Uint8Array(n);
   const bgD = dilateMask(bgRaw, w, h, 22);
   const held = [];   // (colored things clear of the sides, kept as print for now: keepPrint below)

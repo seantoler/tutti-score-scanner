@@ -114,6 +114,9 @@ test('a tint so pale that only parts of it count as colored is found whole', () 
   const kept = color.regions.find(region => region.w > 580 && region.h > 380);
   assert.ok(kept, `the box was kept in part only: ${color.regions.map(region => `${region.w} x ${region.h}`)}`);
   assert.ok(kept.x >= 230 && kept.y >= 440 && kept.x + kept.w <= 870 && kept.y + kept.h <= 880, 'more than the box was kept');
+  // paler still, as in dim light (Primer p. 14): what counts is that its color starts all at once at its outline
+  const dim = printedColor(madeUpPage(({ set }) => { for (let y = 460; y < 860; y++) for (let x = 250; x < 850; x++) { const s = Math.min(x - 250, 849 - x, y - 460, 859 - y) > 40 ? 0.108 : 0.072; set(x, y, [1 - s, 1 - s / 3, 1]); } }));
+  assert.ok(dim && dim.regions.some(region => region.w > 580 && region.h > 380), 'the box in dim light was left out');
   // the same color fading out into the paper on every side has no outline: a glow or a reflection, not print
   const glow = madeUpPage(({ set }) => { for (let y = 200; y < 1400; y++) for (let x = 200; x < 1000; x++) { const s = 0.13 * Math.max(0, 1 - Math.hypot((x - 600) / 390, (y - 800) / 590)); set(x, y, [1 - s, 1 - s / 3, 1]); } });
   assert.equal(printedColor(glow), null);
