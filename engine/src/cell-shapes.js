@@ -1,11 +1,12 @@
 /* Small helpers on quarter-size pictures of 0s and 1s (color-layer.js, striped-tints.js): spreading, wearing down, and the
  * connected patches. Plain JavaScript, no dependencies; safe in a worker.
  */
+import { reached, GROWN, SHRUNK } from './compiled-passes.js';
 
 // Every 1 spread r cells each way (a square).
-export function grow(mask, w, h, r) { return spread(mask, w, h, r, 1); }
+export function grow(mask, w, h, r) { return reached(mask, w, h, r, GROWN) || spread(mask, w, h, r, 1); }
 // Every 0 spread r cells each way: a 1 stays only where all cells within r are 1. Beyond the picture counts as 1.
-export function shrink(mask, w, h, r) { return spread(mask, w, h, r, 0); }
+export function shrink(mask, w, h, r) { return reached(mask, w, h, r, SHRUNK) || spread(mask, w, h, r, 0); }
 function spread(mask, w, h, r, value) {
   const across = new Uint8Array(w * h), out = new Uint8Array(w * h);
   for (let pass = 0; pass < 2; pass++) {

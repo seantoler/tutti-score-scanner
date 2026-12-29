@@ -17,11 +17,11 @@ import { sheetEvidence, fitSheet, sheetPage, carryLines, photoAsFlat } from './s
 import { standingLines, stillStanding } from './standing-lines.js';
 import { writtenRuns, groundInPhoto } from './written-tints.js';
 import { findSheetEdges, beyondPaper, reachesPastPaper } from './sheet-edges.js';
-import { dilateMask, erodeMask, components, maxPool, grayDilate, boxBlur, bgRow } from './pixel-passes.js';
+import { dilateMask, erodeMask, components, maxPool, grayDilate, boxBlur, bgRow, either, pile } from './pixel-passes.js';
 import { trimStrokes } from './stroke-edges.js';
 import { marksAlongEdge, nextToLetter } from './edge-marks.js';
 import { evenFoldShade } from './fold-shade.js';
-import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below } from './compiled-passes.js';
+import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below, eachStretch, smallCopyLines } from './compiled-passes.js';
 import { staffShape } from './staff-shape.js';
 import { wayUp } from './way-up.js';
 import { wordsTurn } from './words-turn.js';
@@ -141,11 +141,11 @@ function paperModel(g, w, h, dil, blur) {
   return { b, sw: p.w, sh: p.h, S };
 }
 function floodFromBorder(m, w, h) {
-  const out = new Uint8Array(w * h), q = new Int32Array(w * h); let qh = 0, qt = 0;
-  const push = i => { if (m[i] && !out[i]) { out[i] = 1; q[qt++] = i; } };
+  const out = new Uint8Array(w * h), found = pile();
+  const push = i => { if (m[i] && !out[i]) { out[i] = 1; found.add(i); } };
   for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
   for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
-  while (qh < qt) { const i = q[qh++], x = i % w; if (x > 0) push(i - 1); if (x < w - 1) push(i + 1); if (i >= w) push(i - w); if (i < (h - 1) * w) push(i + w); }
+  for (let next = 0; next < found.size; next++) { const i = found.list[next], x = i % w; if (x > 0) push(i - 1); if (x < w - 1) push(i + 1); if (i >= w) push(i - w); if (i < (h - 1) * w) push(i + w); }
   return out;
 }
 // The sheet's sides, for the color trial: this share of the width (and of the height) from each edge.
@@ -294,7 +294,7 @@ function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
     if (held.length) { sure = clips.slice(); for (const { box: [bx, by, bw, bh], fill } of held) for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) if (fill[y * bw + x]) clips[(by + y) * w + bx + x] = 1; }
   }
   const clipsD = dilateMask(clips, w, h, 25);
-  const junk = new Uint8Array(n); for (let i = 0; i < n; i++) junk[i] = bgD[i] | clipsD[i];
+  const junk = either(bgD, clipsD);
   return { g, w, h, bgRaw, clips: clipsD, junk, held, tinted, sure, bgD, grounds };
 }
 // Ink: pixels darker than the paper around them by the threshold t (out of
@@ -308,6 +308,7 @@ function inkMask(g, junk, w, h, t = INK_T) {
 }
 function hlineMask(ink, w, h, k) {
   const out = new Uint8Array(w * h);
+  if (eachStretch(ink, w, h, k, (y, first, last) => out.fill(1, y * w + first, y * w + last + 1))) return out;
   for (let y = 0; y < h; y++) { const o = y * w; let x = 0;
     while (x < w) { if (!ink[o + x]) { x++; continue; } let e = x; while (e < w && ink[o + e]) e++; if (e - x >= k) out.fill(1, o + x, o + e); x = e; } }
   return out;
@@ -714,8 +715,9 @@ function flattenPage(src, opt, log) {
     const ranked = (list, share) => { const sorted = [...list].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.floor(share * sorted.length))]; };
     const guard = OW / 8, staffL = Math.min(movedTo.along(ranked(sXL, 0.25) * sy), guard), staffR = Math.max(movedTo.along(ranked(sXR, 0.7) * sy), OW - guard);
     const lo = staffL - keepIn, hi = staffR + keepIn;
-    const dk = below(v, 200), core = erodeMask(dk, OW, HT, r), q = new Int32Array(OW * HT), seen = new Uint8Array(OW * HT); let qh = 0, qt = 0;
+    const dk = below(v, 200), core = erodeMask(dk, OW, HT, r);
     if (core.includes(1)) {   // (most pages have nothing that thick)
+    const seen = new Uint8Array(OW * HT), found = pile();
     // Not every thick thing out there comes from off the sheet: a QR code, a picture on a printed ground. A thumb, a shadow or
     // the next page reaches the sheet's side or the place where something was erased; a punched hole is a full round. What
     // reaches neither, and is broken up inside or lies on a printed ground, is print. (Dec 25, 2026: a Primer book's QR codes lost their corners.)
@@ -737,14 +739,14 @@ function flattenPage(src, opt, log) {
       const mx = (bx0 + bx1) >> 1, my = (by0 + by1) >> 1, past = Math.round(0.05 * DPI);
       return [[bx0 - past, my], [bx1 + past, my], [mx, by0 - past], [mx, by1 + past]].filter(([x, y]) => x >= 0 && y >= 0 && x < OW && y < HT && groundHere(x, y)).length >= 2 ? 1 : 0;
     };
-    for (let i = core.indexOf(1); i >= 0 && i < core.length; i++) if (core[i]) {
-      const x = i % OW; if (x >= lo && x <= hi) continue;
+    for (let i = core.indexOf(1); i >= 0; i = core.indexOf(1, i + 1)) {
+      const x = i % OW; if (x >= lo && x <= hi) { i += Math.min(OW - 1, Math.floor(hi)) - x; continue; }   // (on to where the margin begins)
       const k = dark.lab[i]; if (print[k] === 2) print[k] = isPrint(k);
-      if (!print[k]) { seen[i] = 1; q[qt++] = i; }
+      if (!print[k]) { seen[i] = 1; found.add(i); }
     }
-    const push = i => { if (!seen[i] && dk[i]) { const x = i % OW; if (x < lo + keepIn || x > hi - keepIn) { seen[i] = 1; q[qt++] = i; } } };
-    while (qh < qt) { const i = q[qh++], x = i % OW; if (x > 0) push(i - 1); if (x < OW - 1) push(i + 1); if (i >= OW) push(i - OW); if (i < OW * HT - OW) push(i + OW); }
-    if (qt) {
+    const push = i => { if (!seen[i] && dk[i]) { const x = i % OW; if (x < lo + keepIn || x > hi - keepIn) { seen[i] = 1; found.add(i); } } };
+    for (let next = 0; next < found.size; next++) { const i = found.list[next], x = i % OW; if (x > 0) push(i - 1); if (x < OW - 1) push(i + 1); if (i >= OW) push(i - OW); if (i < OW * HT - OW) push(i + OW); }
+    if (found.size) {
       const gone = dilateMask(seen, OW, HT, 5);
       for (let i = gone.indexOf(1), last = gone.lastIndexOf(1); i <= last; i++) if (gone[i]) v[i] = 255;
     }
@@ -754,24 +756,24 @@ function flattenPage(src, opt, log) {
     // in as far as the staves themselves: that is such a line (it may lean a little). Nothing printed in the
     // side margins is that tall, and a final barline is joined to its staff, which reaches far inside.
     const clear = Math.round(0.25 * DPI), zl = staffL - clear, zr = staffR + clear;
-    const done = new Uint8Array(OW * HT), tall = 4 * sp;
+    const done = new Uint8Array(OW * HT), tall = 4 * sp, found = pile();
     const outside = []; for (let x = 0; x < OW; x++) if (x < zl || x > zr) outside.push(x);
     for (let y0 = 0; y0 < HT; y0++) for (const x0 of outside) {
       const s0 = y0 * OW + x0; if (done[s0] || v[s0] >= 200) continue;
-      let h0 = 0, t0 = 0, offPaper = false, top = HT, bot = 0, minX = OW, maxX = 0; done[s0] = 1; q[t0++] = s0;
-      while (h0 < t0) {
-        const i = q[h0++], x = i % OW, y = (i / OW) | 0;
+      let offPaper = false, top = HT, bot = 0, minX = OW, maxX = 0; done[s0] = 1; found.size = 0; found.add(s0);
+      for (let next = 0; next < found.size; next++) {
+        const i = found.list[next], x = i % OW, y = (i / OW) | 0;
         if (y < top) top = y; if (y > bot) bot = y; if (x < minX) minX = x; if (x > maxX) maxX = x;
         if (x <= 3 || x >= OW - 4 || bad[i - 3] || bad[i + 3]) offPaper = true;
         for (const j of [x > 0 ? i - 1 : -1, x < OW - 1 ? i + 1 : -1, i - OW, i + OW]) {
           if (j < 0 || j >= OW * HT || done[j] || v[j] >= 200) continue;
-          done[j] = 1; q[t0++] = j;
+          done[j] = 1; found.add(j);
         }
       }
       const atLeft = maxX <= staffL, atRight = minX >= staffR;
       // (a thing as wide as that that stands clear of the paper's side is no line: a QR code, a small picture)
       const line = offPaper || bot - top >= 3 * (maxX - minX);
-      if ((atLeft || atRight) && bot - top >= tall && line) for (let k = 0; k < t0; k++) v[q[k]] = 255;
+      if ((atLeft || atRight) && bot - top >= tall && line) for (let k = 0; k < found.size; k++) v[found.list[k]] = 255;
     }
   }
   if (working) return v;
@@ -780,18 +782,18 @@ function flattenPage(src, opt, log) {
   // touch the patch (a letter, a dot), or reaches beyond that distance (a staff line, a slur), so it stays.
   {
     const near = dilateMask(clipOut, OW, HT, Math.round(0.25 * DPI)), touch = dilateMask(clipOut, OW, HT, 4), n = OW * HT;
-    const seen = new Uint8Array(n), q = new Int32Array(n);
+    const seen = new Uint8Array(n), found = pile();
     for (let s0 = 0; s0 < n; s0++) {
       if (seen[s0] || !near[s0] || v[s0] >= 200) continue;
-      let qh = 0, qt = 0, inside = true, touches = touch[s0] === 1; seen[s0] = 1; q[qt++] = s0;
-      while (qh < qt) {
-        const i = q[qh++], x = i % OW;
+      let inside = true, touches = touch[s0] === 1; seen[s0] = 1; found.size = 0; found.add(s0);
+      for (let next = 0; next < found.size; next++) {
+        const i = found.list[next], x = i % OW;
         for (const j of [x > 0 ? i - 1 : -1, x < OW - 1 ? i + 1 : -1, i - OW, i + OW]) {
           if (j < 0 || j >= n || seen[j] || v[j] >= 200) continue;
-          seen[j] = 1; q[qt++] = j; if (!near[j]) inside = false; if (touch[j]) touches = true;
+          seen[j] = 1; found.add(j); if (!near[j]) inside = false; if (touch[j]) touches = true;
         }
       }
-      if (inside && touches) for (let k = 0; k < qt; k++) v[q[k]] = 255;
+      if (inside && touches) for (let k = 0; k < found.size; k++) v[found.list[k]] = 255;
     }
   }
   // The finished page's strokes end where the print does (stroke-edges.js). Not before now: the steps above know a thumb, a
@@ -902,7 +904,7 @@ function flattenPage(src, opt, log) {
         }
         log(`Colored things clear of the sides: ${held.length}, running on past the paper: ${hands}`);
         const grown = dilateMask(raw, w, h, 25);
-        clips.set(grown); for (let i = 0; i < junk.length; i++) junk[i] = bgD[i] | grown[i];
+        clips.set(grown); junk.set(either(bgD, grown));
       };
       let onSheet = null, edgesSeen = null;
       if (opt.sheet !== false) {
@@ -1016,7 +1018,9 @@ function paperAround(g, w, h, bright, r) {
   return out;
 }
 function layoutScan(rgba, w, h) {
-  const n = w * h, g = new Uint8Array(n), col = new Uint8Array(n);
+  const n = w * h, quick = smallCopyLines(rgba, w, h, INK_T), { g, ink, hl } = quick || { g: new Uint8Array(n), ink: new Uint8Array(n), hl: new Uint8Array(n) };
+  if (!quick) {
+  const col = new Uint8Array(n);
   for (let i = 0, j = 0; i < n; i++, j += 4) {
     const r = rgba[j], gg = rgba[j + 1], b = rgba[j + 2];
     g[i] = (r * 77 + gg * 150 + b * 29) >> 8;
@@ -1030,7 +1034,7 @@ function layoutScan(rgba, w, h) {
   // around it is paper. A ridge or a letter on a dark binder or table beside
   // the page is surrounded by dark, so it can't pass for a staff line.
   const onPaper = paperAround(g, w, h, p90 * PAPER_BRIGHT, PAPER_AROUND_R);
-  const M = paperModel(g, w, h, 3, 4), row = new Float32Array(w), ink = new Uint8Array(n);
+  const M = paperModel(g, w, h, 3, 4), row = new Float32Array(w);
   for (let y = 0; y < h; y++) { bgRow(M, y, row, w); const o = y * w; for (let x = 0; x < w; x++) ink[o + x] = !colD[o + x] && onPaper[o + x] > PAPER_AROUND_MIN && row[x] > p90 * 0.7 && g[o + x] * 255 < INK_T * row[x] ? 1 : 0; }
   // A long horizontal run of ink is a line. On a slightly tilted page a line
   // steps up or down a pixel every so often, so a run may carry on in the
@@ -1038,12 +1042,12 @@ function layoutScan(rgba, w, h) {
   const pair = new Uint8Array(n);
   for (let i = 0; i < n; i++) pair[i] = ink[i] || (i + w < n && ink[i + w]) ? 1 : 0;
   const pairLines = hlineMask(pair, w, h, Math.max(16, Math.round(w * 0.04)));
-  const hl = new Uint8Array(n);
   for (let i = 0; i < n; i++) hl[i] = ink[i] && (pairLines[i] || (i >= w && pairLines[i - w])) ? 1 : 0;
   // Staff lines are thin. A stack of line pixels more than 3 deep is a dark
   // band (a shadow, a table or binder edge beside the page), not a staff line.
   for (let x = 0; x < w; x++) { let y = 0;
     while (y < h) { if (!hl[y * w + x]) { y++; continue; } let e = y; while (e < h && hl[e * w + x]) e++; if (e - y > 3) for (let k = y; k < e; k++) hl[k * w + x] = 0; y = e; } }
+  }
   // staff spacing from the autocorrelation of the line rows
   const rp = new Float64Array(h); for (let y = 0; y < h; y++) { let c = 0; const o = y * w; for (let x = 0; x < w; x++) c += hl[o + x]; rp[y] = c; }
   // (a peak: rows a staff space apart are more alike than rows a little nearer or farther. On a page crowded with keyboards,

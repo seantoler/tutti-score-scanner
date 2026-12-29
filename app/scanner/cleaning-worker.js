@@ -23,7 +23,7 @@
 //         rotation: how the photo is turned (degrees clockwise) to stand the way the page reads;
 //         outline: the page's four corners in the photo as it was taken, as shares of its width and height;
 //         plus timing: { total, read, model, draw, engine, preview } in milliseconds (draw: the flat copy drawn after the
-//         model has answered), usedModel, threads, native (true when the host ran the model), phone (what the host said of the phone then), paces (pace(), before and after the work), and the photo's own
+//         model has answered), usedModel, threads, native (true when the host ran the model), phone (what the host said of the phone then), paces (paces(), before and after the work), and the photo's own
 //         size (photoWidth, photoHeight).
 //         data: the cleaned page and its measurements (see pageData below),
 //         its pixels as an ArrayBuffer handed over without copying; a page with
@@ -60,6 +60,7 @@ import { processImage, compose, composeColor, composeTintsAsPaper, detectLayout,
 import { packRegions, unpackRegions, downscaleColor } from '../../engine/src/color-layer.js';
 import { turnedByQuarters, asWholeSheet } from '../../engine/src/turn-page.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
+import { smallSums } from '../../engine/src/compiled-passes.js';
 import { sheetFor, sheetOfPage } from '../../engine/src/sheet-size.js';
 import { layoutAsChosen } from '../../engine/src/chosen-pages.js';
 import { cornersOfMap, cutToCorners, turnedCorners } from '../../engine/src/given-corners.js';
@@ -255,6 +256,7 @@ async function uprightPhoto(photo, fullWidth, fullHeight, layout, copyAt) {
       begun = null;
       const canvas = new OffscreenCanvas(width, height);
       const context = canvas.getContext('2d', { willReadFrequently: true });
+      context.imageSmoothingEnabled = false;   // (drawn at its own size, only turned: every pixel lands on one of the canvas's, and smoothing would only take time)
       context.translate(width / 2, height / 2);
       context.rotate((layout.rot * Math.PI) / 180);
       context.drawImage(bitmap, -drawWidth / 2, -drawHeight / 2);
@@ -323,7 +325,7 @@ async function clean(message) {
   const options = { profile: 'phone', eraseColor: true, keepColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
   if (message.again) options.wayUp = false;   // (the person saw which way up it stands)
   const corners = message.again && message.again.corners ? turnedCorners(message.again.corners, layout.rot / 90) : null;
-  const paceBefore = pace();
+  const pacesBefore = paces();
   const started = performance.now();
   let modelTime = 0;
   let drawTime = 0;
@@ -383,7 +385,7 @@ async function clean(message) {
     });
   }
   const workTime = performance.now() - started;
-  const paces = [paceBefore, pace()];
+  const pacesAfter = paces();
 
   const cleanedWidths = pages.filter((page) => !page.error);
   const staffWidth = sharedStaffWidth([...message.otherWidths, ...cleanedWidths]);
@@ -403,22 +405,27 @@ async function clean(message) {
   }
   // How long each part took, for the ?timing message: reading the photo (opening it, turning it upright),
   // the model, the engine, and making the small picture of each page.
-  const previewTime = performance.now() - started - workTime - paces[1];
+  const previewTime = performance.now() - started - workTime - pacesAfter.took;
   const timing = {
     total: readTime + workTime + previewTime, read: readTime, model: modelTime, draw: drawTime, engine: workTime - modelTime - drawTime, preview: previewTime,
-    usedModel: Boolean(infer), threads: infer ? infer.threads : 0, native: Boolean(infer && infer.native), phone: (infer && infer.phone) || null, paces, photoWidth, photoHeight,
+    usedModel: Boolean(infer), threads: infer ? infer.threads : 0, native: Boolean(infer && infer.native), phone: (infer && infer.phone) || null, paces: [pacesBefore.script, pacesAfter.script], compiledPaces: pacesBefore.compiled === null ? null : [pacesBefore.compiled, pacesAfter.compiled], photoWidth, photoHeight,
   };
   postMessage({ type: 'cleaned', job, pages: answer, timing }, handOver);
 }
 
-// How long the same few sums take at this moment, in milliseconds: how fast the device lets this worker go, for the test log.
-// (The Android app does the same sums outside the web view: PhoneSpeed.kt.)
-function pace() {
+// How long the same few sums take at this moment, in milliseconds for 20 million rounds: how fast the device lets this worker go,
+// for the test log. Done twice, in JavaScript (script) and by the engine's compiled code (compiled; null where there is none): a
+// device that is slow at the one alone holds back JavaScript, one that is slow at both runs this worker on its slow cores. A quarter
+// of the rounds is enough to tell. took: how long it all took. (The Android app does the same sums outside the web view: PhoneSpeed.kt.)
+const PACE_ROUNDS = 5000000;
+function paces() {
   const began = performance.now();
   let sum = 1;
-  for (let round = 0; round < 20000000; round += 1) sum = (Math.imul(sum, 1103515245) + 12345 + (sum >>> 16)) | 0;
-  const passed = performance.now() - began;
-  return sum === 0 ? passed + 1e-9 : passed;   // (the sum is used, or the sums could be left out)
+  for (let round = 0; round < PACE_ROUNDS; round += 1) sum = (Math.imul(sum, 1103515245) + 12345 + (sum >>> 16)) | 0;
+  const script = performance.now() - began + (sum === 0 ? 1e-9 : 0);   // (the sum is used, or the sums could be left out)
+  const compiledBegan = performance.now();
+  const compiled = smallSums(PACE_ROUNDS) === null ? null : performance.now() - compiledBegan;
+  return { script: 4 * script, compiled: compiled === null ? null : 4 * compiled, took: performance.now() - began };
 }
 
 async function redraw(message) {

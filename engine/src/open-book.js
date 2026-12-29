@@ -31,12 +31,13 @@ const LEAST_FACING = 0.08;     // the facing page shows at least this much of it
 
 // Each band's value at each column: the one that 6 in 10 of its rows stay below (paper, where the print is thin).
 function bandValues(values, w, h) {
-  const out = new Float32Array(BANDS * w), column = [];
+  const out = new Float32Array(BANDS * w), room = new Float32Array(Math.ceil(h / BANDS) + 1);
   for (let b = 0; b < BANDS; b++) {
     const from = Math.floor(b * h / BANDS), to = Math.max(from + 1, Math.floor((b + 1) * h / BANDS));
+    const column = room.subarray(0, to - from);   // (a list of numbers of one kind is sorted many times faster)
     for (let x = 0; x < w; x++) {
-      column.length = 0; for (let y = from; y < to; y++) column.push(values[y * w + x]);
-      column.sort((p, q) => p - q); out[b * w + x] = column[Math.floor(0.6 * (column.length - 1))];
+      for (let y = from; y < to; y++) column[y - from] = values[y * w + x];
+      out[b * w + x] = column.sort()[Math.floor(0.6 * (column.length - 1))];
     }
   }
   return out;

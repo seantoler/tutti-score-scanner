@@ -9,7 +9,7 @@
  */
 #include <wasm_simd128.h>
 #define EXPORT(name) __attribute__((export_name(#name))) name
-typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef int i32;
+typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; typedef int i32; typedef __SIZE_TYPE__ usize;
 
 extern u8 __heap_base;
 u8 *EXPORT(heap)(void) { return &__heap_base; }
@@ -44,97 +44,139 @@ static inline void cubic(double t, double *out) {
 }
 static inline u8 shade(double v) { return v < 0 ? 0 : v > 255 ? 255 : (u8)(i32)v; }
 
-/* Weighing the 16 pixels around a place takes most of the time, and is done first in quick 32-bit arithmetic, all at once.
- * The page keeps whole shades, cut off below, so the quick answer is the exact one unless it lies within a hair of a whole
- * number: then (about one pixel in fifty) it is made again exactly as the JavaScript makes it. The quick sums are off by less than
- * 0.0015 at the very worst (16 products, none over 255 x 1.3, each step rounded to 24 bits); HAIR leaves room over that. */
+/* Weighing the 16 pixels around a place takes most of the time, and is done first in quick 32-bit arithmetic, four places at
+ * once. The page keeps whole shades, cut off below, so the quick answer is the exact one unless it lies within a hair of a whole
+ * number: then (about one pixel in seven: even stretches of a photo give whole numbers) it is made again exactly as the
+ * JavaScript makes it. The quick sums are off by less than 0.0015 at the very worst (16 products, none over 255 x 1.3, each step
+ * rounded to 24 bits); HAIR leaves room over that. */
 #define HAIR 0.004f
-static inline v128_t quick_cubic(float t) {
-  const v128_t T = wasm_f32x4_splat(t);
-  v128_t v = wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_const(-0.5f, 1.5f, -1.5f, 0.5f), T), wasm_f32x4_const(1.f, -2.5f, 2.f, -0.5f));
-  v = wasm_f32x4_add(wasm_f32x4_mul(v, T), wasm_f32x4_const(-0.5f, 0.f, 0.5f, 0.f));
-  return wasm_f32x4_add(wasm_f32x4_mul(v, T), wasm_f32x4_const(0.f, 1.f, 0.f, 0.f));
-}
+#define ALL4(x) wasm_f32x4_splat(x)
 #define LANE(v, k) wasm_i32x4_shuffle(v, v, k, k, k, k)
 #define TIMES_ADD(sum, a, b) wasm_f32x4_add(sum, wasm_f32x4_mul(a, b))
+#define NEAR_WHOLE(v) wasm_f32x4_lt(wasm_f32x4_abs(wasm_f32x4_sub(v, wasm_f32x4_nearest(v))), ALL4(HAIR))
+#define WHOLE(v) wasm_i32x4_trunc_sat_f32x4(v)   /* (narrowing to bytes then stops at 0 and 255) */
+/* The weights for four places at once: weights[k] holds the k-th weight of each. */
+static inline void quick_weights(v128_t t, v128_t *weights) {
+#define CURVE(a, b, c, d) wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_add(wasm_f32x4_mul(ALL4(a), t), ALL4(b)), t), ALL4(c)), t), ALL4(d))
+  weights[0] = CURVE(-0.5f, 1.f, -0.5f, 0.f); weights[1] = CURVE(1.5f, -2.5f, 0.f, 1.f); weights[2] = CURVE(-1.5f, 2.f, 0.5f, 0.f); weights[3] = CURVE(0.5f, -0.5f, 0.f, 0.f);
+}
+/* Four places inside the photo (w pixels wide, its rows from firstRow on): which pixel each one's 16 begin at, and its weights. */
+static inline v128_t four_places(v128_t x, v128_t y, i32 w, i32 firstRow, v128_t *along, v128_t *down) {
+  const v128_t ix = wasm_i32x4_trunc_sat_f32x4(x), iy = wasm_i32x4_trunc_sat_f32x4(y);
+  quick_weights(wasm_f32x4_sub(x, wasm_f32x4_convert_i32x4(ix)), along); quick_weights(wasm_f32x4_sub(y, wasm_f32x4_convert_i32x4(iy)), down);
+  return wasm_i32x4_add(wasm_i32x4_mul(wasm_i32x4_sub(iy, wasm_i32x4_splat(1 + firstRow)), wasm_i32x4_splat(w)), wasm_i32x4_sub(ix, wasm_i32x4_splat(1)));
+}
+
+/* One pixel in color, its 16 beginning at `from`: exactly as the JavaScript makes it. */
+static void exact_color(const u8 *from, i32 w, double tx, double ty, u8 *out) {
+  double wx[4], wy[4], r = 0, g = 0, b = 0; cubic(tx, wx); cubic(ty, wy);
+  for (i32 j = 0; j < 4; j++) {
+    const u8 *p = from + j * w * 4;
+    for (i32 k = 0; k < 4; k++, p += 4) { const double q = wy[j] * wx[k]; r += q * p[0]; g += q * p[1]; b += q * p[2]; }
+  }
+  out[0] = shade(r); out[1] = shade(g); out[2] = shade(b); out[3] = 255;
+}
+static inline v128_t quick_color(const u8 *from, i32 w, v128_t a0, v128_t a1, v128_t a2, v128_t a3, v128_t d0, v128_t d1, v128_t d2, v128_t d3) {
+  v128_t sums[4];
+  for (i32 j = 0; j < 4; j++, from += w * 4) {
+    const v128_t low = wasm_u16x8_load8x8(from), high = wasm_u16x8_load8x8(from + 8);
+    const v128_t left = TIMES_ADD(wasm_f32x4_mul(a0, wasm_f32x4_convert_i32x4(wasm_u32x4_extend_low_u16x8(low))), a1, wasm_f32x4_convert_i32x4(wasm_u32x4_extend_high_u16x8(low)));
+    const v128_t right = TIMES_ADD(wasm_f32x4_mul(a2, wasm_f32x4_convert_i32x4(wasm_u32x4_extend_low_u16x8(high))), a3, wasm_f32x4_convert_i32x4(wasm_u32x4_extend_high_u16x8(high)));
+    sums[j] = wasm_f32x4_add(left, right);
+  }
+  return wasm_f32x4_add(TIMES_ADD(wasm_f32x4_mul(d0, sums[0]), d1, sums[1]), TIMES_ADD(wasm_f32x4_mul(d2, sums[2]), d3, sums[3]));
+}
 
 /* model-flatten.js, drawPlainly: one row of the flat picture, in color. photo holds the photo's rows from firstRow on. */
 void EXPORT(color_row)(const u8 *photo, i32 w, i32 h, i32 firstRow, const float *xs, const float *ys, i32 count, u8 *out) {
-  double wx[4], wy[4];
-  for (i32 x = 0; x < count; x++, out += 4) {
-    const double sx = xs[x], sy = ys[x];
-    out[0] = out[1] = out[2] = 0; out[3] = 255;
-    if (sx < 1 || sy < 1 || sx >= w - 2 || sy >= h - 2) continue;
-    const i32 ix = (i32)sx, iy = (i32)sy; const u8 *from = photo + ((iy - 1 - firstRow) * w + ix - 1) * 4;
-    const v128_t along = quick_cubic((float)(sx - ix)), down = quick_cubic((float)(sy - iy));
-    const v128_t a0 = LANE(along, 0), a1 = LANE(along, 1), a2 = LANE(along, 2), a3 = LANE(along, 3);
-    v128_t sums[4];
-    for (i32 j = 0; j < 4; j++) {
-      const v128_t bytes = wasm_v128_load(from + j * w * 4), low = wasm_u16x8_extend_low_u8x16(bytes), high = wasm_u16x8_extend_high_u8x16(bytes);
-      v128_t sum = wasm_f32x4_mul(a0, wasm_f32x4_convert_i32x4(wasm_i32x4_extend_low_i16x8(low)));
-      sum = TIMES_ADD(sum, a1, wasm_f32x4_convert_i32x4(wasm_i32x4_extend_high_i16x8(low)));
-      sum = TIMES_ADD(sum, a2, wasm_f32x4_convert_i32x4(wasm_i32x4_extend_low_i16x8(high)));
-      sums[j] = TIMES_ADD(sum, a3, wasm_f32x4_convert_i32x4(wasm_i32x4_extend_high_i16x8(high)));
+  for (i32 x = 0; x < count; x += 4) {
+    i32 again = 0;   // (a bit for each of the four that is to be made exactly)
+    if (x + 3 < count) {
+      const v128_t sx = wasm_v128_load(xs + x), sy = wasm_v128_load(ys + x);
+      const v128_t inside = wasm_v128_and(wasm_v128_and(wasm_f32x4_ge(sx, ALL4(1)), wasm_f32x4_ge(sy, ALL4(1))), wasm_v128_and(wasm_f32x4_lt(sx, ALL4(w - 2)), wasm_f32x4_lt(sy, ALL4(h - 2))));
+      if (wasm_i32x4_all_true(inside)) {
+        v128_t a[4], d[4]; const v128_t at = wasm_i32x4_shl(four_places(sx, sy, w, firstRow, a, d), 2);
+#define COLOR(k) quick_color(photo + wasm_i32x4_extract_lane(at, k), w, LANE(a[0], k), LANE(a[1], k), LANE(a[2], k), LANE(a[3], k), LANE(d[0], k), LANE(d[1], k), LANE(d[2], k), LANE(d[3], k))
+        const v128_t p0 = COLOR(0), p1 = COLOR(1), p2 = COLOR(2), p3 = COLOR(3);
+        const v128_t bytes = wasm_u8x16_narrow_i16x8(wasm_i16x8_narrow_i32x4(WHOLE(p0), WHOLE(p1)), wasm_i16x8_narrow_i32x4(WHOLE(p2), WHOLE(p3)));
+        wasm_v128_store(out + x * 4, wasm_v128_or(bytes, wasm_i32x4_splat((i32)0xff000000)));
+        const i32 near = wasm_i8x16_bitmask(wasm_i8x16_narrow_i16x8(wasm_i16x8_narrow_i32x4(NEAR_WHOLE(p0), NEAR_WHOLE(p1)), wasm_i16x8_narrow_i32x4(NEAR_WHOLE(p2), NEAR_WHOLE(p3)))) & 0x7777;
+        if (!near) continue;
+        for (i32 k = 0; k < 4; k++) if (near >> (4 * k) & 7) again |= 1 << k;
+      } else again = 15;
+    } else again = (1 << (count - x)) - 1;
+    for (i32 k = 0; k < 4; k++) if (again >> k & 1) {
+      const double sx = xs[x + k], sy = ys[x + k]; u8 *to = out + (x + k) * 4;
+      if (!(sx >= 1 && sy >= 1 && sx < w - 2 && sy < h - 2)) { to[0] = to[1] = to[2] = 0; to[3] = 255; continue; }
+      const i32 ix = (i32)sx, iy = (i32)sy; exact_color(photo + ((iy - 1 - firstRow) * w + ix - 1) * 4, w, sx - ix, sy - iy, to);
     }
-    v128_t v = wasm_f32x4_mul(LANE(down, 0), sums[0]);
-    v = TIMES_ADD(v, LANE(down, 1), sums[1]); v = TIMES_ADD(v, LANE(down, 2), sums[2]); v = TIMES_ADD(v, LANE(down, 3), sums[3]);
-    const v128_t near = wasm_f32x4_lt(wasm_f32x4_abs(wasm_f32x4_sub(v, wasm_f32x4_nearest(v))), wasm_f32x4_splat(HAIR));
-    if (!(wasm_i32x4_bitmask(near) & 7)) {
-      const v128_t whole = wasm_i32x4_trunc_sat_f32x4(v);   // (the narrowing below stops at 0 and 255)
-      const v128_t narrow = wasm_u8x16_narrow_i16x8(wasm_i16x8_narrow_i32x4(whole, whole), whole);
-      wasm_v128_store32_lane(out, narrow, 0); out[3] = 255;
-      continue;
-    }
-    cubic(sx - ix, wx); cubic(sy - iy, wy);
-    double r = 0, g = 0, b = 0;
-    for (i32 j = 0; j < 4; j++) {
-      const u8 *p = from + j * w * 4;
-      for (i32 k = 0; k < 4; k++, p += 4) { const double q = wy[j] * wx[k]; r += q * p[0]; g += q * p[1]; b += q * p[2]; }
-    }
-    out[0] = shade(r); out[1] = shade(g); out[2] = shade(b);
   }
 }
 
+/* page-map.js, gridMapAt: where a place of the flat picture lies in the photo (two 32-bit numbers). */
+static inline v128_t in_photo(double ax, double ay, const float *px, const float *py, i32 gridStep, i32 gridCols, i32 gridRows) {
+  const double u = at_least_most(ax / gridStep, gridCols - 1), v = at_least_most(ay / gridStep, gridRows - 1);
+  i32 c = (i32)u, r = (i32)v; if (c > gridCols - 2) c = gridCols - 2; if (r > gridRows - 2) r = gridRows - 2;
+  const double ga = u - c, gb = v - r; const i32 i = r * gridCols + c, j = i + gridCols;
+  const v128_t l = wasm_f64x2_splat(1 - ga), g = wasm_f64x2_splat(ga);
+#define PLACE(n) wasm_f64x2_make(px[n], py[n])
+  const v128_t top = wasm_f64x2_add(wasm_f64x2_mul(PLACE(i), l), wasm_f64x2_mul(PLACE(i + 1), g)), foot = wasm_f64x2_add(wasm_f64x2_mul(PLACE(j), l), wasm_f64x2_mul(PLACE(j + 1), g));
+  return wasm_f32x4_demote_f64x2_zero(wasm_f64x2_add(wasm_f64x2_mul(top, wasm_f64x2_splat(1 - gb)), wasm_f64x2_mul(foot, wasm_f64x2_splat(gb))));
+}
+
 /* render.js, drawOnce: one row of the finished page, in gray. columns, fx, fy: the page -> flat map's own columns and this
- * row's places at them; flat rows (junk, clips) from flatRow on; the photo's rows from photoRow on. */
+ * row's places at them; flat rows (junk, clips) from flatRow on; the photo's rows from photoRow on. xs, ys: room for the
+ * row's places in the photo (pageW each; -1 where there is nothing to show). */
 void EXPORT(gray_row)(const i32 *columns, i32 cols, i32 step, const float *fx, const float *fy, i32 pageW,
                       const float *px, const float *py, i32 gridStep, i32 gridCols, i32 gridRows,
                       const u8 *junk, const u8 *clips, i32 flatRow, i32 w, i32 h, double cutTop, double cutBot,
-                      const u8 *gray, i32 photoRow, i32 photoW, i32 photoH, u8 *out, u8 *bad, u8 *clipOut) {
-  double wx[4], wy[4];
-  for (i32 x = 0; x < pageW; x++) {
-    out[x] = 0; bad[x] = 0; clipOut[x] = 0;
+                      const u8 *gray, i32 photoRow, i32 photoW, i32 photoH, u8 *out, u8 *bad, u8 *clipOut, float *xs, float *ys) {
+  for (i32 x = 0; x < pageW;) {
     i32 k = x / step; if (k > cols - 2) k = cols - 2;
-    const double a = (double)(x - columns[k]) / (columns[k + 1] - columns[k]);
-    const v128_t on = wasm_f32x4_demote_f64x2_zero(wasm_f64x2_add(wasm_f64x2_mul(wasm_f64x2_make(fx[k], fy[k]), wasm_f64x2_splat(1 - a)), wasm_f64x2_mul(wasm_f64x2_make(fx[k + 1], fy[k + 1]), wasm_f64x2_splat(a))));
-    const double ax = wasm_f32x4_extract_lane(on, 0), ay = wasm_f32x4_extract_lane(on, 1);
-    if (!(ax >= 0 && ay >= 0 && ax < w - 1 && ay < h - 1 && ay >= cutTop && ay <= cutBot)) { bad[x] = 1; continue; }
-    const i32 nearest = ((i32)(ay + 0.5) - flatRow) * w + (i32)(ax + 0.5);
-    if (junk[nearest]) { bad[x] = 1; if (clips[nearest]) clipOut[x] = 1; continue; }
-    double sx = ax, sy = ay;
-    if (gridCols) {   // (0: the flat picture stands for the photo itself, sheet-model.js, photoAsFlat; the map then gives back the place it is given)
-    const double u = at_least_most(ax / gridStep, gridCols - 1), v = at_least_most(ay / gridStep, gridRows - 1);
-    i32 c = (i32)u, r = (i32)v; if (c > gridCols - 2) c = gridCols - 2; if (r > gridRows - 2) r = gridRows - 2;
-    const double ga = u - c, gb = v - r; const i32 i = r * gridCols + c;
-    sx = (float)((px[i] * (1 - ga) + px[i + 1] * ga) * (1 - gb) + (px[i + gridCols] * (1 - ga) + px[i + gridCols + 1] * ga) * gb);
-    sy = (float)((py[i] * (1 - ga) + py[i + 1] * ga) * (1 - gb) + (py[i + gridCols] * (1 - ga) + py[i + gridCols + 1] * ga) * gb);
+    const i32 end = k == cols - 2 ? pageW : (k + 1) * step, from = columns[k]; const double width = columns[k + 1] - from;
+    const v128_t here = wasm_f64x2_make(fx[k], fy[k]), next = wasm_f64x2_make(fx[k + 1], fy[k + 1]);
+    for (; x < end; x++) {
+      clipOut[x] = 0; bad[x] = 1; xs[x] = -1;
+      const double a = (double)(x - from) / width;
+      const v128_t on = wasm_f32x4_demote_f64x2_zero(wasm_f64x2_add(wasm_f64x2_mul(here, wasm_f64x2_splat(1 - a)), wasm_f64x2_mul(next, wasm_f64x2_splat(a))));
+      const double ax = wasm_f32x4_extract_lane(on, 0), ay = wasm_f32x4_extract_lane(on, 1);
+      if (!(ax >= 0 && ay >= 0 && ax < w - 1 && ay < h - 1 && ay >= cutTop && ay <= cutBot)) continue;
+      const i32 nearest = ((i32)(ay + 0.5) - flatRow) * w + (i32)(ax + 0.5);
+      if (junk[nearest]) { if (clips[nearest]) clipOut[x] = 1; continue; }
+      float sx = (float)ax, sy = (float)ay;
+      if (gridCols) {   // (0: the flat picture stands for the photo itself, sheet-model.js, photoAsFlat; the map then gives back the place it is given)
+        const v128_t at = in_photo(ax, ay, px, py, gridStep, gridCols, gridRows);
+        sx = wasm_f32x4_extract_lane(at, 0); sy = wasm_f32x4_extract_lane(at, 1);
+      }
+      if (!(sx >= 1 && sy >= 1 && sx < photoW - 2 && sy < photoH - 2)) continue;
+      xs[x] = sx; ys[x] = sy; bad[x] = 0;
     }
-    if (!(sx >= 1 && sy >= 1 && sx < photoW - 2 && sy < photoH - 2)) { bad[x] = 1; continue; }
-    const i32 ix = (i32)sx, iy = (i32)sy; const u8 *from = gray + (iy - 1 - photoRow) * photoW + ix - 1;
-    const v128_t along = quick_cubic((float)(sx - ix)), down = quick_cubic((float)(sy - iy));
-    v128_t sum = wasm_f32x4_splat(0);
-#define ROW(j) wasm_f32x4_convert_i32x4(wasm_i32x4_extend_low_i16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(from + (j) * photoW))))
-    sum = wasm_f32x4_mul(LANE(down, 0), ROW(0)); sum = TIMES_ADD(sum, LANE(down, 1), ROW(1)); sum = TIMES_ADD(sum, LANE(down, 2), ROW(2)); sum = TIMES_ADD(sum, LANE(down, 3), ROW(3));
-    sum = wasm_f32x4_mul(sum, along); sum = wasm_f32x4_add(sum, wasm_i32x4_shuffle(sum, sum, 2, 3, 0, 1));
-    const float quick = wasm_f32x4_extract_lane(sum, 0) + wasm_f32x4_extract_lane(sum, 1);
-    if (__builtin_fabsf(quick - __builtin_rintf(quick)) >= HAIR) { out[x] = quick < 0 ? 0 : quick > 255 ? 255 : (u8)(i32)quick; continue; }
-    cubic(sx - ix, wx); cubic(sy - iy, wy);
-    double value = 0;
-    for (i32 j = 0; j < 4; j++) {
-      const u8 *p = from + j * photoW;
-      value += wy[j] * (wx[0] * p[0] + wx[1] * p[1] + wx[2] * p[2] + wx[3] * p[3]);
+  }
+  for (i32 x = 0; x < pageW; x += 4) {
+    i32 again = 0;
+    if (x + 3 < pageW) {
+      const v128_t sx = wasm_v128_load(xs + x), sy = wasm_v128_load(ys + x), shown = wasm_f32x4_ge(sx, ALL4(1));
+      if (wasm_i32x4_all_true(shown)) {
+        v128_t a[4], d[4]; const v128_t at = four_places(sx, sy, photoW, photoRow, a, d);
+#define ROW(p) wasm_f32x4_convert_i32x4(wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(p))))
+#define DOWN(k) ({ const u8 *p = gray + wasm_i32x4_extract_lane(at, k); \
+          wasm_f32x4_add(TIMES_ADD(wasm_f32x4_mul(LANE(d[0], k), ROW(p)), LANE(d[1], k), ROW(p + photoW)), TIMES_ADD(wasm_f32x4_mul(LANE(d[2], k), ROW(p + 2 * photoW)), LANE(d[3], k), ROW(p + 3 * photoW))); })
+        // (each place's four columns, already weighed downward; then all four places are weighed along together)
+        const v128_t c0 = DOWN(0), c1 = DOWN(1), c2 = DOWN(2), c3 = DOWN(3);
+        const v128_t t0 = wasm_i32x4_shuffle(c0, c1, 0, 4, 1, 5), t1 = wasm_i32x4_shuffle(c0, c1, 2, 6, 3, 7), t2 = wasm_i32x4_shuffle(c2, c3, 0, 4, 1, 5), t3 = wasm_i32x4_shuffle(c2, c3, 2, 6, 3, 7);
+        const v128_t value = wasm_f32x4_add(TIMES_ADD(wasm_f32x4_mul(a[0], wasm_i64x2_shuffle(t0, t2, 0, 2)), a[1], wasm_i64x2_shuffle(t0, t2, 1, 3)),
+                                            TIMES_ADD(wasm_f32x4_mul(a[2], wasm_i64x2_shuffle(t1, t3, 0, 2)), a[3], wasm_i64x2_shuffle(t1, t3, 1, 3)));
+        const v128_t whole = WHOLE(value); wasm_v128_store32_lane(out + x, wasm_u8x16_narrow_i16x8(wasm_i16x8_narrow_i32x4(whole, whole), whole), 0);
+        again = wasm_i32x4_bitmask(NEAR_WHOLE(value)); if (!again) continue;
+      } else again = 15;
+    } else again = (1 << (pageW - x)) - 1;
+    for (i32 k = 0; k < 4; k++) if (again >> k & 1) {
+      if (bad[x + k]) { out[x + k] = 0; continue; }
+      const double sx = xs[x + k], sy = ys[x + k]; const i32 ix = (i32)sx, iy = (i32)sy; const u8 *p = gray + (iy - 1 - photoRow) * photoW + ix - 1;
+      double wx[4], wy[4], value = 0; cubic(sx - ix, wx); cubic(sy - iy, wy);
+      for (i32 j = 0; j < 4; j++, p += photoW) value += wy[j] * (wx[0] * p[0] + wx[1] * p[1] + wx[2] * p[2] + wx[3] * p[3]);
+      out[x + k] = shade(value);
     }
-    out[x] = shade(value);
   }
 }
 
@@ -251,6 +293,154 @@ void EXPORT(below)(const u8 *v, i32 count, i32 limit, u8 *out) {
 /* cleanUp: each pixel's place on the tone curve; white where there is nothing to show */
 void EXPORT(tone_row)(const u16 *levels, const u8 *bad, const u8 *curve, i32 count, u8 *out) {
   for (i32 i = 0; i < count; i++) out[i] = bad[i] ? 255 : curve[levels[i]];
+}
+
+/* ---- masks of a whole picture (pixel-passes.js) ---- */
+
+/* Each value of a picture (w x h) becomes the largest within r pixels across and down, in place. kind says what is asked:
+ *   GROWN      dilateMask: 1 where any of them is marked (any value but 0 is a mark)
+ *   SHRUNK     erodeMask: 1 where all of them are, those past the picture's edge counting as marked
+ *   LIGHTEST, DARKEST   the lightest or darkest shade among them (color-layer.js, extreme)
+ * SHRUNK and DARKEST are the same work on the opposite values. room: r rows, then w x h, then r rows more, then a row of w + 2r + 32.
+ * A stretch of 2r + 1 pixels is covered by two shorter ones of a length that doubling reaches: 1, 2, 4, 8 ... */
+enum { GROWN, SHRUNK, LIGHTEST, DARKEST };
+static inline void with_those_after(u8 *a, i32 count, i32 step) {   // each of `count` values takes in the one `step` further on
+  i32 x = 0;
+  for (; x + 15 < count; x += 16) wasm_v128_store(a + x, wasm_u8x16_max(wasm_v128_load(a + x), wasm_v128_load(a + x + step)));
+  for (; x < count; x++) if (a[x + step] > a[x]) a[x] = a[x + step];
+}
+void EXPORT(reach)(u8 *values, i32 w, i32 h, i32 r, i32 kind, u8 *room) {
+  const i32 size = 2 * r + 1; i32 any = 0;
+  u8 *across = room + r * w, *line = room + (h + 2 * r) * w;
+  __builtin_memset(room, 0, (usize)r * w); __builtin_memset(across + h * w, 0, (usize)r * w);
+  for (i32 y = 0; y < h; y++) {
+    const u8 *from = values + y * w; u8 *to = line + r;
+    if (kind == GROWN) {
+      i32 x = 0; v128_t seen = wasm_i32x4_splat(0); for (; x + 15 < w; x += 16) seen = wasm_v128_or(seen, wasm_v128_load(from + x));
+      i32 here = wasm_v128_any_true(seen); for (; x < w; x++) here |= from[x];
+      if (!here) { __builtin_memset(across + y * w, 0, w); continue; }
+    }
+    any = 1; __builtin_memset(line, 0, r); __builtin_memset(to + w, 0, r + 16);
+    if (kind == GROWN) for (i32 x = 0; x < w; x++) to[x] = from[x] != 0;
+    else if (kind == SHRUNK) for (i32 x = 0; x < w; x++) to[x] = from[x] == 0;
+    else if (kind == DARKEST) for (i32 x = 0; x < w; x++) to[x] = 255 - from[x];
+    else __builtin_memcpy(to, from, w);
+    for (i32 have = 1; have < size;) { const i32 step = have * 2 <= size ? have : size - have; with_those_after(line, w + size - have - step, step); have += step; }
+    __builtin_memcpy(across + y * w, line, w);
+  }
+  if (!any) return;   // (nothing is marked: the answer is what was given)
+  // down: the same, whole rows at a time, from the row r above
+  for (i32 have = 1; have < size;) { const i32 step = have * 2 <= size ? have : size - have; with_those_after(room, (h + size - have - step) * w, step * w); have += step; }
+  if (kind == SHRUNK) for (i32 i = 0; i < w * h; i++) values[i] = room[i] ^ 1;
+  else if (kind == DARKEST) for (i32 i = 0; i < w * h; i++) values[i] = 255 - room[i];
+  else __builtin_memcpy(values, room, (usize)w * h);
+}
+/* The stretches of marks in each row, `least` pixels long or more: row (counted from firstRow), first and last pixel of each,
+ * three numbers a stretch. Answers how many. */
+i32 EXPORT(stretches)(const u8 *mask, i32 w, i32 rows, i32 firstRow, i32 least, i32 *out) {
+  i32 n = 0;
+  for (i32 y = 0; y < rows; y++, mask += w) {
+    i32 began = -1, x = 0;
+    for (; x + 15 < w; x += 16) {
+      u32 marks = ~wasm_i8x16_bitmask(wasm_i8x16_eq(wasm_v128_load(mask + x), wasm_i8x16_splat(0))) & 0xffff;
+      if (began < 0 ? !marks : marks == 0xffff) continue;
+      for (i32 at = 0; at < 16;) {   // (from one change to the next)
+        const u32 rest = (began < 0 ? marks : ~marks & 0xffff) >> at;
+        if (!rest) break;
+        at += __builtin_ctz(rest);
+        if (began < 0) began = x + at;
+        else { if (x + at - began >= least) { out[0] = firstRow + y; out[1] = began; out[2] = x + at - 1; out += 3; n++; } began = -1; }
+      }
+    }
+    for (; x < w; x++) {
+      if (mask[x] ? began >= 0 : began < 0) continue;
+      if (began < 0) began = x;
+      else { if (x - began >= least) { out[0] = firstRow + y; out[1] = began; out[2] = x - 1; out += 3; n++; } began = -1; }
+    }
+    if (began >= 0 && w - began >= least) { out[0] = firstRow + y; out[1] = began; out[2] = w - 1; out += 3; n++; }
+  }
+  return n;
+}
+
+/* ---- the small copy that is asked which way up a page is (score-engine.js, layoutScan) ---- */
+
+/* The copy's grays; 1 where it is colored (skin, wood, clips); and how many pixels there are of each shade. */
+void EXPORT(gray_and_tint)(const u8 *rgba, i32 count, u8 *g, u8 *tinted, u32 *shades) {
+  for (i32 i = 0; i < count; i++) {
+    const i32 r = rgba[i * 4], gg = rgba[i * 4 + 1], b = rgba[i * 4 + 2];
+    const i32 mx = r > gg ? (r > b ? r : b) : (gg > b ? gg : b), mn = r < gg ? (r < b ? r : b) : (gg < b ? gg : b);
+    g[i] = (r * 77 + gg * 150 + b * 29) >> 8; tinted[i] = (mx > 60) & ((mx - mn) * 100 > 22 * mx);
+  }
+  for (i32 i = 0; i < count; i++) shades[g[i]]++;
+}
+/* paperAround, asked at once whether it is over PAPER_AROUND_MIN: 1 where at least 2 in 5 of the pixels within r (at most 100) are
+ * as bright as `bright` or brighter. bright: the least whole shade that is. counts: w numbers. */
+void EXPORT(on_paper)(const u8 *g, i32 w, i32 h, i32 bright, i32 r, u16 *counts, u8 *out) {
+  for (i32 x = 0; x < w; x++) counts[x] = 0;
+  for (i32 y = -r; y < h; y++) {
+    if (y + r < h) { const u8 *row = g + (y + r) * w; for (i32 x = 0; x < w; x++) counts[x] += row[x] >= bright; }
+    if (y - r - 1 >= 0) { const u8 *row = g + (y - r - 1) * w; for (i32 x = 0; x < w; x++) counts[x] -= row[x] >= bright; }
+    if (y < 0) continue;
+    const i32 rows = (y + r + 1 < h ? y + r + 1 : h) - (y - r > 0 ? y - r : 0); i32 sum = 0; u8 *to = out + y * w;
+    for (i32 x = -r; x < w; x++) {
+      if (x + r < w) sum += counts[x + r];
+      if (x - r - 1 >= 0) sum -= counts[x - r - 1];
+      if (x >= 0) to[x] = 5 * sum >= 2 * rows * ((x + r + 1 < w ? x + r + 1 : w) - (x - r > 0 ? x - r : 0));
+    }
+  }
+}
+/* One row of its ink: darker than its paper, on paper, and not colored. */
+void EXPORT(paper_ink_row)(const u8 *g, const u8 *tinted, const u8 *onPaper, const float *paper, double least, double t, i32 w, u8 *out) {
+  for (i32 x = 0; x < w; x++) out[x] = (!tinted[x]) & onPaper[x] & (paper[x] > least) & (g[x] * 255 < t * paper[x]);
+}
+/* Each mark or the one below it... */
+void EXPORT(with_next_row)(const u8 *ink, i32 w, i32 h, u8 *out) {
+  for (i32 i = 0; i < w * (h - 1); i++) out[i] = ink[i] | ink[i + w];
+  __builtin_memcpy(out + w * (h - 1), ink + w * (h - 1), w);
+}
+/* ...and the ink that lies on a long line of those (in its row or the one above), but for stacks more than 3 deep, which are
+ * no staff lines. deep: w x h of room. */
+void EXPORT(thin_lines)(const u8 *ink, const u8 *lines, i32 w, i32 h, u8 *deep, u8 *out) {
+  for (i32 i = 0; i < w * h; i++) out[i] = ink[i] & (lines[i] | (i >= w ? lines[i - w] : 0));
+  __builtin_memset(deep, 0, (usize)w * h);
+  for (i32 y = 0; y + 3 < h; y++) {
+    const u8 *a = out + y * w, *b = a + w, *c = b + w, *d = c + w; u8 *p = deep + y * w, *q = p + w, *r = q + w, *s = r + w;
+    for (i32 x = 0; x < w; x++) { const u8 four = a[x] & b[x] & c[x] & d[x]; p[x] |= four; q[x] |= four; r[x] |= four; s[x] |= four; }
+  }
+  for (i32 i = 0; i < w * h; i++) out[i] &= deep[i] ^ 1;
+}
+
+/* ---- least squares (least-squares.js, solve) ---- */
+
+/* band = L Lt, in place, then `many` right sides answered together (sides: many numbers for each unknown). columns: room for
+ * count x (halfBand + 1). Each number is made by the same subtractions in the same order as in the JavaScript: there one number is
+ * finished at a time; here all the numbers a finished one is taken from have their turn at once. */
+void EXPORT(solve_band)(double *band, i32 count, i32 halfBand, double *columns, double *sides, i32 many) {
+  const i32 width = halfBand + 1;
+  for (i32 k = 0; k < count; k++) {
+    const i32 last = k + halfBand < count - 1 ? k + halfBand : count - 1; double *column = columns + k * width;   // column[i - k]: L at row i, column k
+    const double own = band[k * width + halfBand], root = __builtin_sqrt(own > 1e-12 ? own : 1e-12); column[0] = root;
+    for (i32 i = k + 1; i <= last; i++) column[i - k] = band[i * width + k - i + halfBand] / root;
+    for (i32 i = k + 1; i <= last; i++) {
+      double *row = band + i * width + k + 1 - i + halfBand; const double at = column[i - k]; const i32 n = i - k;   // (row[0]: column k + 1)
+      i32 j = 0; const v128_t here = wasm_f64x2_splat(at);
+      for (; j + 1 < n; j += 2) wasm_v128_store(row + j, wasm_f64x2_sub(wasm_v128_load(row + j), wasm_f64x2_mul(here, wasm_v128_load(column + 1 + j))));
+      for (; j < n; j++) row[j] -= at * column[1 + j];
+    }
+  }
+#define TAKE(to, from, at) { const v128_t by = wasm_f64x2_splat(at); i32 n = 0; \
+    for (; n + 1 < many; n += 2) wasm_v128_store((to) + n, wasm_f64x2_sub(wasm_v128_load((to) + n), wasm_f64x2_mul(by, wasm_v128_load((from) + n)))); \
+    for (; n < many; n++) (to)[n] -= at * (from)[n]; }
+  for (i32 k = 0; k < count; k++) {
+    const i32 last = k + halfBand < count - 1 ? k + halfBand : count - 1; double *here = sides + k * many; const double *column = columns + k * width;
+    for (i32 n = 0; n < many; n++) here[n] /= column[0];
+    for (i32 i = k + 1; i <= last; i++) TAKE(sides + i * many, here, column[i - k])
+  }
+  for (i32 i = count - 1; i >= 0; i--) {
+    const i32 last = i + halfBand < count - 1 ? i + halfBand : count - 1; double *here = sides + i * many; const double *column = columns + i * width;
+    for (i32 k = i + 1; k <= last; k++) TAKE(here, sides + k * many, column[k - i])
+    for (i32 n = 0; n < many; n++) here[n] /= column[0];
+  }
 }
 
 /* score-engine.js, prepare: the flat picture's grays, and which pixels are strongly colored. */
@@ -398,4 +588,10 @@ void EXPORT(trim_row)(const u16 *levels, const u8 *page, i32 w, i32 h, i32 y, i3
     best = fewest(best, 640 * (here - sure) / spread);
     const u8 shade = curve[most(-TRIM_FAR, best) + TRIM_FAR]; if (shade > out[x]) out[x] = shade;
   }
+}
+
+/* The same few sums, `rounds` times over, for the test log: how fast compiled work goes where it runs (cleaning-worker.js, paces). */
+i32 EXPORT(small_sums)(i32 rounds) {
+  u32 sum = 1; for (i32 round = 0; round < rounds; round++) sum = sum * 1103515245u + 12345u + (sum >> 16);
+  return (i32)sum;
 }

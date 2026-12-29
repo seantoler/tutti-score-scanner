@@ -395,3 +395,12 @@ Letters, small icons and lines printed in color keep their color (docs/TEST-RESU
 - **The eraser's size:** four dots, each as large as what it rubs out (8, 16, 28 and 40 pixels), in place of a second slider.
 - On a wide screen the slider and the tool's own row stand side by side.
 - **Two fingers no longer shake the page** (viewer and Edit page): its size is held until the fingers clearly spread or close, and then follows them evened out (`spreading` in `app/scanner/pinch-zoom.js`). Since Dec 29 it is held again as soon as they only move the page. docs/TEST-RESULTS.md has the numbers.
+
+## Quicker pages (Dec 29, 2026)
+
+Sean: a page still takes the Pixel 6 far longer than the iPad. Where the time goes, what holds the phone back and how other apps go about it is in docs/TEST-RESULTS.md ("why the Pixel 6 is slow"). Done now:
+
+- **The engine does the same work in less time**, for exactly the same pages. The inner loops that draw the page weigh four places at once (`color_row` and `gray_row` in `engine/compiled/passes.c`); growing, shrinking and taking apart masks, the small copy that tells which way up a page is, closing a tint over its strokes and the least-squares sums are done by the compiled routines too. Lists of numbers are sorted as numbers, and the lists for floods grow as needed instead of taking room for every pixel.
+- **Reading the photo:** it is laid on the canvas without smoothing, since it is drawn at its own size (`uprightPhoto` in `app/scanner/cleaning-worker.js`): the same pixels, sooner.
+- **The test log says more:** the small sums in JavaScript and in compiled code (are the cleaning worker's cores slow, or its JavaScript?), and how much of a look for the outline is the model's.
+- **The Android test build tries the flattening model three ways in turn**, photo by photo (`WAYS` in `FlattenerPlugin.kt`): four cores with equal shares, four cores with small shares, two cores. The log says which one a photo had. The quickest stays; the others go.

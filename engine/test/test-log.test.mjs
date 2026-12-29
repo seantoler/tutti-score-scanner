@@ -41,6 +41,10 @@ test('the model run by the device itself, and the drawing after it, are told apa
   const text = testLog({ piece, photos: [{ key: 'one', name: 'Photo 1.jpg', bytes: 2e6, width: 3072, height: 4080 }] });
   assert.match(text, /flattening model 1\.3 s on 4 processor cores, run by the device itself, drawing it flat 1\.7 s, engine 2\.4 s/);
   assert.match(text, /the device: battery saver on, heat 2 \(0 is cool, 6 the most\)/);
+  piece.pages[0].cleaning.phone.smallShares = true; piece.pages[0].taken = { ...taken, looks: { ...taken.looks, model: 12.3 } };
+  const more = testLog({ piece, photos: [{ key: 'one', name: 'Photo 1.jpg', bytes: 2e6 }] });
+  assert.match(more, /on 4 processor cores in small shares, run by the device itself/);
+  assert.match(more, /31 ms each \(12 of them the model\)/);
 });
 
 test('a page still waiting, one that failed, one without the model, and one from before the times', () => {
@@ -77,5 +81,6 @@ test('how fast the phone was going: the sums in the worker and in the app, its c
   assert.match(text, /the same small sums took 80 ms before the engine and 95 ms after it, and 41 ms in the app itself\r\n/);
   assert.match(text, /cores at 1803 of 1803, 1100 of 2802 \(held to 1826\) MHz, warmth 0\.91 \(1: it holds itself back\)\r\n/);
   assert.match(log({ paces: [80, 95], during: { pace: 41, clocks: [] } }), /95 ms after it, and 41 ms.*\r\n.*the phone doesn't say how fast its cores go\r\n/);
+  assert.match(log({ paces: [80, 95], compiledPaces: [35.2, 36.8] }), /95 ms after it \(compiled: 35 and 37 ms\)\r\n/);
   assert.doesNotMatch(log({}), /small sums/);
 });

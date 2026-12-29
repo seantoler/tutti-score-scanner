@@ -21,7 +21,7 @@
  *
  * Plain JavaScript, no dependencies; safe in a worker. Photos never leave the device.
  */
-import { surfaceSums } from './compiled-passes.js';
+import { surfaceSums, reached, LIGHTEST_NEAR, DARKEST_NEAR } from './compiled-passes.js';
 import { gridMapAt, columnMapAt } from './page-map.js';
 import { coloredStrokes } from './colored-strokes.js';
 import { stripedTints } from './striped-tints.js';
@@ -382,6 +382,8 @@ function closeOverStrokes(rgb, w, h, reach) {
   const plane = new Uint8Array(w * h), other = new Uint8Array(w * h);
   for (let c = 0; c < 3; c++) {
     for (let i = 0; i < w * h; i++) plane[i] = rgb[i * 3 + c];
+    const lightest = reached(plane, w, h, reach, LIGHTEST_NEAR), closed = lightest && reached(lightest, w, h, reach, DARKEST_NEAR);
+    if (closed) { for (let i = 0; i < w * h; i++) rgb[i * 3 + c] = closed[i]; continue; }
     extreme(plane, other, w, h, reach, true); extreme(other, plane, w, h, reach, true, true);
     extreme(plane, other, w, h, reach, false); extreme(other, plane, w, h, reach, false, true);
     for (let i = 0; i < w * h; i++) rgb[i * 3 + c] = plane[i];
