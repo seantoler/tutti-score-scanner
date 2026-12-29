@@ -17,7 +17,7 @@
 //   focusAt({ x, y })            focuses there (shares of the picture) for a moment; answers { worked }
 //   auto({ on })                 whether photos take themselves: then the page's outline fills with color before each one
 //   pages({ two })               whether both pages of an open book are looked for, each with its outline (Doop frame 7k), or one page
-//   looks()                      how the looking for the page goes: { perSecond, milliseconds, found }, or {} before the first
+//   looks()                      how the looking for the page goes: { perSecond, milliseconds, model (how many of them the model took), found }, or {} before the first
 //   stop()                       closes the camera, once the photos being taken are written
 //
 // What it tells the page (addListener):
@@ -328,7 +328,7 @@ class ScannerCameraPlugin : Plugin() {
     @PluginMethod
     fun looks(call: PluginCall) {
         val facts = looker?.facts ?: return call.resolve(JSObject())
-        call.resolve(JSObject().put("perSecond", facts.perSecond).put("milliseconds", facts.milliseconds).put("found", facts.found).put("turning", turning.speed.toDouble()))
+        call.resolve(JSObject().put("perSecond", facts.perSecond).put("milliseconds", facts.milliseconds).put("model", facts.model).put("found", facts.found).put("turning", turning.speed.toDouble()))
     }
 
     // (Android's own line between a phone and a tablet)

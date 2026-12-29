@@ -15,8 +15,8 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** What the looking came to lately, for the test build's line under the picture: looks a second, milliseconds for one, and whether a page is in view. */
-class LookFacts(val perSecond: Double, val milliseconds: Double, val found: Boolean)
+/** What the looking came to lately, for the test build's line under the picture and the test log: looks a second, milliseconds for one, how many of those the model took, and whether a page is in view. */
+class LookFacts(val perSecond: Double, val milliseconds: Double, val model: Double, val found: Boolean)
 
 /**
  * One look's answer: the outlines to show (shares of the upright picture: x, y, x, y …), one for each page looked for, null where
@@ -54,6 +54,8 @@ class PageLooker(
     // the last looks: when each ended and how long it took (elapsed milliseconds)
     private val ended = ArrayDeque<Long>()
     private val took = ArrayDeque<Long>()
+    private val modelTook = ArrayDeque<Double>()
+    private var modelNow = 0.0   // milliseconds the model has taken in this look
     @Volatile var facts: LookFacts? = null
         private set
 
@@ -89,6 +91,7 @@ class PageLooker(
 
     private fun look(frame: ImageProxy) {
         val began = SystemClock.elapsedRealtime()
+        modelNow = 0.0
         // A frame that had to wait for the last look to end is older than it seems: its own stamp says by how much.
         val stamp = frame.imageInfo.timestamp / 1e9
         clocksApart = minOf(clocksApart, System.nanoTime() / 1e9 - stamp)
@@ -111,7 +114,7 @@ class PageLooker(
             keeper = PageKeeper(reader.width, reader.height)
             follower = OutlineFollower(reader.width, reader.height)
         }
-        val found = corners.look()
+        val found = asked(corners)
         val seen = keeper?.next(reader.gray, if (found.sure >= SURE) found.corners else null, stamp)
         val shown = follower?.next(seen, stamp)
         val waits = auto.next(reader.gray, reader.width, reader.height, seen, stamp, turning(), inFocus())
@@ -127,7 +130,7 @@ class PageLooker(
         // (two pages side by side need a wide picture)
         if (!both.isWide(frame.width, frame.height, turn, held)) return Look(listOf(null, null), across, down, stamp + clocksApart, SIDEWAYS, 0f)
         val seen = both.look(plane.buffer, plane.rowStride, frame.width, frame.height, turn, held, stamp, corners.picture) {
-            corners.look().let { found -> found.corners.takeIf { found.sure >= SURE } }
+            asked(corners).let { found -> found.corners.takeIf { found.sure >= SURE } }
         }
         val waits = auto.next(both.gray, both.width, both.height, seen.sheet, stamp, turning(), inFocus())
         // (a page that has its photo already, or is being turned, isn't asked to be lined up)
@@ -135,13 +138,19 @@ class PageLooker(
         else Look(seen.shown, across, down, stamp + clocksApart, FOLD, 0f)
     }
 
+    private fun asked(corners: PageCorners): FoundCorners {
+        val began = System.nanoTime()
+        return corners.look().also { modelNow += (System.nanoTime() - began) / 1e6 }
+    }
+
     private fun count(began: Long, found: Boolean) {
         val now = SystemClock.elapsedRealtime()
         ended.addLast(now)
         took.addLast(now - began)
-        while (ended.size > LOOKS_KEPT) { ended.removeFirst(); took.removeFirst() }
+        modelTook.addLast(modelNow)
+        while (ended.size > LOOKS_KEPT) { ended.removeFirst(); took.removeFirst(); modelTook.removeFirst() }
         val seconds = (ended.last() - ended.first()) / 1000.0
-        facts = LookFacts(if (seconds > 0) (ended.size - 1) / seconds else 0.0, took.average(), found)
+        facts = LookFacts(if (seconds > 0) (ended.size - 1) / seconds else 0.0, took.average(), modelTook.average(), found)
     }
 
     /** Called on the looking thread, once the camera has stopped. */

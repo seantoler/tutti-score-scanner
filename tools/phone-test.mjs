@@ -420,8 +420,12 @@ const FLATTEN = `(async () => {
   for (let i = 0; i < picture.length; i += 1) mirror[i] = picture[i - (i % width) + width - 1 - (i % width)];
   const bytes = new Uint8Array(picture.buffer); let text = '';
   for (let i = 0; i < bytes.length; i += 24576) text += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
-  const { answers, cores, milliseconds } = await window.Capacitor.nativePromise('Flattener', 'run', { input: text });
-  const native = new Float32Array(Uint8Array.from(atob(answers), (letter) => letter.charCodeAt(0)).buffer);
+  // (three times: the test build spreads the model's work over the cores another way each time)
+  const ways = [];
+  for (let way = 0; way < 3; way += 1) {
+    const { answers, cores, smallShares, milliseconds } = await window.Capacitor.nativePromise('Flattener', 'run', { input: text });
+    ways.push({ native: new Float32Array(Uint8Array.from(atob(answers), (letter) => letter.charCodeAt(0)).buffer), way: cores + (smallShares ? ' in small shares' : ''), milliseconds });
+  }
   const folder = new URL('/app/vendor/onnxruntime/', location.href);
   const runtime = await import(new URL('ort.wasm.min.mjs', folder).href);
   runtime.env.wasm.wasmPaths = folder.href; runtime.env.wasm.numThreads = 1;
@@ -430,15 +434,15 @@ const FLATTEN = `(async () => {
   const began = performance.now(); let apart = 0, spread = 0;
   for (const [turn, shown] of [picture, mirror].entries()) {
     const answer = (await session.run({ [session.inputNames[0]]: new runtime.Tensor('float32', shown, [1, 3, height, width]) }))[session.outputNames[0]].data;
-    for (let i = 0; i < answer.length; i += 1) { apart = Math.max(apart, Math.abs(answer[i] - native[turn * answer.length + i])); spread = Math.max(spread, Math.abs(answer[i])); }
+    for (let i = 0; i < answer.length; i += 1) { for (const { native } of ways) apart = Math.max(apart, Math.abs(answer[i] - native[turn * answer.length + i])); spread = Math.max(spread, Math.abs(answer[i])); }
   }
-  return { count: native.length, apart, spread, cores, milliseconds, inWebView: Math.round(performance.now() - began) };
+  return { counts: ways.map(({ native }) => native.length), apart, spread, ways: ways.map(({ way, milliseconds }) => [way, milliseconds]), inWebView: Math.round(performance.now() - began) };
 })()`;
 
 async function tryTheFlattener() {
   const found = await inPage(FLATTEN);
   // (1 is half the picture's width: 0.001 of that is a quarter of a pixel of the model's small picture)
-  check('the flattening model runs on the phone itself, and answers as it does in the web view', found && found.count === 5580 && found.spread > 0.3 && found.apart < 0.001, JSON.stringify(found));
+  check('the flattening model runs on the phone itself, and answers as it does in the web view', found && found.counts.every((count) => count === 5580) && new Set(found.ways.map(([way]) => way)).size === 3 && found.spread > 0.3 && found.apart < 0.001, JSON.stringify(found));
   const ready = await inPage(`window.Capacitor.nativePromise('Flattener', 'warm')`);
   check('the phone says whether it has room to clean two photos at once, and how fast it goes', Boolean(ready) && typeof ready.roomForTwo === 'boolean' && ready.pace > 0 && Array.isArray(ready.clocks), JSON.stringify(ready));
 }

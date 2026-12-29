@@ -2026,3 +2026,34 @@ Sean tried the change above on the Pixel 6: better, but now and then the page st
 - **A flash:** for a single frame the page was 1.7 times as large instead of 2.1, and grew to 2.4 right after. The phone had told one place of the fingers that can't be. Such a leap now counts only once a second report agrees.
 
 **Now** the way the fingers go counts too: the size changes only when they spread or close by at least 0.6 pixels for each pixel they go, and it is held again as soon as they only move the page. Played through it, all the movements of both recordings in which only the page moved leave the size alone, for fingers 90, 150 and 260 pixels apart; the pinch at the end still works. Pinches in 0.4 to 6 s, with the thumb held still, or moving the page meanwhile, all change the size, without a jump.
+
+## Dec 29, 2026: why the Pixel 6 is slow, and quicker pages
+
+Sean: the iPad cleans a page in 5 s, the Pixel 6, a year older, in 9 to 30. What holds it back, and how do other apps manage?
+
+**1. While a camera is on, the Pixel holds its cores back on purpose.** Google's own settings for the Pixel 6 (`powerhint-raven-mainline.json` in Android's source, the hints CAMERA_STREAMING_LOW to _EXTREME) hold the three kinds of core to 1401, 1491 and 1826 MHz for as long as any app's camera runs. Those are the very numbers in Sean's logs ("held to 1401 … 1491 … 1826"), from the first photo on, with the phone still cool. The two fast cores then go at 65 in 100 of their speed, the middle ones at 66, the small ones at 78, and the camera and the outline need them too. No app can lift this.
+
+**2. After that comes heat.** In the later photos of a session the same cores were held to 851 to 1582 MHz with the camera closed.
+
+**3. The processor itself.** One core of the Pixel's does a little over half of what one of the iPad's M2 does (Geekbench 6: about 1,200 to 1,500 against 2,600), and all of them together about a third.
+
+**4. Perhaps the cleaning worker doesn't get the fast cores, or its JavaScript is slow.** The same small sums take the worker 3 to 4 times as long as the app itself at the same moment (94 against 31 ms at best). On the test computer both take the same time, and for the Pixel's kind of processor the code made of the JavaScript is as short as it can be. Android's rules for the Pixel 6 (`init.gs101.rc`) leave the two fast cores to the app in front. The engine as a whole is not three times too slow, so this isn't settled. The log now has the sums twice, in JavaScript and in compiled code: slow at both means slow cores, slow at the first alone means the web view's JavaScript.
+
+**Other apps** do much less to a page, and most of it on the graphics chip. vFlat runs one small model there with TensorFlow Lite, which more than halved its time, and shows the flattened page live. Dropbox looks for the page in pictures of 200 × 200 pixels and got its slowest step from 300 to 500 ms down to 10 to 25 by leaving the pixel work to the phone's own routines. Ours finds every staff line, solves the page as a whole and draws it again from the full photo. The graphics chip was tried for our model (pull request #109) and was no gain on the Pixel.
+
+**The engine now does the same work in less time.** Seconds on the test computer, without the model, the best of six runs:
+
+| Photo | Before | Now |
+| --- | --- | --- |
+| All To Us p. 3 | 5.6 | 4.7 |
+| Vocal book (speed test 3, photo 5) | 6.0 | 5.1 |
+| Vocal book (speed test 3, photo 1) | 6.0 | 5.4 |
+| Primer, one page (#109, photo 5) | 8.1 | 6.5 |
+| Primer, both pages (#111, photo 1) | 19.7 | 12.9 |
+| Primer, both pages (#111, photo 3) | 12.3 | 10.4 |
+
+Pages with printed color gain the most. SAME_LINE
+
+In the browser, reading a photo took 0.7 s instead of 1.2 there (one photo, two runs each).
+
+**Not measured: the Pixel 6.** By its best times (reading 1.7 s, model 1.5, drawing it flat 1.0, engine 5.0) a page might go from 9.3 s to between 7 and 8 with the camera closed and the phone cool. With the camera open it stays far from the mark of 8 s, for the first reason above.

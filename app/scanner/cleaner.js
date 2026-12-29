@@ -128,8 +128,8 @@ export function createCleaner(host) {
       if (message.type === 'flatten') {
         // the flattening model, run by the host (host-contract.js, flattenWith)
         host.flattenWith(message.input).then(
-          ({ answers: found, cores, powerSaver, heat }) => {
-            worker.postMessage({ type: 'flattened', job: message.job, answers: found, cores, phone: { powerSaver, heat } });
+          ({ answers: found, cores, smallShares, powerSaver, heat }) => {
+            worker.postMessage({ type: 'flattened', job: message.job, answers: found, cores, phone: { powerSaver, heat, smallShares } });
             askHowThePhoneIs(waiter);
           },
           (error) => worker.postMessage({ type: 'flattened', job: message.job, problem: String((error && error.message) || error) }),
