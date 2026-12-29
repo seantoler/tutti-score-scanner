@@ -5,7 +5,11 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { SOURCE_FINGERPRINT } from '../src/compiled-code.js';
-import { plainOnly, below, toned } from '../src/compiled-passes.js';
+import { plainOnly, below, toned, reached, smallCopyLines, smallSums, LIGHTEST_NEAR, DARKEST_NEAR } from '../src/compiled-passes.js';
+import { dilateMask, erodeMask, components, either, pile } from '../src/pixel-passes.js';
+import { grow, shrink } from '../src/cell-shapes.js';
+import { leastSquares } from '../src/least-squares.js';
+import { findWordLines } from '../src/word-lines.js';
 import { columnMap, gridMap } from '../src/page-map.js';
 import { drawOnce, grayOf } from '../src/render.js';
 import { modelFlatten, MODEL_INPUT } from '../src/model-flatten.js';
@@ -13,7 +17,7 @@ import { photoAsFlat } from '../src/sheet-model.js';
 import { correctedMap } from '../src/solve-page.js';
 import { leanIn } from '../src/letter-lean.js';
 import { smoothPaper } from '../src/color-layer.js';
-import { processImage } from '../src/score-engine.js';
+import { processImage, detectLayout } from '../src/score-engine.js';
 import { fakePhoto } from './fake-music.mjs';
 
 const [GRID_WIDTH, GRID_HEIGHT] = MODEL_INPUT.grid;
@@ -109,6 +113,71 @@ test('grays, masks, tones and the paper\'s smooth surface', () => {
   for (let i = 0; i < 90 * 120; i++) { for (let c = 0; c < 3; c++) cells.rgb[i * 3 + c] = 200 + 30 * Math.sin((i % 90) / 60) - 10 * c - (next() < 0.1 ? 120 : 6 * next()); cells.off[i] = next() < 0.05 ? 1 : 0; }
   const [paper, paperPlainly] = bothWays(() => smoothPaper(cells)); assert.deepEqual(paper.tone, paperPlainly.tone);
   for (let k = 0; k < 40; k++) { const x = next() * 90, y = next() * 120; assert.equal(paper.at(x, y), paperPlainly.at(x, y)); }
+});
+
+// Masks of every kind: empty, full, a few marks, crowded, with marks in the corners and along the edges.
+function masks(w, h, seed) {
+  const next = chance(seed), made = [new Uint8Array(w * h), new Uint8Array(w * h).fill(1)];
+  for (const share of [0.0005, 0.03, 0.5, 0.97]) made.push(Uint8Array.from({ length: w * h }, () => (next() < share ? 1 : 0)));
+  const boxes = new Uint8Array(w * h);
+  for (let k = 0; k < 14; k++) { const x0 = next() * w | 0, y0 = next() * h | 0, bw = 1 + next() * 40 | 0, bh = 1 + next() * 40 | 0; for (let y = y0; y < Math.min(h, y0 + bh); y++) for (let x = x0; x < Math.min(w, x0 + bw); x++) boxes[y * w + x] = 1; }
+  boxes[0] = boxes[w - 1] = boxes[w * h - 1] = boxes[w * (h - 1)] = 1; made.push(boxes);
+  return made;
+}
+
+test('masks grown, shrunk and taken apart, of every size and shape', () => {
+  for (const [w, h, seed] of [[1, 1, 1], [5, 90, 2], [16, 16, 3], [97, 41, 4], [131, 77, 5]]) for (const [kind, mask] of masks(w, h, seed).entries()) {
+    for (const r of [1, 2, 4, 5, 22, 75]) for (const [name, work] of Object.entries({ dilateMask, erodeMask, grow, shrink })) {
+      const [quick, plain] = bothWays(() => work(mask, w, h, r)); same(quick, plain, `${name} by ${r}, mask ${kind}, ${w} x ${h}`);
+    }
+    const [quick, plain] = bothWays(() => components(mask, w, h)); same(quick.lab, plain.lab, `marks of mask ${kind}, ${w} x ${h}`); assert.deepEqual([quick.areas, quick.boxes, quick.n], [plain.areas, plain.boxes, plain.n]);
+  }
+});
+
+test('the lightest and the darkest shade nearby', () => {
+  const w = 61, h = 47, next = chance(11), shades = Uint8Array.from({ length: w * h }, () => next() * 256);
+  for (const r of [1, 3, 4, 9]) for (const kind of [LIGHTEST_NEAR, DARKEST_NEAR]) {
+    const plain = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      let best = kind === LIGHTEST_NEAR ? 0 : 255;
+      for (let yy = Math.max(0, y - r); yy <= Math.min(h - 1, y + r); yy++) for (let xx = Math.max(0, x - r); xx <= Math.min(w - 1, x + r); xx++) best = Math[kind === LIGHTEST_NEAR ? 'max' : 'min'](best, shades[yy * w + xx]);
+      plain[y * w + x] = best;
+    }
+    same(reached(shades, w, h, r, kind), plain, `within ${r}`);
+  }
+});
+
+test('two masks put together, wherever they lie in memory, and a pile that grows', () => {
+  const next = chance(12), all = Uint8Array.from({ length: 260 }, () => (next() < 0.4 ? 1 : 0));
+  for (const start of [0, 1, 3]) { const a = all.subarray(0, 103), b = all.subarray(130 + start, 233 + start), both = either(a, b); assert.deepEqual([...both], [...a].map((mark, i) => mark | b[i])); }
+  const found = pile(); for (let i = 0; i < 40000; i++) found.add(3 * i);
+  assert.equal(found.size, 40000); assert.equal(found.list[39999], 119997); assert.equal(found.list[5], 15);
+});
+
+test('least squares: the same answers to the last digit', () => {
+  const next = chance(13);
+  for (const [count, halfBand, extras] of [[1, 0, 0], [40, 2, 0], [90, 10, 1], [150, 37, 6]]) {
+    const made = () => {
+      const system = leastSquares(count, halfBand, extras); let turn = 0;
+      for (const [i, j, a, b, value, weight] of wishes) { const extra = extras && turn++ % 3 === 0 ? turn % extras : -1; system.add(i === j ? [i, a] : [i, a, j, b], value, weight, extra, extra < 0 ? 0 : -1); }
+      for (let k = 1; k < extras; k++) system.tie(k - 1, k, 0.3);
+      return system.solve();
+    };
+    const wishes = Array.from({ length: count * 6 }, (_, k) => { const i = k < count ? k : next() * count | 0; return [i, Math.max(0, i - (next() * (halfBand + 1) | 0)), next() * 2 - 0.5, next() - 0.5, next() * 9 - 4, 0.2 + next()]; });
+    const [quick, plain] = bothWays(made); same(quick.main, plain.main, `${count} unknowns`); same(quick.extras, plain.extras, `${extras} extras`);
+  }
+});
+
+test('which way up a photo is, asked of a small copy; its lines of words; the test log\'s sums', () => {
+  const made = fakePhoto(), [rgba, w, h] = [made.rgba || made.data, made.w || made.width, made.h || made.height];
+  const sw = w >> 1, sh = h >> 1, small = new Uint8ClampedArray(sw * sh * 4); for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) for (let c = 0; c < 4; c++) small[(y * sw + x) * 4 + c] = rgba[(2 * y * w + 2 * x) * 4 + c];
+  for (const [copy, cw, ch] of [[small, sw, sh], [photo(233, 181, 14), 233, 181]]) {
+    const [quick, plain] = bothWays(() => detectLayout(copy, cw, ch)); assert.deepEqual(quick, plain);
+    const lines = smallCopyLines(copy, cw, ch, 215); assert.ok(lines && lines.ink.length === cw * ch);
+  }
+  const gray = grayOf(small, sw, sh), [quick, plain] = bothWays(() => findWordLines(gray, sw, sh, [], 9).map(({ footAt, ...line }) => ({ ...line, feetSeen: [footAt(line.left ?? 40), footAt(120)] }))); assert.deepEqual(quick, plain);
+  let sum = 1; for (let round = 0; round < 1000; round++) sum = (Math.imul(sum, 1103515245) + 12345 + (sum >>> 16)) | 0;
+  assert.equal(smallSums(1000), sum);
 });
 
 test('whole pages: a photo cleaned by the engine alone, and one through the model\'s flat copy', async () => {

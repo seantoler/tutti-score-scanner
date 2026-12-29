@@ -80,9 +80,9 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
   const box = { x0: Math.max(0, Math.floor(print.x0 / SMALL)), y0: Math.max(0, Math.floor(print.y0 / SMALL)), x1: Math.min(sw - 1, Math.ceil(print.x1 / SMALL)), y1: Math.min(sh - 1, Math.ceil(print.y1 / SMALL)) };
   if (box.x1 - box.x0 < 20 || box.y1 - box.y0 < 20) return { top: null, bottom: null, left: null, right: null };
   // the paper's brightness: a bright share of what lies within the print (paper between the notes)
-  const inside = [];
-  for (let y = box.y0; y <= box.y1; y += 3) for (let x = box.x0; x <= box.x1; x += 3) inside.push(small[y * sw + x]);
-  inside.sort((a, b) => a - b);
+  const inside = new Float32Array(Math.ceil((box.y1 - box.y0 + 1) / 3) * Math.ceil((box.x1 - box.x0 + 1) / 3)); let count = 0;
+  for (let y = box.y0; y <= box.y1; y += 3) for (let x = box.x0; x <= box.x1; x += 3) inside[count++] = small[y * sw + x];
+  inside.sort();
   const paper = inside[Math.floor(0.85 * inside.length)];
   // one scan: the brightness along a line outward from the print (smoothed over five small pixels), and what it meets
   const scan = (valueAt, start, end, across) => {
@@ -145,8 +145,8 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
       const from = close ? Math.round(outline[name]((y0 + y1) / 2)) + outward * (3 - CREASE_SIDE) : name === 'left' ? box.x0 - 3 : box.x1 + 3, profile = [];
       for (let d = 0; d <= reach; d++) {
         const x = from + outward * d; if (x < 0 || x >= sw) break;
-        const column = []; for (let y = y0; y < y1; y++) column.push(small[y * sw + x]);
-        column.sort((a, b) => a - b); profile.push(column[column.length >> 1] / paper);
+        const column = new Float32Array(y1 - y0); for (let y = y0; y < y1; y++) column[y - y0] = small[y * sw + x];
+        profile.push(column.sort()[column.length >> 1] / paper);
       }
       for (let d = CREASE_SIDE; d < profile.length - CREASE_SIDE; d++) {
         const before = profile[d - CREASE_SIDE], after = profile[d + CREASE_SIDE], here = profile[d];

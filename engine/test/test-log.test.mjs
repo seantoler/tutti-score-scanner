@@ -77,5 +77,6 @@ test('how fast the phone was going: the sums in the worker and in the app, its c
   assert.match(text, /the same small sums took 80 ms before the engine and 95 ms after it, and 41 ms in the app itself\r\n/);
   assert.match(text, /cores at 1803 of 1803, 1100 of 2802 \(held to 1826\) MHz, warmth 0\.91 \(1: it holds itself back\)\r\n/);
   assert.match(log({ paces: [80, 95], during: { pace: 41, clocks: [] } }), /95 ms after it, and 41 ms.*\r\n.*the phone doesn't say how fast its cores go\r\n/);
+  assert.match(log({ paces: [80, 95], compiledPaces: [35.2, 36.8] }), /95 ms after it \(compiled: 35 and 37 ms\)\r\n/);
   assert.doesNotMatch(log({}), /small sums/);
 });

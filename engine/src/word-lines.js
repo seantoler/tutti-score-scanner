@@ -20,6 +20,7 @@
  * Plain JavaScript, no dependencies; safe in a worker.
  */
 import { footCurve } from './foot-curve.js';
+import { below, eachStretch } from './compiled-passes.js';
 
 const INK = 140;               // a pixel darker than this is print (darker than for staff lines: light tints are left out)
 const SHORTEST = 0.3;          // staff spaces: a letter is at least this tall (a dot, a hyphen, a dash is not a letter)...
@@ -66,18 +67,22 @@ function lettersOn(page, pageW, pageH, staves, space) {
   const parent = [], box = [];   // box: [left, top, right, bottom, ink, musical]
   const find = a => { while (parent[a] !== a) { parent[a] = parent[parent[a]]; a = parent[a]; } return a; };
   const join = (a, b) => { a = find(a); b = find(b); if (a !== b) parent[b] = a; };
-  let above = [];   // the runs of the row above: [first, last, label]
-  for (let y = 0; y < pageH; y++) {
-    const row = [], o = y * pageW;
+  let above = [], row = [], rowNow = -1, next = 0;   // the runs of the row above, and of this one: [first, last, label]; next: the first above that reaches this far along
+  const add = (y, x, last) => {
+    if (y !== rowNow) { above = rowNow === y - 1 ? row : []; row = []; rowNow = y; next = 0; }
+    const label = parent.length; parent.push(label); box.push([x, y, last, y, last - x + 1, 0]);
+    for (let c = x >> 3; c <= last >> 3; c++) if (music[y * cols + c]) { box[label][5] = 1; break; }
+    while (next < above.length && above[next][1] < x - 1) next++;
+    for (let k = next; k < above.length && above[k][0] <= last + 1; k++) join(above[k][2], label);
+    row.push([x, last, label]);
+  };
+  if (!eachStretch(below(page, INK), pageW, pageH, 1, add)) for (let y = 0; y < pageH; y++) {
+    const o = y * pageW;
     for (let x = 0; x < pageW; x++) {
       if (page[o + x] >= INK) continue;
       let last = x; while (last + 1 < pageW && page[o + last + 1] < INK) last++;
-      const label = parent.length; parent.push(label); box.push([x, y, last, y, last - x + 1, 0]);
-      for (let c = x >> 3; c <= last >> 3; c++) if (music[y * cols + c]) { box[label][5] = 1; break; }
-      for (const [first, end, other] of above) if (first <= last + 1 && end >= x - 1) join(other, label);
-      row.push([x, last, label]); x = last;
+      add(y, x, last); x = last;
     }
-    above = row;
   }
   // every run's box and ink, gathered into its shape's
   const shapes = new Map();

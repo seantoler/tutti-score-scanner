@@ -2,6 +2,7 @@
  * they can be. Used to work out how far to move the print (solve-page.js) and to follow the feet of a line of words
  * (foot-curve.js). Plain JavaScript, no dependencies; safe in a worker.
  */
+import { solvedBand } from './compiled-passes.js';
 
 /* Least squares, solved exactly. Each wish is an equation: a few unknowns times factors should add up to a
  * value. The main unknowns are each tied only to unknowns near them in number (within `halfBand`), so the sums
@@ -35,7 +36,8 @@ export function leastSquares(count, halfBand, extraCount = 0) {
       own[first][first] += w2; own[second][second] += w2; own[first][second] -= w2; own[second][first] -= w2;
     },
     solve() {   // -> { main, extras }
-      for (let i = 0; i < count; i++) {   // band = L Lt, in place
+      const quick = solvedBand(band, count, halfBand, [right, ...ties]);   // (the compiled routines: the same numbers)
+      if (!quick) for (let i = 0; i < count; i++) {   // band = L Lt, in place
         const first = Math.max(0, i - halfBand), rowI = i * width - i + halfBand;
         for (let j = first; j <= i; j++) {
           const rowJ = j * width - j + halfBand; let sum = band[rowI + j];
@@ -56,9 +58,9 @@ export function leastSquares(count, halfBand, extraCount = 0) {
         }
         return vector;
       };
-      const main = solveBand(Float64Array.from(right));
+      const main = quick ? quick[0] : solveBand(Float64Array.from(right));
       if (!extraCount) return { main, extras: new Float64Array(0) };
-      const answers = ties.map(tie => solveBand(Float64Array.from(tie)));
+      const answers = quick ? quick.slice(1) : ties.map(tie => solveBand(Float64Array.from(tie)));
       // the extras' own small system: (own - ties . answers) extras = rightExtra - ties . main
       const small = Array.from({ length: extraCount }, () => new Float64Array(extraCount)), rhs = new Float64Array(extraCount);
       for (let a = 0; a < extraCount; a++) {

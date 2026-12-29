@@ -6,8 +6,12 @@
  * every result is the same, number for number, as the plain way gave (test/pixel-passes.test.mjs keeps the
  * plain way and compares). Nothing in a page changes; only the wait does.
  *
+ * The heaviest of them are done by the compiled routines where those can be used (compiled-passes.js); what stands here is then
+ * the reference and the fallback.
+ *
  * Plain JavaScript, no dependencies; safe in a worker.
  */
+import { reached, eachStretch, GROWN, SHRUNK } from './compiled-passes.js';
 
 /* Grows a mask: a pixel of the result is 1 when any pixel of `m` (w x h, anything but 0 counts) lies within r
  * pixels of it across and r pixels down, a square of side 2r + 1.
@@ -17,6 +21,7 @@
  * pixel is settled by remembering where the last marked pixel was, with no adding and taking away.
  */
 export function dilateMask(m, w, h, r) {
+  const quick = reached(m, w, h, r, GROWN); if (quick) return quick;
   const out = new Uint8Array(w * h);
   // Where each row's first and last marked pixels are, and the rows and columns that hold any at all.
   const first = new Int32Array(h), last = new Int32Array(h);
@@ -68,6 +73,22 @@ export function dilateMask(m, w, h, r) {
     }
   }
   return out;
+}
+
+/* Two masks of the same size put together: what is marked (1) in one or the other. (Four pixels at a time.) */
+export function either(a, b) {
+  const out = a.slice();
+  if (b.byteOffset % 4 === 0) { const all = new Uint32Array(out.buffer, 0, out.length >> 2), more = new Uint32Array(b.buffer, b.byteOffset, b.length >> 2); for (let i = 0; i < all.length; i++) all[i] |= more[i]; }
+  for (let i = b.byteOffset % 4 === 0 ? out.length & ~3 : 0; i < out.length; i++) out[i] |= b[i];
+  return out;
+}
+
+/* A pile of whole numbers that grows as it fills (a flood's pixels): list, how many are on it (size), add. */
+export function pile() {
+  return {
+    list: new Int32Array(1 << 14), size: 0,
+    add(i) { if (this.size === this.list.length) { const more = new Int32Array(2 * this.size); more.set(this.list); this.list = more; } this.list[this.size++] = i; },
+  };
 }
 
 /* A picture shrunk s times each way, each pixel of the result the brightest of the s x s block it stands for
@@ -171,6 +192,7 @@ function spreadRow(M, row, into, w) {
  * pixels long enough to leave something are gone over, and print has few of them.
  */
 export function erodeMask(m, w, h, r) {
+  const quick = reached(m, w, h, r, SHRUNK); if (quick) return quick;
   const out = new Uint8Array(w * h), across = new Uint8Array(w * h), rowHolds = new Uint8Array(h);
   // across: what is left of each row's stretches
   for (let y = 0; y < h; y++) {
@@ -206,19 +228,22 @@ export function components(m, w, h) {
   const grow = a => { const b = new Int32Array(room); b.set(a); return b; };
   // a stretch stands for the earliest stretch it is joined to
   const first = k => { while (parent[k] !== k) { parent[k] = parent[parent[k]]; k = parent[k]; } return k; };
-  let above = 0, aboveEnd = 0;   // the stretches of the row above: above up to (not including) aboveEnd
-  for (let y = 0; y < h; y++) {
-    const o = y * w, start = count; let next = above;
+  let above = 0, aboveEnd = 0, start = 0, next = 0, rowNow = -1;   // the stretches of the row above: above up to (not including) aboveEnd; those of this row from start on
+  const add = (y, x, last) => {
+    if (y !== rowNow) { above = rowNow === y - 1 ? start : count; aboveEnd = count; start = count; next = above; rowNow = y; }
+    if (count === room) { room *= 2; from = grow(from); to = grow(to); rowOf = grow(rowOf); parent = grow(parent); }
+    from[count] = x; to[count] = last; rowOf[count] = y; parent[count] = count;
+    while (next < aboveEnd && to[next] < x - 1) next++;
+    for (let k = next; k < aboveEnd && from[k] <= last + 1; k++) { const a = first(k), b = first(count); if (a < b) parent[b] = a; else parent[a] = b; }
+    count++;
+  };
+  if (!eachStretch(m, w, h, 1, add)) for (let y = 0; y < h; y++) {
+    const o = y * w;
     for (let x = 0; x < w; x++) {
       if (!m[o + x]) continue;
       let end = x + 1; while (end < w && m[o + end]) end++;
-      if (count === room) { room *= 2; from = grow(from); to = grow(to); rowOf = grow(rowOf); parent = grow(parent); }
-      from[count] = x; to[count] = end - 1; rowOf[count] = y; parent[count] = count;
-      while (next < aboveEnd && to[next] < x - 1) next++;
-      for (let k = next; k < aboveEnd && from[k] <= end; k++) { const a = first(k), b = first(count); if (a < b) parent[b] = a; else parent[a] = b; }
-      count++; x = end;
+      add(y, x, end - 1); x = end;
     }
-    above = start; aboveEnd = count;
   }
   const lab = new Int32Array(w * h), number = new Int32Array(count), areas = [0], boxes = [null]; let n = 0;
   for (let k = 0; k < count; k++) {

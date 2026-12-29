@@ -86,13 +86,13 @@ export function drawInGray({ photo, toPhoto, toFlat, flat }) {
   for (let y0 = 0; y0 < pageH; y0 += BAND) {
     const rows = Math.min(BAND, pageH - y0), cells = rows * cols, from = y0 * cols;
     const [least, most] = spanOf(toFlat.fy, from, from + cells), [flatRow, flatRows] = rowsFor(least, most, h), [photoRow, photoCount] = photoRows(toPhoto, flatRow, flatRow + flatRows - 1);
-    const [columns, px, py, fx, fy, outAt, badAt, clipAt, junk, clips, gray] = room(run, [cols * 4, lattice * 4, lattice * 4, cells * 4, cells * 4, rows * pageW, rows * pageW, rows * pageW, flatRows * w, flatRows * w, photoCount * photo.w]);
+    const [columns, px, py, xs, ys, fx, fy, outAt, badAt, clipAt, junk, clips, gray] = room(run, [cols * 4, lattice * 4, lattice * 4, pageW * 4, pageW * 4, cells * 4, cells * 4, rows * pageW, rows * pageW, rows * pageW, flatRows * w, flatRows * w, photoCount * photo.w]);
     if (y0 === 0) { new Int32Array(run.memory.buffer, columns, cols).set(toFlat.columns); floatsAt(run, px, lattice).set(toPhoto.px); floatsAt(run, py, lattice).set(toPhoto.py); }
     floatsAt(run, fx, cells).set(toFlat.fx.subarray(from, from + cells)); floatsAt(run, fy, cells).set(toFlat.fy.subarray(from, from + cells));
     bytesAt(run, junk, flatRows * w).set(flat.junk.subarray(flatRow * w, (flatRow + flatRows) * w)); bytesAt(run, clips, flatRows * w).set(flat.clips.subarray(flatRow * w, (flatRow + flatRows) * w));
     bytesAt(run, gray, photoCount * photo.w).set(photo.gray.subarray(photoRow * photo.w, (photoRow + photoCount) * photo.w));
     for (let k = 0; k < rows; k++) run.gray_row(columns, cols, toFlat.step, fx + k * cols * 4, fy + k * cols * 4, pageW, px, py, toPhoto.step, toPhoto.same ? 0 : toPhoto.cols, toPhoto.rows,
-      junk, clips, flatRow, w, h, flat.cutTop, flat.cutBot, gray, photoRow, photo.w, photo.h, outAt + k * pageW, badAt + k * pageW, clipAt + k * pageW);
+      junk, clips, flatRow, w, h, flat.cutTop, flat.cutBot, gray, photoRow, photo.w, photo.h, outAt + k * pageW, badAt + k * pageW, clipAt + k * pageW, xs, ys);
     out.set(bytesAt(run, outAt, rows * pageW), y0 * pageW); bad.set(bytesAt(run, badAt, rows * pageW), y0 * pageW); clipOut.set(bytesAt(run, clipAt, rows * pageW), y0 * pageW);
   }
   return { out, bad, clipOut };
@@ -173,6 +173,29 @@ export function below(v, limit) {
   return out;
 }
 
+export const GROWN = 0, SHRUNK = 1, LIGHTEST_NEAR = 2, DARKEST_NEAR = 3;
+/** A mask grown by r pixels each way (GROWN: dilateMask, pixel-passes.js) or shrunk (SHRUNK: erodeMask), or a picture's lightest or
+ * darkest shade within r pixels (LIGHTEST_NEAR, DARKEST_NEAR: extreme, color-layer.js). */
+export function reached(m, w, h, r, kind) {
+  const run = start(); if (!run) return null;
+  const [values, spare] = room(run, [w * h, (h + 2 * r + 1) * w + 2 * r + 32]);
+  bytesAt(run, values, w * h).set(m); run.reach(values, w, h, r, kind, spare);
+  return bytesAt(run, values, w * h).slice();
+}
+
+/** Calls each(row, first, last) for every stretch of marks along a mask's rows that is `least` pixels long or more, in order; false
+ * (and nothing called) where the compiled routines can't be used. */
+export function eachStretch(m, w, h, least, each) {
+  const run = start(); if (!run) return false;
+  const [mask, list] = room(run, [BAND * w, BAND * ((w >> 1) + 1) * 12]);
+  for (let y0 = 0; y0 < h; y0 += BAND) {
+    const rows = Math.min(BAND, h - y0); bytesAt(run, mask, rows * w).set(m.subarray(y0 * w, (y0 + rows) * w));
+    const count = run.stretches(mask, w, rows, y0, least, list), found = new Int32Array(run.memory.buffer, list, count * 3);
+    for (let k = 0; k < found.length; k += 3) each(found[k], found[k + 1], found[k + 2]);
+  }
+  return true;
+}
+
 /** The corrected page -> flat map's places: what correctedMap's last loop works out (solve-page.js), into result.fx and result.fy.
  * lattice: { dx, dy, cols, rows, along, down }. True when it was done. */
 export function correctPlaces(toFlat, result, { dx, dy, cols, rows, along, down }) {
@@ -227,6 +250,17 @@ export function trimmedStrokes(levels, page, w, h, { paper, spread, least, sure,
   return out;
 }
 
+/** Unknowns tied only to those near them, answered for several right sides at once (least-squares.js, solve): band as it is kept there,
+ * sides a list of Float64Arrays. The answers, in the same shape. */
+export function solvedBand(band, count, halfBand, sides) {
+  const run = start(); if (!run) return null;
+  const many = sides.length, [bandAt, columns, sidesAt] = room(run, [band.length * 8, band.length * 8, count * many * 8]);
+  new Float64Array(run.memory.buffer, bandAt, band.length).set(band);
+  const all = new Float64Array(run.memory.buffer, sidesAt, count * many); sides.forEach((side, n) => { for (let i = 0; i < count; i++) all[i * many + n] = side[i]; });
+  run.solve_band(bandAt, count, halfBand, columns, sidesAt, many);
+  return sides.map((_, n) => { const answer = new Float64Array(count); for (let i = 0; i < count; i++) answer[i] = all[i * many + n]; return answer; });
+}
+
 /* ---------- the paper's brightness ---------- */
 
 const SMALLER = 4;   // the paper model is this many times smaller than the picture (score-engine.js, paperModel)
@@ -269,6 +303,29 @@ export function modelOfPaper(g, w, h, reach, blur) {
   for (let y = 0; y < h; y += BAND) { const rows = Math.min(BAND, h - y); bytesAt(run, band, rows * w).set(g.subarray(y * w, (y + rows) * w)); work.poolBand(band, y, rows); }
   work.finish(reach, blur);
   return { b: work.small(), sw: needs.sw, sh: needs.sh, S: SMALLER };
+}
+
+/** The small copy of a photo that is asked which way up it is: { g, ink, hl }, its grays, its ink and the long thin lines among
+ * the ink, as layoutScan works them out (score-engine.js). inkT: its threshold. */
+export function smallCopyLines(rgba, w, h, inkT) {
+  const run = start(); if (!run) return null;
+  const n = w * h, r = 8, reach = 4, needs = paperRoom(w, h);
+  const [gAt, tinted, onPaper, ink, pair, lines, list, spare, rgbaAt, shades, ...places] = room(run, [n, n, n, n, n, n, BAND * ((w >> 1) + 1) * 12, (h + 2 * reach + 1) * w + 2 * reach + 32, n * 4, 1024, ...needs.sizes]);
+  bytesAt(run, rgbaAt, n * 4).set(rgba); const counted = new Uint32Array(run.memory.buffer, shades, 256).fill(0);
+  run.gray_and_tint(rgbaAt, n, gAt, tinted, shades); run.reach(tinted, w, h, reach, GROWN, spare);
+  let sum = 0, p90 = 255; for (let v = 0; v < 256; v++) { sum += counted[v]; if (sum >= n * 0.9) { p90 = v; break; } }
+  run.on_paper(gAt, w, h, Math.ceil(p90 * 0.75), r, spare, onPaper);
+  const work = paperWork(run, w, h, needs, places); for (let y = 0; y < h; y += BAND) work.poolBand(gAt + y * w, y, Math.min(BAND, h - y));
+  work.finish(3, 4);
+  for (let y = 0; y < h; y++) { const o = y * w; run.paper_ink_row(gAt + o, tinted + o, onPaper + o, work.row(y), p90 * 0.7, inkT, w, ink + o); }
+  run.with_next_row(ink, w, h, pair);
+  const long = bytesAt(run, lines, n).fill(0), least = Math.max(16, Math.round(w * 0.04));
+  for (let y0 = 0; y0 < h; y0 += BAND) {
+    const found = new Int32Array(run.memory.buffer, list, run.stretches(pair + y0 * w, w, Math.min(BAND, h - y0), y0, least, list) * 3);
+    for (let k = 0; k < found.length; k += 3) long.fill(1, found[k] * w + found[k + 1], found[k] * w + found[k + 2] + 1);
+  }
+  run.thin_lines(ink, lines, w, h, spare, pair);
+  return { g: bytesAt(run, gAt, n).slice(), ink: bytesAt(run, ink, n).slice(), hl: bytesAt(run, pair, n).slice() };
 }
 
 /** Ink masks of a picture, one for each threshold: what inkMask gives (score-engine.js); junk counts as white. */
@@ -326,3 +383,6 @@ export function toned(levels, bad, curve) {
   }
   return out;
 }
+
+/** The small sums of the test log, done by the compiled code (cleaning-worker.js, paces); null where it can't be used. */
+export function smallSums(rounds) { const run = start(); return run ? run.small_sums(rounds) : null; }
