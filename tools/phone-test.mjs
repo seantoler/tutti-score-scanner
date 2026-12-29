@@ -420,9 +420,10 @@ const FLATTEN = `(async () => {
   for (let i = 0; i < picture.length; i += 1) mirror[i] = picture[i - (i % width) + width - 1 - (i % width)];
   const bytes = new Uint8Array(picture.buffer); let text = '';
   for (let i = 0; i < bytes.length; i += 24576) text += btoa(String.fromCharCode(...bytes.subarray(i, i + 24576)));
-  // (three times: the test build spreads the model's work over the cores another way each time)
+  // (the test build spreads the model's work over the cores another way each time, three in turn; a page still being cleaned can
+  // take one of the turns, so this asks until it has had all three)
   const ways = [];
-  for (let way = 0; way < 3; way += 1) {
+  while (ways.length < 9 && new Set(ways.map(({ way }) => way)).size < 3) {
     const { answers, cores, smallShares, milliseconds } = await window.Capacitor.nativePromise('Flattener', 'run', { input: text });
     ways.push({ native: new Float32Array(Uint8Array.from(atob(answers), (letter) => letter.charCodeAt(0)).buffer), way: cores + (smallShares ? ' in small shares' : ''), milliseconds });
   }
