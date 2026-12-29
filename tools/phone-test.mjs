@@ -309,7 +309,7 @@ async function tryLookingClosely() {
     return seen();
   }
   const large = await pinch(40, 120);
-  check('two fingers make the page larger', large.wide > 2.5 * whole.wide && large.strip === whole.strip, JSON.stringify({ whole, large }));
+  check('two fingers make the page larger', large.wide > 2.2 * whole.wide && large.strip === whole.strip, JSON.stringify({ whole, large }));
   takePicture('viewer-close');
   await touch('touchStart', [x + 100, y]);
   for (let step = 1; step <= 8; step += 1) await touch('touchMove', [x + 100 - 25 * step, y]);
@@ -389,10 +389,19 @@ async function tryEditPage() {
   await openIt();
   const cornerAt = () => inPage(`[...document.querySelectorAll('.scanner-edit-corner')].map((corner) => { const box = corner.getBoundingClientRect(); return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]; })`);
   const before = await cornerAt();
-  swipe([0.25, 0.25], [0.35, 0.3]);   // (beside the upper left corner)
+  swipe([0.4, 0.3], [0.5, 0.4]);      // (nowhere near a corner)
+  await wait(1500);
+  check('a finger away from the corners moves none', JSON.stringify(await cornerAt()) === JSON.stringify(before));
+  swipe([0.15, 0.13], [0.25, 0.18]);  // (a fingertip beside the upper left corner)
   await wait(1500);
   const after = await cornerAt();
   check('a finger beside a corner moves that one', after[0][0] > before[0][0] + 10 && after[0][1] > before[0][1] + 5 && JSON.stringify(after.slice(1)) === JSON.stringify(before.slice(1)), JSON.stringify({ before, after }));
+  await tap('.scanner-edit-step[aria-label="Undo"]');
+  await wait(500);
+  check('Undo puts it back', JSON.stringify(await cornerAt()) === JSON.stringify(before));
+  await tap('.scanner-edit-step[aria-label="Redo"]');
+  await wait(500);
+  check('and Redo moves it again', JSON.stringify(await cornerAt()) === JSON.stringify(after));
   await tap('.scanner-edit-bar > button:nth-child(2)');
   await until(`Boolean(document.querySelector('.scanner-viewer-strip'))`, 30000);
   check('Cancel keeps nothing', (await inPage(MADE_UP_NOW)).corners === null);

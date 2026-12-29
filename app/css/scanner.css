@@ -47,7 +47,8 @@
   --scanner-zoom-time: 200ms;                 /* in the viewer, a double tap's way in and out */
   --scanner-edit-tab: 3.5rem;                 /* Edit page's three tabs (Doop frame 8): 56px high... */
   --scanner-edit-icon: 1.125rem;              /* ...with an icon of 18px */
-  --scanner-edit-row: 3.75rem;                /* the row over them, with the words or the eraser's size: 60px */
+  --scanner-edit-row: 3.75rem;                /* the row over them, with Undo, Redo and Reset (Doop frame 8b): 60px */
+  --scanner-corner-reach: 4rem;               /* a finger takes hold of a corner up to 32px from its middle */
   --scanner-corner-round: 1.75rem;            /* the round on a corner of the page: 28px with its line... */
   --scanner-corner-line: 4px;                 /* ...which is this thick */
   --scanner-corner-outline: 3px;              /* the line from corner to corner */
@@ -534,7 +535,7 @@
   }
 
   :root:has(.score-scanner .scanner-edit-bar) .toast-stack:not([data-place="line"]) {
-    bottom: calc(4 * var(--tap-target) + var(--space-large) + env(safe-area-inset-bottom, 0px));
+    bottom: calc(5 * var(--tap-target) + var(--space-large) + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -1198,7 +1199,7 @@
   }
 }
 
-/* --- Edit page (Doop frame 8) ------------------------------------------------------ */
+/* --- Edit page (Doop frames 8 and 8b) ------------------------------------------------------ */
 .score-scanner .scanner-edit {
   display: flex;
   flex-direction: column;
@@ -1206,7 +1207,8 @@
   min-height: 20rem;
 }
 
-/* One finger moves a corner or the eraser, two are pinch-zoom.js's: nothing here is the web view's own to scroll. */
+/* One finger scrolls a page that is large, as in the viewer, but not where it takes hold of a corner, nor with the eraser. Two are
+   pinch-zoom.js's. */
 .score-scanner .scanner-edit-stage {
   position: relative;
   flex: 1;
@@ -1214,7 +1216,7 @@
   display: flex;
   overflow: hidden;
   margin: 0 calc(-1 * var(--space));
-  touch-action: none;
+  touch-action: pan-x pan-y;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
@@ -1228,6 +1230,9 @@
 .score-scanner .scanner-edit-stage > .scanner-viewer-place {
   flex: 1;
   margin: var(--space);
+}
+
+.score-scanner .scanner-edit[data-tool="eraser"] :is(.scanner-edit-stage, .scanner-viewer-place) {
   touch-action: none;
 }
 
@@ -1255,17 +1260,18 @@
 .score-scanner .scanner-edit-outline polygon {
   fill: none;
   stroke: var(--scanner-outline);
-  stroke-width: var(--scanner-corner-outline);
+  stroke-width: calc(var(--scanner-corner-outline) / var(--zoom-scale, 1));
   vector-effect: non-scaling-stroke;
 }
 
-/* A finger can take hold of a corner a little beside it too: the nearest one is moved (edit-page.js). */
+/* A finger can take hold of a corner a little beside its round too. However large the page is, the round stays as it is (also while
+   two fingers stretch the page: --zoom-scale, pinch-zoom.js), so a corner can be set the finer the larger the page. */
 .score-scanner .scanner-edit-corner {
   position: absolute;
   left: calc(100% * var(--x, 0));
   top: calc(100% * var(--y, 0));
-  width: var(--tap-target);
-  height: var(--tap-target);
+  width: var(--scanner-corner-reach);
+  height: var(--scanner-corner-reach);
   min-height: 0;
   padding: 0;
   border: 0;
@@ -1274,6 +1280,7 @@
   display: grid;
   place-items: center;
   translate: -50% -50%;
+  scale: calc(1 / var(--zoom-scale, 1));
   touch-action: none;
   cursor: move;
 }
@@ -1321,23 +1328,79 @@
   pointer-events: none;
 }
 
+/* Under the page: how large it is shown, then what belongs to the tool chosen. */
+.score-scanner .scanner-edit-controls .scanner-zoom {
+  margin-top: 0;
+  border-top: 1px solid var(--color-border);
+}
+
 .score-scanner .scanner-edit-row {
   display: flex;
   align-items: center;
-  gap: var(--space);
+  gap: var(--space-tiny);
   min-height: var(--scanner-edit-row);
+}
+
+.score-scanner .scanner-edit-step {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--tap-target);
+  height: var(--tap-target);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+}
+
+.score-scanner .scanner-edit-step :is(.icon, svg) {
+  width: var(--scanner-zoom-icon);
+  height: var(--scanner-zoom-icon);
 }
 
 .score-scanner .scanner-edit-does {
   flex: 1;
   margin: 0;
   font-size: var(--text-small);
+  text-align: center;
 }
 
-.score-scanner .scanner-edit-size {
-  margin: 0;
-  font-size: var(--text-small);
-  font-weight: 500;
+/* The eraser's sizes: each dot is as large as what it rubs out. */
+.score-scanner .scanner-edit-sizes {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.score-scanner .scanner-edit-dot {
+  flex: 0 1 var(--scanner-zoom-row);
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  height: var(--scanner-zoom-row);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+}
+
+.score-scanner .scanner-edit-dot::before {
+  content: "";
+  width: calc(var(--dot, 0) * 1px);
+  height: calc(var(--dot, 0) * 1px);
+  border-radius: var(--radius-pill);
+  background: var(--color-scrollbar-thumb);
+}
+
+.score-scanner .scanner-edit-dot[aria-checked="true"] {
+  background: var(--color-accent-tint);
+}
+
+.score-scanner .scanner-edit-dot[aria-checked="true"]::before {
+  background: var(--color-accent);
 }
 
 .score-scanner .scanner-edit-bar {
@@ -1345,8 +1408,7 @@
   grid-template-columns: 1fr 1fr;
   align-items: center;
   gap: var(--space-small);
-  padding: var(--space-small) 0 0;
-  border-top: 1px solid var(--color-border);
+  padding: 0;
 }
 
 .score-scanner .scanner-edit-bar > .scanner-bar-button {
@@ -1410,14 +1472,22 @@
     grid-area: 1 / 1;
   }
 
-  .score-scanner .scanner-edit-row {
-    align-self: center;
-    width: 100%;
-    max-width: var(--scanner-about-width);
+  /* (the slider and the tool's own row side by side) */
+  .score-scanner .scanner-edit-controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-large);
+    border-top: 1px solid var(--color-border);
   }
 
-  .score-scanner .scanner-edit-does {
-    text-align: center;
+  .score-scanner .scanner-edit-controls .scanner-zoom {
+    flex: 0 1 var(--scanner-zoom-width);
+    border-top: 0;
+  }
+
+  .score-scanner .scanner-edit-row {
+    flex: 0 1 var(--scanner-about-width);
   }
 }
 

@@ -376,7 +376,7 @@ Letters, small icons and lines printed in color keep their color (docs/TEST-RESU
 ## Edit page (Dec 28, 2026)
 
 - Doop frames 8 and 4f, approved by Sean on Dec 26 and 28; he asked for it before the faster cleaning. "Edit page" stands in the viewer's ⋯ where Rotate was (`app/scanner/screens/edit-page.js`, `#/piece/<id>/edit/<page number>`).
-- **Corners:** the photo with a round handle on each corner of the page, where the app found it. A finger anywhere moves the nearest corner along with it, so the finger never covers the spot it is after. Save has the page cleaned again, cut out there; the old page stays until the new one is ready, and for good if the photo can't be cleaned that way.
+- **Corners:** the photo with a round handle on each corner of the page, where the app found it. A finger moves a corner along with it (from anywhere at first; since frame 8b, from the handle or close beside it), so the finger needn't cover the spot it is after. Save has the page cleaned again, cut out there; the old page stays until the new one is ready, and for good if the photo can't be cleaned that way.
   - Everything outside the corners is painted as a dark table before the model looks at the photo, so a facing page, a hand beside the page or the leaves under it can't come along. How the page curls is still worked out as always (`engine/src/given-corners.js`).
   - Pages cleaned before this have no corners kept: they begin where the camera's page-corner model sees the page.
 - **Rotate:** each tap on the tab turns the page a quarter to the right.
@@ -385,3 +385,13 @@ Letters, small icons and lines printed in color keep their color (docs/TEST-RESU
 - Nothing changes before Save. Cancel keeps nothing. Left any other way (Android's Back is a swipe from the screen's edge, close to where marks often are), the changes wait until Edit page is opened for that page again.
 - A page that couldn't be cleaned can be given its corners too, or be turned; it has no Eraser.
 - **For Sean to try,** on the Pixel and the iPad: a page with specks at its edge (Eraser), and one where a strip of the facing page or the table came along (Corners). Is the eraser's size right for a finger? Is it clear that a finger beside a corner moves it?
+
+### Zoom, Undo, Redo and Reset on Edit page (Dec 29, 2026)
+
+- Doop frame 8b, approved by Sean on Dec 28. He tried Edit page on the Pixel 6 and the iPad: it does what it should, but one finger moved a corner from anywhere, also when he only wanted to move the page.
+- **Corners:** only a finger on a round handle, or up to 32 pixels from its middle, moves that corner. Anywhere else one finger scrolls the page while it is large, as in the viewer. The handles keep their size on the screen however large the page is.
+- **The magnification slider** of the viewer stands under the page on all three tabs.
+- **Undo, Redo and Reset** for each tool by itself (`app/scanner/undo-steps.js`). Reset goes back to how that tool stood when Edit page was opened, and Undo takes a Reset back. Reset is a word, because its usual icon looks like Rotate's.
+- **The eraser's size:** four dots, each as large as what it rubs out (8, 16, 28 and 40 pixels), in place of a second slider.
+- On a wide screen the slider and the tool's own row stand side by side.
+- **Two fingers no longer shake the page** (viewer and Edit page): its size is held until the fingers clearly spread or close, and then follows them evened out (`spreading` in `app/scanner/pinch-zoom.js`). docs/TEST-RESULTS.md has the numbers.
