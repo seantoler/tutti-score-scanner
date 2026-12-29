@@ -2016,3 +2016,13 @@ Sean's recording of Edit page on the Pixel 6 (21 s, 90 frames a second), read fr
 - **The size was not.** In ten movements with two fingers the page became larger or smaller by about 0.5 in 100 from each frame to the next, up to 2 at times, in turn up and down. Near the page's edges that is several pixels to and fro. Fingers that move together never stay quite as far apart, and the page followed every bit of it: over one movement the distance wandered by up to 9 in 100, and once by 15.
 - **Now** the size is held until the distance has changed by 12 in 100 (at least 12 pixels), and then follows it evened out. The same ten movements, played through it: in nine the size never changes. In the tenth, where the fingers did close by 15 in 100, the page becomes 1.6 in 100 smaller, in steps of 0.8 at most.
 - **What it costs:** a pinch takes hold after the first 12 in 100. Fingers spread to three times their distance make the page about 2.6 times as large, not 3.
+
+### Two fingers, the second recording (Dec 29, 2026)
+
+Sean tried the change above on the Pixel 6: better, but now and then the page still pulled in or out. His second recording (35 s) shows 25 movements. In 21 the size held; in three it didn't, though only the page was meant to move; the last was a pinch.
+
+- **Moving to and fro for some seconds**, the distance between the fingers drifted past the 12 in 100 once. From then on the page followed every swing of the hand, by about 7 in 100 each way, until the fingers were lifted.
+- **Moving off at once, as the fingers came down**, the distance grew past the limit within a tenth of a second, while the page went some 130 pixels.
+- **A flash:** for a single frame the page was 1.7 times as large instead of 2.1, and grew to 2.4 right after. The phone had told one place of the fingers that can't be. Such a leap now counts only once a second report agrees.
+
+**Now** the way the fingers go counts too: the size changes only when they spread or close by at least 0.6 pixels for each pixel they go, and it is held again as soon as they only move the page. Played through it, all the movements of both recordings in which only the page moved leave the size alone, for fingers 90, 150 and 260 pixels apart; the pinch at the end still works. Pinches in 0.4 to 6 s, with the thumb held still, or moving the page meanwhile, all change the size, without a jump.
