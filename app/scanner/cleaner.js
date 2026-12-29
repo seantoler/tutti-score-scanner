@@ -34,8 +34,12 @@
 //                 printed color also colorRegions: where its colored places are
 //   colorKey      only on a page with printed color (a tinted box, a picture): the pixels of
 //                 its colored places, laid over the page in previews and in the PDF
-//   rotation      how the photo is turned, in degrees clockwise, to stand as the page does. The viewer's
+//   rotation      how the photo is turned, in degrees clockwise, to stand as the page does. Edit page's
 //                 Rotate turns the clean copy, the preview and the colored places, and this with them
+//   outline       where the page was found in its photo: its four corners as the photo was taken, one after another
+//                 round the page, [x, y, x, y, ...] as shares of the photo's width and height
+//   corners       the same, as the person set them (Edit page's Corners, Doop frame 8)
+//   erased        true when marks were rubbed out on the clean copy (Edit page's Eraser). Cleaning the page again brings them back
 //   previewKey    a small PNG of the page as it will look in the PDF
 //   previewWidth  the staff width that preview was drawn with
 //   failed        instead, when it couldn't be cleaned: the engine's reason
@@ -43,6 +47,9 @@
 //                 The page keeps its old photo and clean copy until the new one is clean;
 //                 then the new one takes over and the old files go. If the new photo can't
 //                 be cleaned, the old page stays and retakeKey is dropped.
+//   again         { id, corners, rotation }: the page waits to be cleaned again from the photo it has, cut out along these
+//                 corners and turned so (Edit page). It too keeps its old clean copy until the new one is there, and for good
+//                 when the photo can't be cleaned that way.
 
 import { recall, remember } from './remembered.js';
 import { sharedStaffWidth } from './staff-width.js';
@@ -54,7 +61,6 @@ function newId() {
   return crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-// A page still to clean: it has its photo, no clean copy and no failure.
 // What sharedStaffWidth needs of a cleaned page (kept small: it travels to the worker).
 function sizeOf(clean) {
   return { Wr: clean.Wr, pre: clean.pre, ct: clean.ct, cb: clean.cb };
@@ -77,8 +83,9 @@ const TWO_UNDER_WAY = 'two-photos-under-way';
 
 const IN_THE_MIDDLE = 2500;   // milliseconds after the model's answer: the engine is at work
 
+// A page still to clean: it has its photo, no clean copy and no failure; or it is to be cleaned anew.
 export function isWaiting(page) {
-  return Boolean(page.retakeKey) || (Boolean(page.photoKey) && !page.cleanKey && !page.failed);
+  return Boolean(page.retakeKey) || Boolean(page.again) || (Boolean(page.photoKey) && !page.cleanKey && !page.failed);
 }
 
 export function createCleaner(host) {
@@ -100,8 +107,10 @@ export function createCleaner(host) {
 
   // --- The workers ------------------------------------------------------------------
   // One worker for each lane. Lane 0's also draws previews and makes PDFs; lane 1's is started only
-  // when a second photo is waiting.
-  const workers = [null, null];
+  // when a second photo is waiting. A third one draws what the person is looking at or has just edited while lane 0's has a photo
+  // to clean, so that neither waits for it; it is closed as soon as it is done.
+  const ASIDE = 2;
+  const workers = [null, null, null];
   let jobCount = 0;
   const answers = new Map();     // job → { resolve, reject, onProgress, lane }
 
@@ -175,6 +184,16 @@ export function createCleaner(host) {
       answers.set(job, { resolve, reject, onProgress, lane });
       workers[lane].postMessage({ ...message, job }, handOver);
     });
+  }
+
+  // The same for something the person is waiting for on the screen.
+  async function askNow(message, handOver) {
+    const lane = waitingOn(0) ? ASIDE : 0;
+    try {
+      return await ask(message, () => {}, handOver, lane);
+    } finally {
+      if (lane === ASIDE && workers[ASIDE] && !waitingOn(ASIDE)) { workers[ASIDE].terminate(); workers[ASIDE] = null; }
+    }
   }
 
   // Changing a piece (read it, change its pages, save it) is done by one at a time, so that two pages
@@ -309,6 +328,7 @@ export function createCleaner(host) {
     const { pieceId, pageId } = task;
 
     const retaking = Boolean(page.retakeKey);
+    const again = retaking ? null : page.again || null;
     const photo = await host.files.get(retaking ? page.retakeKey : page.photoKey);
     const otherWidths = (piece.pages || []).filter((other) => other.clean && other.id !== pageId).map((other) => sizeOf(other.clean));
     let answer = null;
@@ -318,7 +338,7 @@ export function createCleaner(host) {
       failure = 'Its photo is missing.';
     } else {
       try {
-        answer = await ask({ type: 'clean', photo, pages: retaking ? undefined : page.pages, otherWidths, onePass: ONE_PASS, threads: threadsNow(), hostModel: HOST_MODEL }, (fraction) => {
+        answer = await ask({ type: 'clean', photo, pages: retaking ? undefined : page.pages, again: again || undefined, otherWidths, onePass: ONE_PASS, threads: threadsNow(), hostModel: HOST_MODEL }, (fraction) => {
           task.fraction = fraction;
           tell({ pieceId, progress: true });
         }, [], lane);
@@ -341,7 +361,7 @@ export function createCleaner(host) {
     if (answer) {
       for (const result of answer.pages) {
         if (result.error) {
-          madePages.push({ failed: result.error, side: result.side });
+          madePages.push({ failed: result.error, side: result.side, rotation: result.rotation, outline: result.outline });
           continue;
         }
         const { pixels, colorPixels, ...measurements } = result.data;
@@ -349,7 +369,7 @@ export function createCleaner(host) {
         const previewKey = `preview-${newId()}`;
         await host.files.put(cleanKey, new Blob([pixels]));
         await host.files.put(previewKey, result.preview);
-        const made = { cleanKey, clean: measurements, previewKey, previewWidth: result.staffWidth, side: result.side, rotation: result.rotation };
+        const made = { cleanKey, clean: measurements, previewKey, previewWidth: result.staffWidth, side: result.side, rotation: result.rotation, outline: result.outline };
         if (colorPixels) {
           made.colorKey = `color-${newId()}`;
           await host.files.put(made.colorKey, new Blob([colorPixels]));
@@ -360,13 +380,13 @@ export function createCleaner(host) {
     if (madePages.length === 0) madePages.push({ failed: failure || 'No page was found in this photo.' });
     // How long it took is kept with the page (test-log.js, and the page's tile in a test build).
     if (answer && answer.timing) for (const made of madePages) made.cleaning = { startedAt, cameraOpen, ...answer.timing };
-    return oneAtATime(() => putIntoPiece(task, page, retaking, madePages, answer));
+    return oneAtATime(() => putIntoPiece(task, page, { retaking, again }, madePages, answer));
   }
 
   // What came back for a photo is put into its piece as the piece is now, and the piece saved. Reading and
   // saving are one step (library.update), so a page the camera adds meanwhile is never lost (audit A1).
   // The step only decides and changes the piece; files are let go after it, since it must not wait.
-  async function putIntoPiece(task, page, retaking, madePages, answer) {
+  async function putIntoPiece(task, page, { retaking, again }, madePages, answer) {
     const { pieceId, pageId } = task;
     const letGoOfMade = async () => {
       for (const made of madePages) {
@@ -381,9 +401,9 @@ export function createCleaner(host) {
       const index = pages.findIndex((candidate) => candidate.id === pageId);
       if (index === -1) return null;
       const before = pages[index];
-      // Another retake came while this photo was cleaned: this result is out of date. It is let
-      // go, and the page waits for its newest photo.
-      if (retaking && before.retakeKey !== page.retakeKey) {
+      // Another retake came while this photo was cleaned, or the page was edited once more: this result is out of
+      // date. It is let go, and the page waits for its newest photo.
+      if ((retaking && before.retakeKey !== page.retakeKey) || (again && (before.again || {}).id !== again.id)) {
         outcome = { kind: 'outdated', before };
         return null;
       }
@@ -391,20 +411,24 @@ export function createCleaner(host) {
       if (retaking && madePages.every((made) => made.failed)) {
         const { retakeKey, retakeTaken: _taken, ...kept } = before;
         pages.splice(index, 1, kept);
-        outcome = { kind: 'retake-failed', retakeKey, index };
+        outcome = { kind: 'retake-failed', retakeKey, index, page: kept };
         return { ...piece, pages };
       }
-      // A retake that worked: the new photo stands in for the old one, which is let go below.
+      if (again && madePages.every((made) => made.failed)) {
+        const { again: _again, ...kept } = before;
+        pages.splice(index, 1, kept);
+        outcome = { kind: 'again-failed', index, page: kept };
+        return { ...piece, pages };
+      }
+      // A retake that worked: the new photo stands in for the old one, which is let go below. A page cleaned again
+      // keeps its photo.
       const base = { ...before };
+      if (retaking || again) {
+        for (const old of ['again', 'corners', 'outline', 'erased', 'failed', 'cleanKey', 'clean', 'previewKey', 'previewWidth', 'colorKey', 'cleaning']) delete base[old];
+        if (again && again.corners) base.corners = again.corners;
+      }
       if (retaking) {
         delete base.retakeKey;
-        delete base.failed;
-        delete base.cleanKey;
-        delete base.clean;
-        delete base.previewKey;
-        delete base.previewWidth;
-        delete base.colorKey;
-        delete base.cleaning;
         delete base.pages;   // (the new photo is of this page alone)
         base.taken = base.retakeTaken;   // (the new photo's times; none when the device's own camera took it)
         delete base.retakeTaken;
@@ -415,7 +439,7 @@ export function createCleaner(host) {
         ...made,
         // The first keeps the photo's page id; a second page from the same photo gets its own.
         id: part === 0 ? before.id : newId(),
-        part,
+        ...(again ? { part: before.part, side: before.side } : { part }),   // (one page of an open book is still that one)
       }));
       pages.splice(index, 1, ...replacements);
       outcome = { kind: 'done', before, index, pages, replacements };
@@ -426,16 +450,18 @@ export function createCleaner(host) {
       // The piece or the page went while it was being cleaned, or a newer retake came: let go of its files.
       await letGoOfMade();
       if (outcome.kind === 'outdated') {
-        await host.files.remove(page.retakeKey).catch(() => {});
+        if (retaking) await host.files.remove(page.retakeKey).catch(() => {});
         waitAgainIfNeeded(pieceId, outcome.before);
       }
       tell({ pieceId, pageChanged: true });
       return null;
     }
-    if (outcome.kind === 'retake-failed') {
-      await host.files.remove(outcome.retakeKey).catch(() => {});
+    if (outcome.kind === 'retake-failed' || outcome.kind === 'again-failed') {
+      if (retaking) await host.files.remove(outcome.retakeKey).catch(() => {});
       task.fraction = 1;
-      host.toast({ kind: 'error', text: `The new photo of page ${outcome.index + 1} couldn’t be cleaned, so the old page is kept. ${madePages[0].failed}` });
+      const what = retaking ? `The new photo of page ${outcome.index + 1} couldn’t be cleaned, so the old page is kept.` : `Page ${outcome.index + 1} couldn’t be cleaned that way, so it stays as it was.`;
+      host.toast({ kind: 'error', text: `${what} ${madePages[0].failed}` });
+      waitAgainIfNeeded(pieceId, outcome.page);   // (edited, and then retaken: the edit is still to be done)
       tell({ pieceId, pageChanged: true });
       return null;
     }
@@ -444,7 +470,7 @@ export function createCleaner(host) {
     const piece = saved;
     // A page retaken while its first photo was cleaned still waits for the new one.
     waitAgainIfNeeded(pieceId, replacements[0]);
-    if (retaking) {
+    if (retaking || again) {
       // The old photo goes only when no other page still uses it (a photo of an open book is shared).
       const stillUsed = new Set(pages.flatMap((other) => [other.photoKey, other.cleanKey, other.previewKey, other.retakeKey, other.colorKey]));
       for (const key of [before.photoKey, before.cleanKey, before.previewKey, before.colorKey]) {
@@ -638,22 +664,22 @@ export function createCleaner(host) {
     const kept = await keptPage(page);
     if (!kept) throw new Error('This cleaned page is missing from this device.');
     const widths = (piece.pages || []).filter((other) => other.clean).map((other) => sizeOf(other.clean));
-    const answer = await ask({ type: 'preview', page: kept.data, staffWidths: widths, shrink: whole ? 1 : 2 }, () => {}, kept.handOver);
+    const answer = await askNow({ type: 'preview', page: kept.data, staffWidths: widths, shrink: whole ? 1 : 2 }, kept.handOver);
     return answer.preview;
   }
 
-  // Turns one cleaned page clockwise by so many quarter turns (the viewer's Rotate): its clean copy,
-  // its colored places and its preview are turned (exactly, nothing is redrawn) and take the old ones'
-  // place; the photo is shown turned too. Answers true when the page was turned, false when
-  // there is nothing to turn yet (the page is still being cleaned, is being retaken, or failed).
-  async function turnPage(pieceId, pageId, quarters) {
+  // What Edit page's Save does to a cleaned page (Doop frame 8): rubs out the strokes (engine/src/rub-out.js), then turns it
+  // clockwise by so many quarter turns. Its clean copy, its colored places and its preview are made anew (exactly, nothing is
+  // redrawn) and take the old ones' place; the photo is shown turned too. Answers true when it was done, false when
+  // there is nothing to edit yet (the page is still being cleaned, is being retaken, or failed).
+  async function editPage(pieceId, pageId, { strokes = [], quarters = 0 }) {
     const piece = await host.library.get(pieceId);
     const page = piece && (piece.pages || []).find((candidate) => candidate.id === pageId);
-    if (!page || !page.clean || !page.cleanKey || page.retakeKey || page.failed) return false;
+    if (!page || !page.clean || !page.cleanKey || isWaiting(page) || page.failed) return false;
     const kept = await keptPage(page);
     if (!kept) throw new Error('This cleaned page is missing from this device.');
     const widths = (piece.pages || []).filter((other) => other.clean).map((other) => sizeOf(other.clean));
-    const answer = await ask({ type: 'turn', page: kept.data, staffWidths: widths, quarters }, () => {}, kept.handOver);
+    const answer = await askNow({ type: 'edit', page: kept.data, staffWidths: widths, strokes, quarters }, kept.handOver);
     const { pixels, colorPixels, ...measurements } = answer.data;
     const made = { cleanKey: `clean-${newId()}`, previewKey: `preview-${newId()}` };
     await host.files.put(made.cleanKey, new Blob([pixels]));
@@ -666,12 +692,13 @@ export function createCleaner(host) {
     let old = null;
     await oneAtATime(() => updatePiece(pieceId, (fresh) => {
       const now = (fresh.pages || []).find((candidate) => candidate.id === pageId);
-      if (!now || now.cleanKey !== page.cleanKey || now.retakeKey) return null;
+      if (!now || now.cleanKey !== page.cleanKey || isWaiting(now)) return null;
       old = { cleanKey: now.cleanKey, previewKey: now.previewKey, colorKey: now.colorKey };
       const pages = fresh.pages.map((candidate) => {
         if (candidate.id !== pageId) return candidate;
         const changed = { ...candidate, cleanKey: made.cleanKey, clean: measurements, previewKey: made.previewKey, rotation: ((candidate.rotation || 0) + 90 * quarters) % 360 };
         if (made.colorKey) changed.colorKey = made.colorKey; else delete changed.colorKey;
+        if (strokes.length > 0) changed.erased = true;
         return changed;
       });
       return { ...fresh, pages };
@@ -682,10 +709,35 @@ export function createCleaner(host) {
     return true;
   }
 
+  // Has a page cleaned again from the photo it has (Edit page's Corners): cut out along `corners`, where they are given, and
+  // turned by `rotation` degrees. Answers false when the page is gone or waits already.
+  async function cleanAgain(pieceId, pageId, { corners, rotation }) {
+    let found = false;
+    await oneAtATime(() => updatePiece(pieceId, (fresh) => {
+      found = (fresh.pages || []).some((page) => page.id === pageId && !isWaiting(page));
+      if (!found) return null;
+      const again = { id: newId(), rotation, ...(corners ? { corners } : {}) };
+      return { ...fresh, pages: fresh.pages.map((page) => (page.id === pageId ? { ...page, again } : page)) };
+    }));
+    if (found) await add(pieceId);
+    return found;
+  }
+
+  // A piece got new photos: queue its waiting pages.
+  async function add(pieceId) {
+    const piece = await host.library.get(pieceId);
+    if (!piece) return;
+    if (queuePiece(piece) > 0) {
+      tell({ pieceId });
+      run();
+    }
+  }
+
   return {
     makePdf,
     pagePicture,
-    turnPage,
+    editPage,
+    cleanAgain,
     // Finds every page still waiting (after the app was closed mid-way) and carries on.
     async start() {
       // Get the flattening model loaded now, so the first photo doesn't wait for it.
@@ -699,15 +751,7 @@ export function createCleaner(host) {
         run();
       }
     },
-    // A piece got new photos: queue its waiting pages.
-    async add(pieceId) {
-      const piece = await host.library.get(pieceId);
-      if (!piece) return;
-      if (queuePiece(piece) > 0) {
-        tell({ pieceId });
-        run();
-      }
-    },
+    add,
     status: statusNow,
     // Gentle cleaning while the camera is open (see above): one photo at a time, the model on one core.
     // Returns the function that ends it (calling it twice ends it once).

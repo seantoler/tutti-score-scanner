@@ -38,6 +38,7 @@ import { newPieceScreen } from './screens/new-piece.js';
 import { pieceScreen } from './screens/piece.js';
 import { cameraScreen } from './screens/camera.js';
 import { editDetailsScreen } from './screens/edit-details.js';
+import { editPageScreen } from './screens/edit-page.js';
 import { viewerScreen } from './screens/viewer.js';
 import { comingSoonScreen } from './screens/coming-soon.js';
 import { createCleaner } from './cleaner.js';
@@ -87,6 +88,7 @@ function screenFor(address) {
   if (address.screen === 'piece' && address.sub === 'camera') return cameraScreen;
   if (address.screen === 'piece' && address.sub === 'details') return editDetailsScreen;
   if (address.screen === 'piece' && address.sub === 'view') return viewerScreen;
+  if (address.screen === 'piece' && address.sub === 'edit') return editPageScreen;
   return SCREENS[address.screen] || comingSoonScreen;
 }
 

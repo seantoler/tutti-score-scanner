@@ -1997,3 +1997,13 @@ Four photos by Auto: two of the Primer (pp. 24 to 27) and two of a songbook ("Re
 - **Sharpness:** pages 59 to 61 and the Primer read well. Page 58 is rough (dotted stems, broken sharps): that photo is smeared sideways on its left side, from the hand moving during an exposure of 1/38 s. The other photos had 1/40 to 1/60 s.
 - **Marks left:** a small piece of something at the top left of page 27; faint specks in the left margin of page 60 and at the foot of page 58, where the leaves under the page end. The page number 26 is missing; cleaned on the test computer, the same photo keeps it, so it is a close call there.
 - **Time:** 61.6, 35.0, 24.3 and 20.5 s a photo, so 17.7 s a page. The first ran while the camera was open.
+
+## Dec 28, 2026: a page's corners set by hand
+
+**The same corners the model found, handed back to it.** Six photos (three pages of the Primer from the Pixel and the iPad, two photos of Into the Woods p. 90, and Wade in the Water p. 19) were cleaned as usual and then again, cut out along the corners the first cleaning gave. All six pages are whole and as straight as before, with the same print; the page's height changes by up to 3 in 100, because the head and the foot are found anew. The dark paint around the page is not taken for print.
+
+**One page out of a photo of two** (pr111, Photo 1, pp. 24 and 25), with corners about 1 in 100 beside the true ones, as a finger sets them: both pages come out alone, without the other one. On p. 25 the corner lay a little inside the paper, and the page number, which is printed close to the edge, was cut off with it: a corner says where the page ends, and is taken at its word.
+
+**In the app** (Chrome as a phone, Into the Woods p. 90): a corner drawn in to the staves leaves out the page number and the fingers at the right; the page is cleaned again and takes the old one's place.
+
+**Two pages at once, a small thing put right on the way:** the app didn't tell the engine where each page lay in the whole photo, though the test tool did. The engine then took the middle of the page, not of the photo, as the spot the camera looked at. Now both do the same.

@@ -51,6 +51,8 @@ Books whose pages are wider than tall (Faber's Primer): `modelFlatten` sees from
 
 What a photo shows can also be said by the person (the camera's Pages buttons; the viewer's Undo the split): `layoutAsChosen(layout, pages, rgba, w, h)` (`engine/src/chosen-pages.js`) after `detectLayout`, on the same small copy. 2 cuts the photo at the book's fold, found there as the live outline finds it; 1 keeps it whole; its `only: true` means that `flat.facing` is to be left alone. A page keeps what was said as `pages` (1 or 2; nothing: the photo is asked). The scan tool has `--pages`.
 
+What the person changes by hand on the viewer's Edit page: `cutToCorners(rgba, w, h, corners)` (`engine/src/given-corners.js`) cuts the page out of the upright photo along the four corners they set and paints everything else as a dark table; give the result to `modelFlatten` with `whole: true` (no fold is looked for in it), `source.frame` from its `x0` and `y0`, and `wayUp: false` (the scan tool: `--corners`). `rubbedOut(page, strokes, sheetW, sheetH)` (`engine/src/rub-out.js`) is the eraser. The app keeps a page's `outline` (where the model put it) and `corners` (as set by hand) as shares of the photo as it was taken, and has a page cleaned again through `page.again` (`cleaner.cleanAgain`); `cleaner.editPage` rubs out and turns.
+
 The camera screen's quick look at each camera frame is `engine/src/page-finder.js` (`findPage`, `cornersMoved`, `sharpnessOf`, `pictureChange`): where the sheet is and what is wrong with the shot. It never touches the photo that is kept.
 
 `prototypes/score-flattener-phone.html` shows the full browser flow (worker, preview, rotation with a canvas, touch-up eraser, PDF saving).

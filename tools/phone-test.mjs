@@ -15,6 +15,7 @@
 //   - the viewer: a swipe turns the page and the strip comes to rest on one (the phone's own scrolling, viewer.js);
 //     two fingers make a page larger, one then moves about it without turning it (pinch-zoom.js; these touches go in by the
 //     debugging door, for adb has only one finger); the slider under it does the same (zoom-slider.js);
+//   - Edit page: a finger rubs out a stroke, and moves a corner (edit-page.js);
 //   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
 //     mirror image.
 
@@ -330,6 +331,73 @@ async function tryLookingClosely() {
   check('the other tab shows the whole page', await inPage(`document.querySelector('.scanner-zoom-number').textContent`) === '1×');
 }
 
+// Edit page (app/scanner/screens/edit-page.js), on a made-up page that is clean already: a finger rubs out a stroke and Save keeps it;
+// a finger beside a corner moves it, and Cancel keeps nothing.
+const MADE_UP_PAGE = `(async () => {
+  const wide = 2700, high = 3600, pixels = new Uint8Array(wide * high).fill(255);
+  for (let y = 300; y < 3300; y += 1) if (y % 100 < 40) pixels.fill(20, y * wide + 200, y * wide + 2500);
+  const canvas = new OffscreenCanvas(675, 900), pen = canvas.getContext('2d');
+  pen.fillStyle = 'white'; pen.fillRect(0, 0, 675, 900); pen.fillStyle = 'black';
+  for (let y = 75; y < 825; y += 25) pen.fillRect(50, y, 575, 10);
+  const picture = await canvas.convertToBlob({ type: 'image/png' });
+  const page = { id: 'page', photoKey: 'made-photo', cleanKey: 'made-clean', previewKey: 'made-preview', previewWidth: 2300, side: 'single', part: 0, rotation: 0, outline: [0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9],
+    clean: { W: wide, H: high, X0: 200, Wr: 2300, top: true, bot: true, ct: 300, cb: 3300, how: 'paper', staves: 0, pre: true, once: true } };
+  const database = await new Promise((resolve) => { const opening = indexedDB.open('tutti-score-scanner'); opening.onsuccess = () => resolve(opening.result); });
+  const work = database.transaction(['pieces', 'files'], 'readwrite');
+  work.objectStore('pieces').put({ id: 'made-up', title: 'Made up', pages: [page], addedAt: '2020-01-01T00:00:00.000Z', updatedAt: '2020-01-01T00:00:00.000Z' });
+  for (const [key, blob] of [['made-photo', picture], ['made-clean', new Blob([pixels])], ['made-preview', picture]]) work.objectStore('files').put(blob, key);
+  await new Promise((resolve) => { work.oncomplete = resolve; });
+  database.close();
+  return true;
+})()`;
+// The made-up page as it is kept now, and its pixels' brightness at three places.
+const MADE_UP_NOW = `(async () => {
+  const database = await new Promise((resolve) => { const opening = indexedDB.open('tutti-score-scanner'); opening.onsuccess = () => resolve(opening.result); });
+  const get = (store, key) => new Promise((resolve) => { const asking = database.transaction(store).objectStore(store).get(key); asking.onsuccess = () => resolve(asking.result); });
+  const [page] = (await get('pieces', 'made-up')).pages, pixels = new Uint8Array(await (await get('files', page.cleanKey)).arrayBuffer());
+  database.close();
+  return { erased: Boolean(page.erased), corners: page.corners || page.again || null, middle: pixels[1820 * 2700 + 1350], above: pixels[620 * 2700 + 1350], beside: pixels[1820 * 2700 + 300] };
+})()`;
+async function tryEditPage() {
+  await inPage(MADE_UP_PAGE);
+  await inPage(`location.hash = '#/piece/made-up/view/1'`);
+  await wait(2000);
+  async function openIt() {
+    await tap('.scanner-viewer-more');
+    await wait(1000);
+    await tap('.scanner-viewer-menu .menu-item');
+    const opened = await until(`Boolean(document.querySelector('.scanner-edit-paper:not([hidden])'))`, 30000);
+    await wait(1000);
+    return opened;
+  }
+  check('Edit page opens from the page’s ⋯', await openIt());
+  takePicture('edit-corners');
+  await tap('.scanner-edit-tab:nth-child(3)');
+  await wait(3000);
+  const paper = `(() => { const box = document.querySelector('.scanner-edit-paper').getBoundingClientRect(); return [box.x, box.y, box.width, box.height, devicePixelRatio]; })()`;
+  const [left, top, wide, high, ratio] = await inPage(paper);
+  const swipe = (from, to) => adb(`shell input swipe ${[left + from[0] * wide, top + from[1] * high, left + to[0] * wide, top + to[1] * high].map((at) => Math.round(at * ratio)).join(' ')} 700`);
+  swipe([0.4, 0.5055], [0.6, 0.5055]);
+  await wait(1500);
+  check('a finger rubs out a stroke', await inPage(`document.querySelectorAll('.scanner-edit-rubbed polyline').length`) === 1);
+  takePicture('edit-eraser');
+  await tap('.scanner-edit-bar > button:last-child');
+  await until(`Boolean(document.querySelector('.scanner-viewer-strip'))`, 60000);
+  await wait(1000);
+  const rubbed = await inPage(MADE_UP_NOW);
+  check('Save keeps the page without it, and the rest as it was', rubbed.erased && rubbed.middle === 255 && rubbed.above === 20 && rubbed.beside === 20, JSON.stringify(rubbed));
+  await openIt();
+  const cornerAt = () => inPage(`[...document.querySelectorAll('.scanner-edit-corner')].map((corner) => { const box = corner.getBoundingClientRect(); return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]; })`);
+  const before = await cornerAt();
+  swipe([0.25, 0.25], [0.35, 0.3]);   // (beside the upper left corner)
+  await wait(1500);
+  const after = await cornerAt();
+  check('a finger beside a corner moves that one', after[0][0] > before[0][0] + 10 && after[0][1] > before[0][1] + 5 && JSON.stringify(after.slice(1)) === JSON.stringify(before.slice(1)), JSON.stringify({ before, after }));
+  await tap('.scanner-edit-bar > button:nth-child(2)');
+  await until(`Boolean(document.querySelector('.scanner-viewer-strip'))`, 30000);
+  check('Cancel keeps nothing', (await inPage(MADE_UP_NOW)).corners === null);
+}
+
 // The flattening model, asked once as the cleaning worker asks it (a made-up picture: a bright page on a dark table), and the
 // same picture and its mirror image shown to the web view's own copy of the model: the answers must agree.
 const FLATTEN = `(async () => {
@@ -374,6 +442,7 @@ await tryTheKeyboard();
 await tryTheCamera();
 await tryTheViewer();
 await tryLookingClosely();
+await tryEditPage();
 await tryTheFlattener();
 socket.close();
 try { console.log(adb('logcat -d -s ScannerCamera:* AndroidRuntime:E Capacitor/Console:E')); } catch { /* (no log) */ }

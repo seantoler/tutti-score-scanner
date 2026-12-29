@@ -45,6 +45,13 @@
   --scanner-zoom-number: 2.25rem;             /* ...and room for its number, 36px */
   --scanner-zoom-width: 18rem;                /* in the bar itself, on a wide screen: at most so wide */
   --scanner-zoom-time: 200ms;                 /* in the viewer, a double tap's way in and out */
+  --scanner-edit-tab: 3.5rem;                 /* Edit page's three tabs (Doop frame 8): 56px high... */
+  --scanner-edit-icon: 1.125rem;              /* ...with an icon of 18px */
+  --scanner-edit-row: 3.75rem;                /* the row over them, with the words or the eraser's size: 60px */
+  --scanner-corner-round: 1.75rem;            /* the round on a corner of the page: 28px with its line... */
+  --scanner-corner-line: 4px;                 /* ...which is this thick */
+  --scanner-corner-outline: 3px;              /* the line from corner to corner */
+  --scanner-ring-line: 2.5px;                 /* the eraser's ring */
   --scanner-viewer-spinner: 4rem;             /* in the viewer, the dark round its spinner turns on: 64px */
   --scanner-ghost-tilt: -2deg;                /* a page being dragged leans a little, as a picked-up card does */
   --scanner-ghost-grow: 1.06;                 /* ...and is drawn a little larger */
@@ -519,6 +526,15 @@
 @media (max-width: 39.99rem) {
   :root:has(.score-scanner .scanner-bottom-bar) .toast-stack:not([data-place="line"]) {
     bottom: calc(var(--tap-target) + var(--space) + var(--space-small) + env(safe-area-inset-bottom, 0px));
+  }
+
+  /* (the bars of the viewer and of Edit page are taller) */
+  :root:has(.score-scanner .scanner-viewer-bar) .toast-stack:not([data-place="line"]) {
+    bottom: calc(2 * var(--tap-target) + var(--space-large) + var(--space) + env(safe-area-inset-bottom, 0px));
+  }
+
+  :root:has(.score-scanner .scanner-edit-bar) .toast-stack:not([data-place="line"]) {
+    bottom: calc(4 * var(--tap-target) + var(--space-large) + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -1039,18 +1055,7 @@
   }
 }
 
-/* A page just turned by Rotate, until its own turned picture is there. Lying on its side, its width runs down the screen. */
-.score-scanner .scanner-viewer-picture[data-turned="90"] { rotate: 90deg; }
-.score-scanner .scanner-viewer-picture[data-turned="180"] { rotate: 180deg; }
-.score-scanner .scanner-viewer-picture[data-turned="270"] { rotate: 270deg; }
-
-.score-scanner .scanner-viewer-picture:is([data-turned="90"], [data-turned="270"]) {
-  flex-shrink: 0;
-  max-width: none;
-  width: min(100cqh, calc(100cqw * var(--page-shape, 0.75)));
-}
-
-.score-scanner .scanner-viewer-picture:not([src]) {
+.score-scanner img.scanner-viewer-picture:not([src]) {
   visibility: hidden;
 }
 
@@ -1190,6 +1195,229 @@
     height: var(--tap-target);
     margin-top: 0;
     border-bottom: 0;
+  }
+}
+
+/* --- Edit page (Doop frame 8) ------------------------------------------------------ */
+.score-scanner .scanner-edit {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--top-bar-height) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--space) - var(--space-large));
+  min-height: 20rem;
+}
+
+/* One finger moves a corner or the eraser, two are pinch-zoom.js's: nothing here is the web view's own to scroll. */
+.score-scanner .scanner-edit-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+  margin: 0 calc(-1 * var(--space));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+:root:has(.score-scanner .scanner-edit) {
+  overscroll-behavior: none;
+}
+
+/* (the room around the photo, for the half of a corner's round that lies outside it, is the page's own margin) */
+.score-scanner .scanner-edit-stage > .scanner-viewer-place {
+  flex: 1;
+  margin: var(--space);
+  touch-action: none;
+}
+
+.score-scanner .scanner-edit-paper {
+  position: relative;
+  aspect-ratio: var(--page-shape, 0.75);
+}
+
+.score-scanner .scanner-edit-paper > :is(canvas, svg) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.score-scanner .scanner-edit [hidden],
+.score-scanner .scanner-edit svg[data-hidden] {
+  display: none;
+}
+
+.score-scanner .scanner-edit-outline {
+  overflow: visible;
+}
+
+.score-scanner .scanner-edit-outline polygon {
+  fill: none;
+  stroke: var(--scanner-outline);
+  stroke-width: var(--scanner-corner-outline);
+  vector-effect: non-scaling-stroke;
+}
+
+/* A finger can take hold of a corner a little beside it too: the nearest one is moved (edit-page.js). */
+.score-scanner .scanner-edit-corner {
+  position: absolute;
+  left: calc(100% * var(--x, 0));
+  top: calc(100% * var(--y, 0));
+  width: var(--tap-target);
+  height: var(--tap-target);
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  display: grid;
+  place-items: center;
+  translate: -50% -50%;
+  touch-action: none;
+  cursor: move;
+}
+
+.score-scanner .scanner-edit-corner::before {
+  content: "";
+  width: var(--scanner-corner-round);
+  height: var(--scanner-corner-round);
+  border: var(--scanner-corner-line) solid var(--scanner-outline);
+  border-radius: var(--radius-pill);
+  background: var(--scanner-page-paper);
+}
+
+.score-scanner .scanner-edit-rubbed polyline {
+  fill: none;
+  stroke: var(--scanner-page-paper);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.score-scanner .scanner-edit[data-tool="eraser"] .scanner-edit-stage {
+  cursor: crosshair;
+}
+
+.score-scanner .scanner-edit-ring {
+  position: absolute;
+  left: calc(var(--ring-x, 0) * 1px);
+  top: calc(var(--ring-y, 0) * 1px);
+  width: calc(var(--ring-size, 0) * 1px);
+  height: calc(var(--ring-size, 0) * 1px);
+  border-radius: 50%;
+  outline: var(--scanner-ring-line) solid var(--color-accent);
+  translate: -50% -50%;
+  pointer-events: none;
+}
+
+.score-scanner .scanner-edit-coming {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  font-size: var(--text-small);
+  text-align: center;
+  pointer-events: none;
+}
+
+.score-scanner .scanner-edit-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space);
+  min-height: var(--scanner-edit-row);
+}
+
+.score-scanner .scanner-edit-does {
+  flex: 1;
+  margin: 0;
+  font-size: var(--text-small);
+}
+
+.score-scanner .scanner-edit-size {
+  margin: 0;
+  font-size: var(--text-small);
+  font-weight: 500;
+}
+
+.score-scanner .scanner-edit-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: var(--space-small);
+  padding: var(--space-small) 0 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.score-scanner .scanner-edit-bar > .scanner-bar-button {
+  justify-self: start;
+}
+
+.score-scanner .scanner-edit-bar > .scanner-bar-button:last-child {
+  justify-self: end;
+}
+
+.score-scanner .scanner-edit-tabs {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--space-small);
+}
+
+.score-scanner .scanner-edit-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: var(--scanner-edit-tab);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--color-text);
+  font-size: var(--text-control);
+  font-weight: 500;
+}
+
+.score-scanner .scanner-edit-tab :is(.icon, svg) {
+  width: var(--scanner-edit-icon);
+  height: var(--scanner-edit-icon);
+}
+
+.score-scanner .scanner-edit-tab[aria-selected="true"] {
+  background: var(--color-accent-tint);
+  font-weight: 600;
+}
+
+.score-scanner .scanner-edit :is(button, .button)[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+/* On a wide screen the tabs stand between Cancel and Save, so that the page keeps its height. */
+@media (min-width: 48rem) {
+  .score-scanner .scanner-edit-bar {
+    grid-template-columns: 1fr auto 1fr;
+  }
+
+  .score-scanner .scanner-edit-tabs {
+    grid-area: 1 / 2;
+    grid-template-columns: repeat(3, var(--scanner-page-tile));
+  }
+
+  .score-scanner .scanner-edit-bar > .scanner-bar-button:nth-child(2) {
+    grid-area: 1 / 1;
+  }
+
+  .score-scanner .scanner-edit-row {
+    align-self: center;
+    width: 100%;
+    max-width: var(--scanner-about-width);
+  }
+
+  .score-scanner .scanner-edit-does {
+    text-align: center;
   }
 }
 
