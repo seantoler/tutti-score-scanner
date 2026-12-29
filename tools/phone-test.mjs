@@ -309,7 +309,7 @@ async function tryLookingClosely() {
     return seen();
   }
   const large = await pinch(40, 120);
-  check('two fingers make the page larger', large.wide > 2.5 * whole.wide && large.strip === whole.strip, JSON.stringify({ whole, large }));
+  check('two fingers make the page larger', large.wide > 2.2 * whole.wide && large.strip === whole.strip, JSON.stringify({ whole, large }));
   takePicture('viewer-close');
   await touch('touchStart', [x + 100, y]);
   for (let step = 1; step <= 8; step += 1) await touch('touchMove', [x + 100 - 25 * step, y]);
@@ -373,7 +373,9 @@ async function tryEditPage() {
   check('Edit page opens from the page’s ⋯', await openIt());
   takePicture('edit-corners');
   await tap('.scanner-edit-tab:nth-child(3)');
-  await wait(3000);
+  // (the cleaned page is drawn while the photos from before are being cleaned: here that can take a while)
+  check('the Eraser shows the cleaned page', await until(`Boolean(document.querySelector('.scanner-edit[data-tool="eraser"] .scanner-edit-paper:not([hidden])'))`, 60000));
+  await wait(1000);
   const paper = `(() => { const box = document.querySelector('.scanner-edit-paper').getBoundingClientRect(); return [box.x, box.y, box.width, box.height, devicePixelRatio]; })()`;
   const [left, top, wide, high, ratio] = await inPage(paper);
   const swipe = (from, to) => adb(`shell input swipe ${[left + from[0] * wide, top + from[1] * high, left + to[0] * wide, top + to[1] * high].map((at) => Math.round(at * ratio)).join(' ')} 700`);
@@ -389,10 +391,19 @@ async function tryEditPage() {
   await openIt();
   const cornerAt = () => inPage(`[...document.querySelectorAll('.scanner-edit-corner')].map((corner) => { const box = corner.getBoundingClientRect(); return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]; })`);
   const before = await cornerAt();
-  swipe([0.25, 0.25], [0.35, 0.3]);   // (beside the upper left corner)
+  swipe([0.4, 0.3], [0.5, 0.4]);      // (nowhere near a corner)
+  await wait(1500);
+  check('a finger away from the corners moves none', JSON.stringify(await cornerAt()) === JSON.stringify(before));
+  swipe([0.15, 0.13], [0.25, 0.18]);  // (a fingertip beside the upper left corner)
   await wait(1500);
   const after = await cornerAt();
   check('a finger beside a corner moves that one', after[0][0] > before[0][0] + 10 && after[0][1] > before[0][1] + 5 && JSON.stringify(after.slice(1)) === JSON.stringify(before.slice(1)), JSON.stringify({ before, after }));
+  await tap('.scanner-edit-step[aria-label="Undo"]');
+  await wait(500);
+  check('Undo puts it back', JSON.stringify(await cornerAt()) === JSON.stringify(before));
+  await tap('.scanner-edit-step[aria-label="Redo"]');
+  await wait(500);
+  check('and Redo moves it again', JSON.stringify(await cornerAt()) === JSON.stringify(after));
   await tap('.scanner-edit-bar > button:nth-child(2)');
   await until(`Boolean(document.querySelector('.scanner-viewer-strip'))`, 30000);
   check('Cancel keeps nothing', (await inPage(MADE_UP_NOW)).corners === null);

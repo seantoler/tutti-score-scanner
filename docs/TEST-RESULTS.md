@@ -2007,3 +2007,12 @@ Four photos by Auto: two of the Primer (pp. 24 to 27) and two of a songbook ("Re
 **In the app** (Chrome as a phone, Into the Woods p. 90): a corner drawn in to the staves leaves out the page number and the fingers at the right; the page is cleaned again and takes the old one's place.
 
 **Two pages at once, a small thing put right on the way:** the app didn't tell the engine where each page lay in the whole photo, though the test tool did. The engine then took the middle of the page, not of the photo, as the spot the camera looked at. Now both do the same.
+
+## Dec 29, 2026: the page shook under two fingers
+
+Sean's recording of Edit page on the Pixel 6 (21 s, 90 frames a second), read frame by frame: how far the page moved, and how much larger or smaller it became.
+
+- **The movement was smooth.** Every frame showed the next step of it; the phone kept up.
+- **The size was not.** In ten movements with two fingers the page became larger or smaller by about 0.5 in 100 from each frame to the next, up to 2 at times, in turn up and down. Near the page's edges that is several pixels to and fro. Fingers that move together never stay quite as far apart, and the page followed every bit of it: over one movement the distance wandered by up to 9 in 100, and once by 15.
+- **Now** the size is held until the distance has changed by 12 in 100 (at least 12 pixels), and then follows it evened out. The same ten movements, played through it: in nine the size never changes. In the tenth, where the fingers did close by 15 in 100, the page becomes 1.6 in 100 smaller, in steps of 0.8 at most.
+- **What it costs:** a pinch takes hold after the first 12 in 100. Fingers spread to three times their distance make the page about 2.6 times as large, not 3.

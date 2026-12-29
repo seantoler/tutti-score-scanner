@@ -1,12 +1,14 @@
-// screens/edit-page.js — one page changed by hand (#/piece/<id>/edit/<page number>), Doop frame 8. The viewer's ⋯ opens it.
+// screens/edit-page.js — one page changed by hand (#/piece/<id>/edit/<page number>), Doop frames 8 and 8b. The viewer's ⋯ opens it.
 //
 // Three things can be done, one tab each:
-//   Corners   the photo, with a round handle on each corner of the page. A finger anywhere moves the nearest corner along with
-//             it, so the finger never hides the spot it is after; where the page is large and no corner can be seen, it moves the
-//             page. Save has the page cleaned again, cut out along the corners.
+//   Corners   the photo, with a round handle on each corner of the page. A finger on a handle, or a fingertip beside it, moves that
+//             corner along with it: taken hold of beside the handle, it doesn't hide the spot it is after. Anywhere else a
+//             finger moves the page while it is large. Save has the page cleaned again, cut out along the corners.
 //   Rotate    each tap on the tab turns the page a quarter to the right.
-//   Eraser    the cleaned page. A finger rubs marks out down to white paper; Undo brings back the last stroke.
-// Two fingers make the picture larger and move it on every tab (pinch-zoom.js): then corners and marks can be hit exactly.
+//   Eraser    the cleaned page. A finger rubs marks out down to white paper. Four sizes, each shown by a dot as large as it is.
+// Each has its own Undo, Redo and Reset (undo-steps.js): Reset goes back to how that tool stood when the page was opened.
+// Two fingers, or the slider under the page as in the viewer, make the picture larger on every tab (pinch-zoom.js, zoom-slider.js): then
+// corners and marks can be hit exactly.
 //
 // Nothing is changed before Save. Then the cleaned page is rubbed out and turned at once (cleaner.editPage), or, where the
 // corners were moved, waits to be cleaned again and stays as it was until that is done (cleaner.cleanAgain). Cancel keeps
@@ -19,13 +21,14 @@ import { element, button, icon } from '../dom.js';
 import { goTo } from '../router.js';
 import { isWaiting } from '../cleaner.js';
 import { uprightPhotos } from '../upright-photos.js';
-import { pinchZoom } from '../pinch-zoom.js';
-import { sheetOfPage } from '../../../engine/src/sheet-size.js';
+import { MOST, pinchZoom } from '../pinch-zoom.js';
+import { zoomSlider } from '../zoom-slider.js';
+import { undoSteps } from '../undo-steps.js';
 import { isPage, turnedCorners } from '../../../engine/src/given-corners.js';
 
 const TOOLS = [
-  { tool: 'corners', words: 'Corners', iconName: 'corners', does: 'Drag a corner to where the page ends. The page is cleaned again when you save.' },
-  { tool: 'rotate', words: 'Rotate', iconName: 'turn', does: 'Each tap on Rotate turns the page a quarter to the right.' },
+  { tool: 'corners', words: 'Corners', iconName: 'corners', does: 'Drag a round handle to the page’s corner.' },
+  { tool: 'rotate', words: 'Rotate', iconName: 'turn', does: 'Each tap on Rotate is a quarter turn.' },
   { tool: 'eraser', words: 'Eraser', iconName: 'eraser' },
 ];
 const CORNER_NAMES = ['Top left', 'Top right', 'Bottom right', 'Bottom left'];
@@ -34,17 +37,15 @@ const INSET = 0.05;              // where nothing says where the page is, the co
 const GUESS_SIDE = 448;          // pixels: the small picture the page-corner model looks at
 const GUESS_SURE = 0.5;          // how sure it must be of a page
 const GUESS_WITHIN = 5000;       // milliseconds
-const SMALLEST = 6;              // the eraser, in the screen's pixels across...
-const LARGEST = 90;
-const FINENESS = 0.005;          // ...and its slider's steps, as a share of its length
+const SIZES = [                  // the eraser, in the screen's pixels across
+  { across: 8, words: 'Smallest size' }, { across: 16, words: 'Small size' }, { across: 28, words: 'Medium size' }, { across: 40, words: 'Large size' },
+];
 const UNITS = 1000;              // the drawings over the picture are this many units wide
 const POINTS_APART = 0.15;       // of the eraser's width: closer points of a stroke say nothing new
 
-const sizeAt = (share) => SMALLEST * (LARGEST / SMALLEST) ** share;
-
-// Kept while the app is open: the eraser's size (at first 30 pixels across, as in the Doop frame), and what was left without Save or Cancel.
-let sizeShare = Math.log(30 / SMALLEST) / Math.log(LARGEST / SMALLEST);
-let leftBehind = null;           // { pageId, cleanKey, tool, turns, corners, strokes }
+// Kept while the app is open: the eraser's size, and what was left without Save or Cancel.
+let across = 28;
+let leftBehind = null;           // { pageId, cleanKey, tool, done }
 let cameFromViewer = '';         // the address of the page the viewer opened
 
 export function openEditPage(pieceId, number) {
@@ -67,10 +68,12 @@ export function editPageScreen({ host, address, signal, cleaner }) {
   let piece = null;
   let page = null;
   let tool = 'corners';
-  let turns = 0;                 // quarter turns to the right since the page was opened
-  let corners = null;            // as the photo is shown now, or null until they are known
-  let moved = false;             // the person has moved a corner
-  let strokes = [];              // on the sheet as it is shown now: engine/src/rub-out.js
+  // What was done with each tool. Corners and strokes are kept as the page lay when it was opened, whichever way it is turned since.
+  let done = {
+    corners: null,               // [x, y, x, y, ...] as shares of the photo; null until they are known
+    rotate: undoSteps(0),        // quarter turns to the right, 0 to 3
+    eraser: undoSteps([]),       // strokes on the sheet: engine/src/rub-out.js
+  };
   let finished = false;          // saved or canceled
   const pictures = { clean: null, photo: null };   // as the page was opened: { image, dots (how finely it was drawn) }
   const addresses = [];
@@ -105,17 +108,40 @@ export function editPageScreen({ host, address, signal, cleaner }) {
 
   const row = element('div', 'scanner-edit-row');
   const does = element('p', 'muted scanner-edit-does');
-  const sizeLabel = element('label', 'scanner-edit-size', 'Size');
-  sizeLabel.htmlFor = 'scanner-eraser-size';
-  const size = element('input', 'scanner-zoom-slider');
-  size.type = 'range';
-  size.id = 'scanner-eraser-size';
-  size.min = '0';
-  size.max = '1';
-  size.step = String(FINENESS);
-  const undo = button('outlined', 'Undo');
-  undo.classList.add('scanner-bar-button');
-  row.append(does, sizeLabel, size, undo);
+  function stepButton(iconName, words) {
+    const made = element('button', 'scanner-edit-step');
+    made.type = 'button';
+    made.setAttribute('aria-label', words);
+    made.title = words;
+    made.append(icon(iconName));
+    return made;
+  }
+  const undo = stepButton('undo', 'Undo');
+  const redo = stepButton('redo', 'Redo');
+  const reset = button('outlined', 'Reset');
+  reset.classList.add('scanner-bar-button');
+  const sizes = element('div', 'scanner-edit-sizes');
+  sizes.setAttribute('role', 'radiogroup');
+  sizes.setAttribute('aria-label', 'Size of the eraser');
+  const dots = SIZES.map((size) => {
+    const dot = element('button', 'scanner-edit-dot');
+    dot.type = 'button';
+    dot.setAttribute('role', 'radio');
+    dot.setAttribute('aria-label', size.words);
+    dot.style.setProperty('--dot', size.across);
+    dot.addEventListener('click', () => { across = size.across; showSize(); }, { signal });
+    sizes.append(dot);
+    return dot;
+  });
+  function showSize() {
+    dots.forEach((dot, index) => dot.setAttribute('aria-checked', String(SIZES[index].across === across)));
+  }
+  showSize();
+  row.append(undo, redo, does, sizes, reset);
+
+  const slider = zoomSlider({ most: MOST, to: (scale) => zoom.to(scale), step: (way) => zoom.step(way), signal });
+  const controls = element('div', 'scanner-edit-controls');
+  controls.append(slider.root, row);
 
   const bar = element('div', 'scanner-edit-bar');
   const tabs = element('div', 'scanner-edit-tabs');
@@ -135,7 +161,7 @@ export function editPageScreen({ host, address, signal, cleaner }) {
   const save = button('filled', 'Save');
   save.classList.add('scanner-bar-button');
   bar.append(tabs, cancel, save);
-  root.append(stage, row, bar);
+  root.append(stage, controls, bar);
 
   // --- The picture: the photo for the corners, otherwise the cleaned page ---------------------
   const photos = uprightPhotos(host.files, signal);
@@ -181,7 +207,7 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     paper.hidden = !picture;
     note.hidden = Boolean(picture);
     if (!picture) return;
-    const { image, dots } = picture, now = `${kind} ${dots} ${turns}`;
+    const turns = done.rotate.now, { image, dots } = picture, now = `${kind} ${dots} ${turns}`;
     if (now === painted) return;
     painted = now;
     const wide = image.naturalWidth, high = image.naturalHeight, sideways = turns % 2 === 1;
@@ -203,46 +229,54 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     const erasing = tool === 'eraser';
     does.hidden = erasing;
     does.textContent = TOOLS.find((one) => one.tool === tool).does || '';
-    for (const part of [sizeLabel, size, undo]) part.hidden = !erasing;
-    undo.setAttribute('aria-disabled', String(strokes.length === 0));
+    sizes.hidden = !erasing;
     get(kind, 0);
+    drawAll();
+  }
+
+  function drawAll() {
     paint();
     drawCorners();
     drawStrokes();
+    showSteps();
   }
+
+  function showSteps() {
+    const steps = done[tool];
+    undo.setAttribute('aria-disabled', String(!steps || !steps.canUndo));
+    redo.setAttribute('aria-disabled', String(!steps || !steps.canRedo));
+    reset.setAttribute('aria-disabled', String(!steps || !steps.isChanged));
+  }
+  function goThrough(way) {
+    if (!done[tool] || saving) return;
+    done[tool][way]();
+    if (tool === 'rotate') zoom.reset();
+    drawAll();
+  }
+  undo.addEventListener('click', () => goThrough('undo'), { signal });
+  redo.addEventListener('click', () => goThrough('redo'), { signal });
+  reset.addEventListener('click', () => goThrough('reset'), { signal });
 
   function choose(wanted) {
     if (!page || (wanted === 'eraser' && !canErase())) return;
+    if (wanted === tool && wanted !== 'rotate') return;   // (the page stays as large as it is)
     zoom.reset();
-    if (wanted === 'rotate') turn();
+    if (wanted === 'rotate') done.rotate.add((done.rotate.now + 1) % 4);
     tool = wanted;
     show();
   }
 
-  function turn() {
-    if (strokes.length > 0) {
-      const shape = sheetShape();
-      strokes = strokes.map((stroke) => turnedStroke(stroke, shape));
-    }
-    turns = (turns + 1) % 4;
-    if (corners) corners = turnedCorners(corners, 1);
-  }
-  // The sheet's width over its height, as it lies now.
-  function sheetShape() {
-    const { pageW, pageH } = sheetOfPage(page.clean);
-    return turns % 2 ? pageH / pageW : pageW / pageH;
-  }
-  // (an eraser's width is a share of the sheet's width, which is its height once it is turned)
-  function turnedStroke({ points, wide }, shape) {
-    return { points: turnedCorners(points, 1), wide: wide * shape };
-  }
-
   // --- Corners -----------------------------------------------------------------------------
+  let dragged = null;            // the corners while a finger is moving one, as they are kept
+  // As the photo is shown now.
+  const cornersNow = () => turnedCorners(dragged || done.corners.now, done.rotate.now);
+
   function drawCorners() {
-    const shown = tool === 'corners' && Boolean(corners);
+    const shown = tool === 'corners' && Boolean(done.corners);
     outline.toggleAttribute('data-hidden', !shown);
     for (const handle of handles) handle.hidden = !shown;
     if (!shown) return;
+    const corners = cornersNow();
     outlineLine.setAttribute('points', corners.map((share) => share * UNITS).join(' '));
     // (the names go by where the corners are now, whichever way the page was turned)
     const order = [0, 1, 2, 3].sort((one, other) => corners[2 * one + 1] - corners[2 * other + 1]);
@@ -256,22 +290,23 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     });
   }
 
-  // A corner goes no farther than the photo, and never across the page.
-  function moveCorner(index, x, y) {
-    const wanted = [...corners];
+  // The corners with one of them moved to a place on the photo as it is shown, no farther than the photo goes; null where that would
+  // lead across the page.
+  function withCornerAt(index, x, y) {
+    const wanted = cornersNow();
     wanted[2 * index] = Math.min(1, Math.max(0, x));
     wanted[2 * index + 1] = Math.min(1, Math.max(0, y));
-    if (!isPage(wanted)) return;
-    corners = wanted;
-    moved = true;
-    drawCorners();
+    return isPage(wanted) ? turnedCorners(wanted, -done.rotate.now) : null;
   }
 
   function nudge(event, index) {
     const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
-    if (!way || !corners) return;
+    if (!way || !done.corners || saving) return;
     event.preventDefault();
-    moveCorner(index, corners[2 * index] + way[0] * NUDGE, corners[2 * index + 1] + way[1] * NUDGE);
+    const corners = cornersNow(), wanted = withCornerAt(index, corners[2 * index] + way[0] * NUDGE, corners[2 * index + 1] + way[1] * NUDGE);
+    if (wanted) done.corners.add(wanted);
+    drawCorners();
+    showSteps();
   }
 
   // Where the corners begin: as they were set before, or where the page was found when it was cleaned. A page cleaned before
@@ -285,8 +320,9 @@ export function editPageScreen({ host, address, signal, cleaner }) {
       if (from + to === 1) found = await askCornerModel().catch(() => null) || found;
     }
     if (signal.aborted) return;
-    corners = turnedCorners(found, turns);
+    done.corners = undoSteps(found);
     drawCorners();
+    showSteps();
   }
   async function askCornerModel() {
     const made = await photos.ask(page);
@@ -314,83 +350,69 @@ export function editPageScreen({ host, address, signal, cleaner }) {
   }
 
   // --- Eraser ------------------------------------------------------------------------------
+  // One stroke as a line over the page, the way it is turned now. (Its width is a share of the sheet's width as it was opened, which is
+  // its height once it is turned.)
+  function lineOf({ points, wide }) {
+    const turns = done.rotate.now, high = canvas.height / canvas.width, line = drawing('polyline');
+    line.setAttribute('points', turnedCorners(points, turns).map((share, k) => (k % 2 ? share * high : share) * UNITS).join(' '));
+    line.setAttribute('stroke-width', wide * (turns % 2 ? high : 1) * UNITS);
+    return line;
+  }
   function drawStrokes() {
     rubbed.toggleAttribute('data-hidden', kindNow() !== 'clean');
-    const high = canvas.height / canvas.width;
-    rubbed.replaceChildren(...strokes.map(({ points, wide }) => {
-      const line = drawing('polyline');
-      line.setAttribute('points', points.map((share, k) => (k % 2 ? share * high : share) * UNITS).join(' '));
-      line.setAttribute('stroke-width', wide * UNITS);
-      return line;
-    }));
-    undo.setAttribute('aria-disabled', String(strokes.length === 0));
+    rubbed.replaceChildren(...done.eraser.now.map(lineOf));
   }
 
   function showRing(x, y) {
     const box = stage.getBoundingClientRect();
     ring.style.setProperty('--ring-x', x - box.left);
     ring.style.setProperty('--ring-y', y - box.top);
-    ring.style.setProperty('--ring-size', sizeAt(sizeShare));
+    ring.style.setProperty('--ring-size', across);
     ring.hidden = false;
   }
 
-  let ringTimer = 0;
-  function setSize(share) {
-    sizeShare = share;
-    size.value = String(share);
-    size.style.setProperty('--zoom-share', share);
-    size.setAttribute('aria-valuetext', `${Math.round(sizeAt(share))} dots across`);
-  }
-  size.addEventListener('input', () => {
-    setSize(Number(size.value));
-    // (its new size is shown in the middle of the page for a moment)
-    const box = stage.getBoundingClientRect();
-    showRing(box.left + box.width / 2, box.top + box.height / 2);
-    clearTimeout(ringTimer);
-    ringTimer = setTimeout(() => { ring.hidden = true; }, 600);
-  }, { signal });
-  setSize(sizeShare);
-
-  undo.addEventListener('click', () => {
-    strokes = strokes.slice(0, -1);
-    drawStrokes();
-  }, { signal });
-
   // --- One finger: a corner or the eraser. A second one ends it (the two then make the page larger) ----------------
-  let held = null;               // { id, x, y, box, index, from } for a corner, { id, x, y, scrolled } for the page, { id, box } for a stroke
+  // { id, x, y, box, index, from } for a corner; { id, x, y, box, stroke, line } for the eraser. x, y: where the finger came down, or where
+  // the stroke has its last point; box: where the picture lies on the screen.
+  let held = null;
 
   function letGo(keep) {
     if (!held) return;
-    if (!keep && held.before) {
-      ({ corners, moved, strokes } = held.before);
-      drawCorners();
-      drawStrokes();
-    }
+    if (keep && held.stroke) done.eraser.add([...done.eraser.now, held.stroke]);
+    if (keep && dragged) done.corners.add(dragged);
     held = null;
+    dragged = null;
     ring.hidden = true;
+    drawCorners();
+    drawStrokes();
+    showSteps();
   }
 
-  // Whether a corner is on the screen (box: where the picture lies there).
-  function isSeen(index, box) {
-    const seen = stage.getBoundingClientRect(), x = box.left + corners[2 * index] * box.width, y = box.top + corners[2 * index + 1] * box.height;
-    return x >= seen.left && x <= seen.right && y >= seen.top && y <= seen.bottom;
+  // A place on the screen, on the sheet as it was opened.
+  const onTheSheet = (box, x, y) => turnedCorners([(x - box.left) / box.width, (y - box.top) / box.height], -done.rotate.now);
+
+  function addPoint(x, y) {
+    const { box, stroke } = held;
+    held.x = x;
+    held.y = y;
+    stroke.points.push(...onTheSheet(box, x, y));
+    const line = lineOf(stroke);
+    if (held.line) held.line.replaceWith(line); else rubbed.append(line);
+    held.line = line;
   }
 
   stage.addEventListener('pointerdown', (event) => {
     if (!event.isPrimary) { letGo(false); return; }
     if (event.button !== 0 || paper.hidden || saving) return;
-    const box = paper.getBoundingClientRect(), before = { corners, moved, strokes };
-    const at = [(event.clientX - box.left) / box.width, (event.clientY - box.top) / box.height];
-    if (tool === 'corners' && corners) {
-      const away = (index) => Math.hypot((corners[2 * index] - at[0]) * box.width, (corners[2 * index + 1] - at[1]) * box.height);
-      const index = [0, 1, 2, 3].sort((one, other) => away(one) - away(other))[0];
-      held = isSeen(index, box)
-        ? { id: event.pointerId, x: event.clientX, y: event.clientY, box, index, from: [corners[2 * index], corners[2 * index + 1]], before }
-        : { id: event.pointerId, x: event.clientX, y: event.clientY, scrolled: [place.scrollLeft, place.scrollTop] };
+    const box = paper.getBoundingClientRect(), finger = { id: event.pointerId, x: event.clientX, y: event.clientY, box };
+    if (tool === 'corners') {
+      const index = handles.indexOf(event.target);
+      if (index < 0) return;     // (beside the handles the page is the device's own to scroll)
+      const corners = cornersNow();
+      held = { ...finger, index, from: [corners[2 * index], corners[2 * index + 1]] };
     } else if (tool === 'eraser') {
-      held = { id: event.pointerId, box, before };
-      strokes = [...strokes, { points: at, wide: sizeAt(sizeShare) / box.width }];
-      drawStrokes();
+      held = { ...finger, stroke: { points: [], wide: across / (done.rotate.now % 2 ? box.height : box.width) } };
+      addPoint(event.clientX, event.clientY);
       showRing(event.clientX, event.clientY);
     } else return;
     stage.setPointerCapture(event.pointerId);
@@ -398,21 +420,14 @@ export function editPageScreen({ host, address, signal, cleaner }) {
 
   stage.addEventListener('pointermove', (event) => {
     if (!held || event.pointerId !== held.id) return;
-    const { box, scrolled } = held;
-    if (scrolled) {
-      place.scrollTo({ left: scrolled[0] - (event.clientX - held.x), top: scrolled[1] - (event.clientY - held.y), behavior: 'instant' });
+    const { box, from, index } = held, x = event.clientX, y = event.clientY;
+    if (from) {
+      const wanted = withCornerAt(index, from[0] + (x - held.x) / box.width, from[1] + (y - held.y) / box.height);
+      if (wanted) { dragged = wanted; drawCorners(); }
       return;
     }
-    if (held.from) {
-      moveCorner(held.index, held.from[0] + (event.clientX - held.x) / box.width, held.from[1] + (event.clientY - held.y) / box.height);
-      return;
-    }
-    const stroke = strokes[strokes.length - 1], { points, wide } = stroke;
-    const x = (event.clientX - box.left) / box.width, y = (event.clientY - box.top) / box.height;
-    showRing(event.clientX, event.clientY);
-    if (Math.hypot(x - points[points.length - 2], (y - points[points.length - 1]) * box.height / box.width) < wide * POINTS_APART) return;
-    strokes = [...strokes.slice(0, -1), { points: [...points, x, y], wide }];
-    drawStrokes();
+    showRing(x, y);
+    if (Math.hypot(x - held.x, y - held.y) >= across * POINTS_APART) addPoint(x, y);
   }, { signal });
   stage.addEventListener('pointerup', (event) => { if (held && event.pointerId === held.id) letGo(true); }, { signal });
   stage.addEventListener('pointercancel', (event) => { if (held && event.pointerId === held.id) letGo(false); }, { signal });
@@ -424,7 +439,7 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     pageNow: () => (paper.hidden ? null : { holder: place, image: paper }),
     begin: () => letGo(false),
     close: () => get(kindNow(), 1),
-    shown: () => {},
+    shown: (scale) => slider.show(scale),
   });
   let stageSize = '';
   const sizeWatcher = new ResizeObserver(() => {
@@ -438,7 +453,8 @@ export function editPageScreen({ host, address, signal, cleaner }) {
 
   // --- Save and Cancel -----------------------------------------------------------------------
   let saving = false;
-  const isChanged = () => moved || turns !== 0 || strokes.length > 0;
+  const isMoved = () => Boolean(done.corners) && done.corners.isChanged;
+  const isChanged = () => isMoved() || done.rotate.isChanged || done.eraser.isChanged;
 
   function leave() {
     finished = true;
@@ -451,7 +467,8 @@ export function editPageScreen({ host, address, signal, cleaner }) {
   async function keep() {
     if (!page || saving) return;
     if (!isChanged()) { leave(); return; }
-    const rotation = ((page.rotation || 0) + 90 * turns) % 360, anew = moved || !canErase();
+    const moved = isMoved(), turns = done.rotate.now, strokes = done.eraser.now;
+    const opened = page.rotation || 0, rotation = (opened + 90 * turns) % 360, anew = moved || !canErase();
     if (moved && (strokes.length > 0 || page.erased)) {
       const sure = await host.ask({
         title: 'Clean the page again?',
@@ -464,11 +481,11 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     save.textContent = 'Saving…';
     save.setAttribute('aria-disabled', 'true');
     try {
-      const done = anew
-        ? await cleaner.cleanAgain(pieceId, page.id, { rotation, ...(moved ? { corners: turnedCorners(corners, 4 - rotation / 90) } : {}) })
-        : await cleaner.editPage(pieceId, page.id, { strokes: strokesAsOpened(), quarters: turns });
+      const isDone = anew
+        ? await cleaner.cleanAgain(pieceId, page.id, { rotation, ...(moved ? { corners: turnedCorners(done.corners.now, 4 - opened / 90) } : {}) })
+        : await cleaner.editPage(pieceId, page.id, { strokes, quarters: turns });
       if (signal.aborted) return;
-      if (!done) host.toast({ kind: 'error', text: 'This page is being cleaned, so it couldn’t be changed. Try again once it’s done.' });
+      if (!isDone) host.toast({ kind: 'error', text: 'This page is being cleaned, so it couldn’t be changed. Try again once it’s done.' });
       leave();
     } catch (error) {
       console.error('The page couldn’t be saved:', error);
@@ -478,12 +495,6 @@ export function editPageScreen({ host, address, signal, cleaner }) {
       save.textContent = 'Save';
       save.removeAttribute('aria-disabled');
     }
-  }
-  // (the cleaner rubs out first and turns afterwards)
-  function strokesAsOpened() {
-    let back = strokes, shape = strokes.length > 0 ? sheetShape() : 1;
-    for (let turn = turns; turn > 0 && turn < 4; turn += 1) { back = back.map((stroke) => turnedStroke(stroke, shape)); shape = 1 / shape; }
-    return back;
   }
   save.addEventListener('click', keep, { signal });
   cancel.addEventListener('click', leave, { signal });
@@ -501,10 +512,10 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     page = its;
     document.title = `Edit page ${number} · ${piece.title} · Tutti Score Scanner`;
     if (!canErase()) tabOf.get('eraser').setAttribute('aria-disabled', 'true');
-    if (leftBehind && leftBehind.pageId === page.id && leftBehind.cleanKey === page.cleanKey) ({ tool, turns, corners, moved, strokes } = leftBehind);
+    if (leftBehind && leftBehind.pageId === page.id && leftBehind.cleanKey === page.cleanKey) ({ tool, done } = leftBehind);
     leftBehind = null;
     show();
-    if (!corners) findCorners();
+    if (!done.corners) findCorners();
     if (canErase()) get('clean', 0);
   });
 
@@ -515,9 +526,8 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     pieceId,
     destroy() {
       sizeWatcher.disconnect();
-      clearTimeout(ringTimer);
       if (page && !finished && !saving && isChanged()) {
-        leftBehind = { pageId: page.id, cleanKey: page.cleanKey, tool, turns, corners, moved, strokes };
+        leftBehind = { pageId: page.id, cleanKey: page.cleanKey, tool, done };
         host.toast({ kind: 'success', text: 'What you changed isn’t saved yet. Open Edit page again to go on.' });
       }
       for (const made of addresses) URL.revokeObjectURL(made);

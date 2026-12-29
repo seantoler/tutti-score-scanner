@@ -1,6 +1,7 @@
 // pinch-zoom.js — looking closely at a page in the viewer with two fingers, as in a phone's own photo app (Sean, Dec 28, 2026).
 //
-// Two fingers make the page larger and move it, always keeping the spot between them where it was on the paper. Once they
+// Two fingers make the page larger and move it, always keeping the spot between them where it was on the paper. Fingers that only
+// move the page never stay quite as far apart, so its size is left alone until they clearly spread or close (spreading, below). Once they
 // are lifted, one finger moves about the page: that is the device's own scrolling, so it glides on and slows down as
 // everything else there does. A double tap goes close to the spot tapped, and another one back to the whole page.
 // The slider under the page (zoom-slider.js) does the same about the middle of what is seen. While a page is large, a finger never turns to the next one by mistake.
@@ -39,6 +40,16 @@ const SETTLES = 220;             // milliseconds: a little longer than scanner.c
 // strip's data-held and overscroll-behavior (scanner.css) keep the web view still while two fingers are down.
 const MAY_SAY_NO = typeof window !== 'undefined' && !('ongesturestart' in window);
 
+// Two fingers that move the page together don't keep their distance: on Sean's recording (Pixel 6, Dec 28, 2026) it wandered by up to 9 in
+// 100, and trembled by half of one in 100 from one frame to the next, up and down in turn. The page's size followed all of it, and the
+// page shook. So its size is held until the distance has changed by more than that; from there on it follows, evened out: a slow
+// change is trembling mostly, a quick one is meant.
+const WANDERS = 0.12;            // of the distance they began with, up or down...
+const WANDERS_AT_LEAST = 12;     // ...and pixels, for fingers close together
+const SLOW = 1.5;                // how quickly it follows (Hz): fingers nearly still...
+const QUICKER = 6;               // ...and so much more for each time e they spread within a second
+const SPEED = 2;                 // how quickly it believes a new speed (Hz)
+
 const between = (least, value, most) => Math.min(most, Math.max(least, value));
 
 // The view with no bare ground inside the page's own edges: a page larger than the holder covers it, a smaller one lies in its middle.
@@ -53,10 +64,33 @@ export function movedTo(view, from, to, scale) {
   return { scale, x: to.x - (from.x - view.x) * larger, y: to.y - (from.y - view.y) * larger };
 }
 
+// How much larger two fingers want the page, from where they came down: spreading(apart, at) → (apart, at) => 1.4. apart in pixels, at in
+// milliseconds.
+export function spreading(beganApart, beganAt) {
+  let base = null;               // the distance from which on it counts, farther or closer (all as logarithms: twice as far is always as much)
+  let steady = 0, last = 0, lastAt = beganAt, speed = 0;
+  return (apart, at) => {
+    const now = Math.log(apart), seconds = Math.max(0.001, (at - lastAt) / 1000);
+    lastAt = at;
+    if (base === null) {
+      const farther = beganApart + Math.max(WANDERS * beganApart, WANDERS_AT_LEAST), closer = Math.max(1, beganApart - Math.max(WANDERS * beganApart, WANDERS_AT_LEAST));
+      if (apart < farther && apart > closer) return 1;
+      base = Math.log(apart >= farther ? farther : closer);
+      steady = base;
+      last = base;
+    }
+    const share = (hertz) => 1 / (1 + 1 / (2 * Math.PI * hertz * seconds));
+    speed += share(SPEED) * ((now - last) / seconds - speed);
+    last = now;
+    steady += share(SLOW + QUICKER * Math.abs(speed)) * (now - steady);
+    return Math.exp(steady - base);
+  };
+}
+
 export function pinchZoom({ strip, pageNow, begin, close, shown, signal, doubleTap = true }) {
   let page = null;               // the page that is large, or has fingers on it: { holder, image, width, height } as the whole page
   let view = { scale: 1, x: 0, y: 0 };
-  let start = null;              // what the fingers began with: { at, apart, view }
+  let start = null;              // what the fingers began with: { at, view, larger (spreading) }
   let settling = 0;
   let sliding = 0;               // the slider is moving the page: the timer that says it has stopped
   let tap = null;                // the last tap, or the finger that may become one: { x, y, at, down }
@@ -173,7 +207,10 @@ export function pinchZoom({ strip, pageNow, begin, close, shown, signal, doubleT
     };
   }
 
-  function hold(touches) { start = { ...fingers(touches), view }; }
+  function hold({ touches, timeStamp }) {
+    const { at, apart } = fingers(touches);
+    start = { at, view, larger: spreading(apart, timeStamp) };
+  }
 
   // (preventDefault keeps the web view from scrolling or zooming by itself; it may have begun to scroll already)
   const mine = (event) => { if (MAY_SAY_NO && event.cancelable) event.preventDefault(); };
@@ -186,14 +223,14 @@ export function pinchZoom({ strip, pageNow, begin, close, shown, signal, doubleT
       if (!take()) return;
       lift();
     }
-    hold(event.touches);
+    hold(event);
   }, { signal, passive: !MAY_SAY_NO });
 
   strip.addEventListener('touchmove', (event) => {
     if (!start) return;
     mine(event);
     const { at, apart } = fingers(event.touches);
-    const scale = event.touches.length < 2 ? start.view.scale : between(LEAST, start.view.scale * (apart / start.apart), MOST);
+    const scale = event.touches.length < 2 ? start.view.scale : between(LEAST, start.view.scale * start.larger(apart, event.timeStamp), MOST);
     view = withinReach(movedTo(start.view, start.at, at, scale), page, sizeOf(page.holder));
     draw();
   }, { signal, passive: !MAY_SAY_NO });
@@ -201,7 +238,7 @@ export function pinchZoom({ strip, pageNow, begin, close, shown, signal, doubleT
   // One finger lifted: the other goes on moving the page. Both: it comes to rest.
   function lifted(event) {
     if (!start) return;
-    if (event.touches.length > 0) { hold(event.touches); return; }
+    if (event.touches.length > 0) { hold(event); return; }
     start = null;
     if (view.scale < 1) glideTo({ scale: 1, x: 0, y: 0 }); else layDown();
   }
