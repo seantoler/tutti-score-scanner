@@ -11,6 +11,8 @@
  *   // flat: { data (RGBA), w, h, map }  -> processImage(flat.data, flat.w, flat.h, { preflattened: true, parts: [[0, 1]],
  *   //     source: { rgba, w, h, map: flat.map }, ... })   // source: the finished page is drawn once, from the photo itself
  *
+ * opt.whole: the picture was cut to one page already (given-corners.js), so a sideways book's fold is not looked for in it.
+ *
  * infer(input) gets a Float32Array of 3 x 712 x 488 values (red, green, blue planes, 0..1) and
  * returns (a promise of) a Float32Array of 2 x 45 x 31 values: the x plane then the y plane, each
  * -1..1 across the photo, with -1 and 1 on the photo's outer edges.
@@ -96,11 +98,11 @@ export async function modelFlatten(rgba, w, h, infer, opt = {}) {
   if (wide) {
     // A page wider than it is tall: a book of such pages shows part of the facing page as well, which is cut off at the
     // fold; and the page fills only half of a photo's height, or less, so the model looks again, at that part alone.
-    const first = ownPage(rgba, w, h, grid, opt.keep);
+    const first = opt.whole ? null : ownPage(rgba, w, h, grid, opt.keep);
     if (first) ({ grid, fold, facing } = first);
     const closer = await lookCloser(rgba, w, h, infer, mirrorToo, grid.gx, grid.gy);
     if (closer && isWide(pageShape(closer.gx, closer.gy, w, h), 1)) {
-      const again = ownPage(rgba, w, h, closer, first ? first.kept : opt.keep);
+      const again = opt.whole ? null : ownPage(rgba, w, h, closer, first ? first.kept : opt.keep);
       grid = again ? again.grid : closer; if (again) ({ fold } = again);
     }
     shape = pageShape(grid.gx, grid.gy, w, h);

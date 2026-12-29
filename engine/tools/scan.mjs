@@ -16,6 +16,7 @@
 //   --flat                    the pictures are pages a flattening model has already unrolled and turned upright
 //   --model FILE.onnx         flatten each page first with the Flattener model (dewarp.onnx), then let the staves do the fine work
 //   --pages 1|2               with --model: what the person said each photo shows, one page or both pages of an open book (chosen-pages.js)
+//   --corners x,y,x,y,...     with --model: the page's four corners in each photo, set by hand, as shares of the photo as the camera took it (given-corners.js)
 //   --color                   a trial, with --model: keep printed tints and pictures in color (engine/src/color-layer.js); a finger or a
 //                             clip is then told from print by coming in from the sheet's side. LOG=1 also prints what was found.
 //                             KEEP_COLOR=1 in the environment does the same (for running the checks with it)
@@ -37,6 +38,7 @@ import { processImage, compose, composeColor, detectLayout, buildPdf, deflate, t
 import { modelFlatten, cropPage, MODEL_INPUT } from '../src/model-flatten.js';
 import { sheetFor, sheetOfPage } from '../src/sheet-size.js';
 import { layoutAsChosen } from '../src/chosen-pages.js';
+import { cornersOfMap, cutToCorners, turnedCorners } from '../src/given-corners.js';
 
 const args = process.argv.slice(2), files = [];
 const opt = { profile: 'phone', out: 'out.pdf', bw: false, page: '9x12', skip: [], pgm: null, time: false, report: false, flat: false, model: null };
@@ -53,6 +55,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === '--flat') opt.flat = true;
   else if (a === '--model') opt.model = args[++i];
   else if (a === '--pages') opt.pages = Number(args[++i]);
+  else if (a === '--corners') opt.corners = args[++i].split(',').map(Number);
   else if (a === '--color') opt.color = true;
   else files.push(a);
 }
@@ -96,6 +99,7 @@ for (const f of files) {
     const pv = await rgbaOf(base.clone().resize(Math.round(meta.width * ps), Math.round(meta.height * ps)));
     const lay = layoutAsChosen(detectLayout(pv.data, pv.w, pv.h), opt.pages, pv.data, pv.w, pv.h);
     ({ rot, parts, only = false } = lay);
+    if (opt.corners) { parts = [[0, 1]]; only = true; }
   }
   const quarter = rot === 90 || rot === 270, Hu = quarter ? meta.width : meta.height;
   // With the model, the finished page is drawn once from this upright photo (processImage's `source`).
@@ -111,12 +115,13 @@ for (const f of files) {
       const { part, keep, side } = whole[i];
       // one page in the photo: the model is shown the whole photo and finds the sheet itself (the layout's
       // own guess can cut a page short beside a hand); two pages: each is cut out for it
-      const crop = parts.length === 1 && !process.env.CROP1 ? cropPage(full.data, full.w, full.h, [0, 1], 0) : cropPage(full.data, full.w, full.h, part);
-      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272, mirrorToo: !process.env.ONE_PASS, keep });
+      const crop = opt.corners ? cutToCorners(full.data, full.w, full.h, turnedCorners(opt.corners, rot / 90)) : parts.length === 1 && !process.env.CROP1 ? cropPage(full.data, full.w, full.h, [0, 1], 0) : cropPage(full.data, full.w, full.h, part);
+      const flat = await modelFlatten(crop.data, crop.w, crop.h, infer, { outH: 4272, mirrorToo: !process.env.ONE_PASS, keep, whole: !!opt.corners });
       if (only) flat.facing = null;   // (the person said which pages there are)
       if (flat.facing) whole.splice(i + 1, 0, { part, keep: flat.facing, side: flat.facing });
       // frame: where the whole photo lies in the cut-out's pixels (the middle of the whole photo is where the lens looked)
-      const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, fold: flat.fold, frame: { x: -crop.x0, y: 0, w: full.w, h: full.h } } : undefined;
+      const source = once ? { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, fold: flat.fold, frame: { x: -crop.x0, y: -(crop.y0 || 0), w: full.w, h: full.h } } : undefined;
+      if (opt.report) console.log(`CORNERS ${path.basename(f)} ${turnedCorners(cornersOfMap(flat.map, crop, full.w, full.h), 4 - rot / 90).map(share => share.toFixed(4)).join(',')}`);
       // LOG=1 and NO_JOINT=1: see the top of this file
       const say = process.env.LOG ? text => { if (/correction|Finding barlines|Page model|Curled sheet|Paper's edges|Colored things|Tone:|Staves not|Shade in|upside down|Not staves/i.test(text)) console.log(`  ${path.basename(f)}: ${text}`); } : undefined;
       const [pg] = processImage(flat.data, flat.w, flat.h, { eraseColor: true, pageW, pageH, ...(ownSize ? {} : sheetFor(flat.w, flat.h)), parts: [[0, 1]], profile: opt.profile, preflattened: true, source, lens, camera: !process.env.NO_CAMERA, words: !process.env.NO_WORDS, leans: !process.env.NO_LEANS, sheet: !process.env.NO_SHEET, edges: !process.env.NO_EDGES, joint: !process.env.NO_JOINT, fullWorkingCopy: !!process.env.FULL_WORKING_COPY, eachLineAlone: !!process.env.EACH_LINE_ALONE, keepColor: !!(opt.color || process.env.KEEP_COLOR) }, say);
@@ -129,7 +134,7 @@ for (const f of files) {
         fs.writeFileSync(`${stem}.json`, JSON.stringify({ q, edges: pg.straightened.paperEdges, endsAt: pg.straightened.sheet ? pg.straightened.sheet.endsAt : null }));
       }
       if (process.env.LOG) console.log(`  ${path.basename(f)}: lens ${lens || 'not in the photo\'s notes (26 taken)'}`);
-      if (process.env.LOG && pg.color) for (const group of pg.color.found) console.log(`  ${path.basename(f)}: color ${group.print ? 'kept' : 'left'}: ${group.cells} cells at ${group.box.join(',')}, step ${group.step.toFixed(2)}, color ${group.color.toFixed(3)}${group.touchesEdge ? ', at the edge' : ''}`);
+      if (process.env.LOG && pg.color) for (const group of pg.color.found) console.log(`  ${path.basename(f)}: color ${group.print ? 'kept' : 'left'}: ${group.cells} cells at ${(group.box || []).join(',')}${group.step === undefined ? '' : `, step ${group.step.toFixed(2)}, color ${group.color.toFixed(3)}`}${group.touchesEdge ? ', at the edge' : ''}`);
       out.push({ ...pg, side: side || (flat.facing ? (flat.facing === 'left' ? 'right' : 'left') : parts.length === 1 ? 'single' : i ? 'right' : 'left') });
     }
     if (out.length > 1 && out.every(p => p.turnedOver)) for (const p of out) p.side = p.side === 'left' ? 'right' : 'left';   // (the photo was upside down: so were its two sides)

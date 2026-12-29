@@ -69,6 +69,39 @@ final class ScannerTest: XCTestCase {
         print("MEASURED: page 1 was clean \(Int(Date().timeIntervalSince(started))) s after it was added")
         picture("Clean")
 
+        // --- Edit page (app/scanner/screens/edit-page.js): a stroke of the eraser, then a corner -----------------------
+        page.links["Open page 1"].tap()
+        choose("More for this page", from: page)
+        choose("Edit page", from: page)
+        choose("Eraser", from: page)
+        let undo = page.buttons["Undo"]
+        find(undo, "the eraser's Undo", within: 30)
+        sleep(3)
+        page.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.42)))
+        wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: undo)], timeout: 20)
+        picture("Edit page, a stroke of the eraser")
+        page.buttons["Save"].tap()
+        choose("More for this page", from: page)
+        choose("Edit page", from: page)
+        let corner = page.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Top left corner'")).firstMatch
+        find(corner, "the page's corners", within: 30)
+        sleep(2)
+        let stood = corner.frame
+        corner.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1, thenDragTo: corner.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.8)))
+        sleep(1)
+        picture("Edit page, a corner moved")
+        print("MEASURED: the corner went from \(stood.midX), \(stood.midY) to \(corner.frame.midX), \(corner.frame.midY)")
+        XCTAssertGreaterThan(corner.frame.midX, stood.midX + 5, "The corner didn't follow the finger.")
+        page.buttons["Save"].tap()
+        // (asked only because the stroke of the eraser was kept)
+        choose("Clean again", from: page)
+        let again = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'This page is being cleaned again'")).firstMatch
+        find(again, "the word that it is being cleaned again", within: 30)
+        wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: again)], timeout: 600)
+        picture("Cleaned again with its new corner")
+        page.buttons["Done"].tap()
+        find(export, "the piece's Export button again", within: 30)
+
         // --- Out again, through Apple's own screens ---------------------------------------------
         export.tap()
         picture("Export menu")

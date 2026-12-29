@@ -9,17 +9,18 @@ const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mill
 // A stand-in for the cleaning worker. Every worker made is kept in `made`; `busy` counts photos being
 // cleaned across all of them, and `mostBusy` remembers the most at once.
 function standInWorkers() {
-  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: null, threadsAsked: [], flattened: [], hostModel: null, pagesAsked: [] };
+  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: null, threadsAsked: [], flattened: [], hostModel: null, pagesAsked: [], againAsked: [], editsAsked: [], refuseAgain: false };
   class StandInWorker {
     constructor() { this.lane = state.made.length; state.made.push(this); this.ended = false; }
     postMessage(message) {
       if (message.type === 'warm') { setTimeout(() => this.answer({ job: message.job, type: 'warm', ready: true }), 1); return; }
       if (message.type === 'preview') { setTimeout(() => this.answer({ job: message.job, type: 'preview', preview: new Blob(['preview']) }), 2); return; }
-      if (message.type === 'turn') {
+      if (message.type === 'edit') {
+        state.editsAsked.push({ strokes: message.strokes, quarters: message.quarters, worker: state.made.indexOf(this) });
         // (the stand-in moves the three pixels on by one for each quarter turn and hands the colored places back as they came)
         const old = [...new Uint8Array(message.page.pixels)], pixels = new Uint8Array(old.map((_, i) => old[(i + message.quarters) % old.length])).buffer;
         const { pixels: _old, ...rest } = message.page;
-        setTimeout(() => this.answer({ job: message.job, type: 'turned', data: { ...rest, pixels }, preview: new Blob(['turned preview']) }), 2);
+        setTimeout(() => this.answer({ job: message.job, type: 'edited', data: { ...rest, pixels }, preview: new Blob(['turned preview']) }), 2);
         return;
       }
       if (message.type === 'pdf') { state.pdfAsked = message; setTimeout(() => this.answer({ job: message.job, type: 'pdf', pdf: new Blob(['pdf']) }), 2); return; }
@@ -27,7 +28,7 @@ function standInWorkers() {
       if (message.type === 'flattened') { state.flattened.push(message); return; }
       if (message.type !== 'clean') return;
       state.hostModel = message.hostModel;
-      state.pagesAsked.push(message.pages);
+      state.pagesAsked.push(message.pages); state.againAsked.push(message.again);
       if (message.hostModel) setTimeout(() => this.answer({ job: message.job, type: 'flatten', input: `picture ${message.job}` }), 1);
       state.threadsAsked.push({ worker: state.made.indexOf(this), threads: message.threads });
       state.busy += 1; state.mostBusy = Math.max(state.mostBusy, state.busy);
@@ -40,14 +41,15 @@ function standInWorkers() {
       setTimeout(() => this.answer({ job: message.job, type: 'progress', fraction: 0.5 }), 3);
       setTimeout(() => {
         state.busy -= 1; state.cleanedBy.push(state.made.indexOf(this));
-        const pixels = new Uint8Array([1, 2, 3]).buffer;
+        if (message.again && state.refuseAgain) { this.answer({ job: message.job, type: 'cleaned', pages: [{ side: 'single', error: 'No page.' }], timing: { total: 1 } }); return; }
+        const pixels = new Uint8Array(message.again ? [7, 8, 9] : [1, 2, 3]).buffer;
         // (asked for in a test: the page has printed color, one colored place of 1 x 2 pixels)
         const color = state.withColor ? { colorRegions: [{ x: 4, y: 5, w: 1, h: 2, lightTint: false }], colorPixels: new Uint8Array([9, 8, 7, 6, 5, 4, 255, 255]).buffer } : {};
         this.answer({
           job: message.job, type: 'cleaned',
           // (two pages where the person said so, or a photo that is itself called an open book)
-          pages: (message.pages === 2 || message.photo.type === 'open/book' ? ['left', 'right'] : ['single']).map((side) => (
-            { side, rotation: 0, data: { pixels: pixels.slice(0), W: 10, H: 10, Wr: 8, pre: true, ct: 1, cb: 9, ...color }, preview: new Blob(['p']), staffWidth: 8 })),
+          pages: ((message.pages === 2 && !message.again) || message.photo.type === 'open/book' ? ['left', 'right'] : ['single']).map((side) => (
+            { side, rotation: message.again ? message.again.rotation : 0, outline: [0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9], data: { pixels: pixels.slice(0), W: 10, H: 10, Wr: 8, pre: true, ct: 1, cb: 9, ...color }, preview: new Blob(['p']), staffWidth: 8 })),
           timing: { total: 10, read: 1, model: 4, engine: 5, preview: 0, usedModel: !state.noModel, threads: state.noModel ? 0 : 1 },
         });
       }, 12 + 7 * (message.job % 3)); // photos take different times, so they do not finish in the order they began
@@ -212,11 +214,11 @@ test('a page turned: its turned copy takes the place of the old one, and nothing
     withColor: true,
     afterwards: async (cleaner, host, piece) => {
       before = structuredClone(piece.pages[0]);
-      turned = await cleaner.turnPage('piece-1', 'page-1', 1);
+      turned = await cleaner.editPage('piece-1', 'page-1', { quarters: 1 });
       const fresh = host.pieces.get('piece-1');
       fresh.pages[1].retakeKey = 'photo-new'; host.pieces.set('piece-1', fresh);
-      notYet = await cleaner.turnPage('piece-1', 'page-2', 1);
-      again = await cleaner.turnPage('piece-1', 'page-1', 3);
+      notYet = await cleaner.editPage('piece-1', 'page-2', { quarters: 1 });
+      again = await cleaner.editPage('piece-1', 'page-1', { quarters: 3 });
     },
   });
   assert.equal(turned, true); assert.equal(again, true);
@@ -235,13 +237,97 @@ test('a page turned: its turned copy takes the place of the old one, and nothing
 
 test('a page turned once: its rotation moves by as many quarters', async () => {
   let turned = null;
-  const { host } = await cleanPiece(1, '', { afterwards: async (cleaner) => { turned = await cleaner.turnPage('piece-1', 'page-1', 1); } });
+  const { host } = await cleanPiece(1, '', { afterwards: async (cleaner) => { turned = await cleaner.editPage('piece-1', 'page-1', { quarters: 1 }); } });
   const page = host.pieces.get('piece-1').pages[0];
   assert.equal(turned, true); assert.equal(page.rotation, 90);
   assert.equal(page.colorKey, undefined, 'a page without color still has none');
   assert.deepEqual([...new Uint8Array(await (await host.files.get(page.cleanKey)).arrayBuffer())], [2, 3, 1]);
+  assert.equal(page.erased, undefined, 'nothing was rubbed out');
 });
 
+const CORNERS = [0.2, 0.2, 0.8, 0.2, 0.8, 0.8, 0.2, 0.8];
+const idle = async (cleaner) => { for (let tries = 0; tries < 300; tries++) { await wait(10); if (cleaner.status().every((entry) => entry.kind === 'ended')) break; } };
+const bytesOf = async (host, key) => [...new Uint8Array(await (await host.files.get(key)).arrayBuffer())];
+
+test('marks rubbed out: the strokes go to the worker, and the page remembers that it was erased', async () => {
+  const strokes = [{ points: [0.5, 0.5, 0.6, 0.5], wide: 0.05 }];
+  const { state, piece, host } = await cleanPiece(1, '', { afterwards: (cleaner) => cleaner.editPage('piece-1', 'page-1', { strokes }) });
+  assert.deepEqual(state.editsAsked, [{ strokes, quarters: 0, worker: 0 }]);
+  assert.equal(host.pieces.get('piece-1').pages[0].erased, true);
+  assert.equal(piece.pages[0].rotation, 0);
+});
+
+test('a page is edited while another photo is being cleaned: a worker of its own does it, and is closed again', async () => {
+  let took = 0, busy = null;
+  const { state } = await cleanPiece(1, '', { afterwards: async (cleaner, host, piece, state) => {
+    await host.files.put('photo-late', new Blob(['photo']));
+    await host.library.update('piece-1', (now) => ({ ...now, pages: [...now.pages, { id: 'late', photoKey: 'photo-late' }] }));
+    await cleaner.add('piece-1');
+    for (let tries = 0; tries < 20 && !state.busy; tries++) await wait(1);
+    await cleaner.editPage('piece-1', 'page-1', { quarters: 1 });
+    took = state.editsAsked[0].worker; busy = state.busy;
+    await idle(cleaner);
+  } });
+  assert.equal(took, 1); assert.equal(busy, 1, 'the photo was still being cleaned');
+  assert.equal(state.made[1].ended, true); assert.equal(state.made[0].lane, 0);
+});
+
+test('a page cleaned again with its new corners: the old page stays until the new one is there, and the photo is kept', async () => {
+  let before = null, asked = null, twice = null, meanwhile = null;
+  const { state, host } = await cleanPiece(2, '', { withColor: true, afterwards: async (cleaner, host, piece) => {
+    await cleaner.editPage('piece-1', 'page-2', { strokes: [{ points: [0.5, 0.5], wide: 0.1 }] });
+    before = structuredClone(host.pieces.get('piece-1').pages[1]);
+    asked = await cleaner.cleanAgain('piece-1', 'page-2', { corners: CORNERS, rotation: 90 });
+    meanwhile = structuredClone(host.pieces.get('piece-1').pages[1]);
+    twice = await cleaner.cleanAgain('piece-1', 'page-2', { corners: CORNERS, rotation: 0 });
+    await idle(cleaner);
+  } });
+  assert.equal(before.erased, true); assert.equal(asked, true); assert.equal(twice, false, 'it waits already');
+  assert.equal(meanwhile.cleanKey, before.cleanKey); assert.deepEqual(meanwhile.again.corners, CORNERS);
+  assert.deepEqual(state.againAsked.at(-1).corners, CORNERS);
+  const { pages } = host.pieces.get('piece-1'), page = pages[1];
+  assert.deepEqual(pages.map(({ id }) => id), ['page-1', 'page-2']);
+  assert.deepEqual(page.corners, CORNERS); assert.equal(page.rotation, 90); assert.equal(page.photoKey, before.photoKey);
+  assert.equal(page.again, undefined); assert.equal(page.erased, undefined, 'what was erased is back');
+  assert.deepEqual(await bytesOf(host, page.cleanKey), [7, 8, 9]);
+  assert.ok(await host.files.get(page.photoKey), 'the photo stays');
+  for (const key of [before.cleanKey, before.previewKey, before.colorKey]) assert.equal(await host.files.get(key), null, 'the old files are gone');
+});
+
+test('a page that can’t be cleaned with its new corners stays as it was', async () => {
+  let before = null;
+  const { host } = await cleanPiece(1, '', { afterwards: async (cleaner, host, piece, state) => {
+    before = structuredClone(host.pieces.get('piece-1').pages[0]); state.refuseAgain = true;
+    await cleaner.cleanAgain('piece-1', 'page-1', { corners: CORNERS, rotation: 0 });
+    await idle(cleaner);
+  } });
+  assert.deepEqual(host.pieces.get('piece-1').pages[0], before);
+  assert.ok(await host.files.get(before.cleanKey));
+  assert.match(host.toasts.at(-1).text, /stays as it was/);
+});
+
+test('one page of an open book cleaned again is still that one of the two, and its photo is kept for both', async () => {
+  const { host } = await cleanPiece(1, '', { change: (piece) => { piece.pages[0].pages = 2; }, afterwards: async (cleaner, host) => {
+    await cleaner.cleanAgain('piece-1', host.pieces.get('piece-1').pages[1].id, { corners: CORNERS, rotation: 0 });
+    await idle(cleaner);
+  } });
+  const { pages } = host.pieces.get('piece-1');
+  assert.deepEqual(pages.map(({ side, part, photoKey }) => [side, part, photoKey]), [['left', 0, 'photo-1'], ['right', 1, 'photo-1']]);
+  assert.equal(pages[0].corners, undefined); assert.deepEqual(pages[1].corners, CORNERS);
+  assert.ok(await host.files.get('photo-1'));
+});
+
+test('a new photo of the page ends what was asked of the old one', async () => {
+  const { host } = await cleanPiece(1, '', { afterwards: async (cleaner, host) => {
+    await host.files.put('photo-new', new Blob(['photo']));
+    await host.library.update('piece-1', (now) => ({ ...now, pages: now.pages.map((page) => ({ ...page, corners: CORNERS, again: { id: 'a', rotation: 90, corners: CORNERS }, retakeKey: 'photo-new' })) }));
+    await cleaner.add('piece-1');
+    await idle(cleaner);
+  } });
+  const [page] = host.pieces.get('piece-1').pages;
+  assert.equal(page.photoKey, 'photo-new'); assert.equal(page.again, undefined); assert.equal(page.corners, undefined); assert.equal(page.rotation, 0);
+  assert.deepEqual(await bytesOf(host, page.cleanKey), [1, 2, 3]);
+});
 
 test('while the camera is open, photos are cleaned gently: one at a time, the model on one core; afterwards as before', async () => {
   const { state, StandInWorker } = standInWorkers();

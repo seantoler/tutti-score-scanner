@@ -286,7 +286,7 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
   - Nothing is redrawn: four quarter turns give back the same page, byte for byte. A turned page goes on a sheet of its new shape (12 x 9 or 9 x 12) in the PDF. The Photo tab shows the photo turned the same way.
   - A page cleaned without the flattening model has no sheet of its own, so it is turned as the sheet it stands on.
 - **Seen on the way:** four of the engine's newer files were missing from the list the web app keeps for offline use, so after a first visit it couldn't have cleaned a photo offline until it had cleaned one online. They are on it now, and a test compares the list with what the cleaning worker needs (`engine/test/offline-files.test.mjs`).
-- **An Edit view** for one page (rotate, an eraser for stray marks, the page's corners dragged into place) comes after faster cleaning and before his teacher friends get the app (decided with Sean, Dec 26). It needs its own Doop screens.
+- **An Edit view** for one page (rotate, an eraser for stray marks, the page's corners dragged into place): built on Dec 28, see Edit page below. Rotate has moved there.
 
 ## The Photo tab stayed blank (Dec 26, 2026)
 
@@ -369,6 +369,19 @@ Letters, small icons and lines printed in color keep their color (docs/TEST-RESU
 
 - Sean asked for the usual pinch, on the cleaned page and on its photo. The apps' web view has its own zooming switched off (it would enlarge the bars and buttons too), so the viewer does it (`app/scanner/pinch-zoom.js`).
 - Two fingers make the page up to 5 times larger, keeping the spot between them in its place. One finger then moves about the page with the device's own scrolling. It never turns the page while it is large.
-- A double tap goes to 2.5 times at the spot tapped; another shows the whole page again. So do another page, the other tab and Rotate.
+- A double tap goes to 2.5 times at the spot tapped; another shows the whole page again. So do another page and the other tab.
 - A page looked at closely gets every dot it has: 2700 × 3600 for a clean page in place of 1350 × 1800, and a photo at its full size in place of 2400 dots.
 - **A magnification slider** (Doop frame 4g, approved by Sean on Dec 28) under the page, with a magnifying glass at each end and the number beside it. It moves along with the fingers. On a wide screen it stands in the bar, so that the page keeps its height (`app/scanner/zoom-slider.js`).
+
+## Edit page (Dec 28, 2026)
+
+- Doop frames 8 and 4f, approved by Sean on Dec 26 and 28; he asked for it before the faster cleaning. "Edit page" stands in the viewer's ⋯ where Rotate was (`app/scanner/screens/edit-page.js`, `#/piece/<id>/edit/<page number>`).
+- **Corners:** the photo with a round handle on each corner of the page, where the app found it. A finger anywhere moves the nearest corner along with it, so the finger never covers the spot it is after. Save has the page cleaned again, cut out there; the old page stays until the new one is ready, and for good if the photo can't be cleaned that way.
+  - Everything outside the corners is painted as a dark table before the model looks at the photo, so a facing page, a hand beside the page or the leaves under it can't come along. How the page curls is still worked out as always (`engine/src/given-corners.js`).
+  - Pages cleaned before this have no corners kept: they begin where the camera's page-corner model sees the page.
+- **Rotate:** each tap on the tab turns the page a quarter to the right.
+- **Eraser:** rubs marks out down to white paper, in colored places too; a slider for its size, Undo for the last stroke (`engine/src/rub-out.js`). What was erased comes back when the page is cleaned again with new corners; the app asks first.
+- Two fingers make the picture larger on every tab, as in the viewer.
+- Nothing changes before Save. Cancel keeps nothing. Left any other way (Android's Back is a swipe from the screen's edge, close to where marks often are), the changes wait until Edit page is opened for that page again.
+- A page that couldn't be cleaned can be given its corners too, or be turned; it has no Eraser.
+- **For Sean to try,** on the Pixel and the iPad: a page with specks at its edge (Eraser), and one where a strip of the facing page or the table came along (Corners). Is the eraser's size right for a finger? Is it clear that a finger beside a corner moves it?

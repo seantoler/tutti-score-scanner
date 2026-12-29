@@ -11,16 +11,15 @@
 // tablet does. (Until Dec 25, 2026 the sliding was worked out here; Sean: "It moves a little too fast with no
 // real sense of motion.") Only the pages near the one on screen have their pictures.
 //
-// ⋯ at the right of the bar (Doop frames 4c and 4e) holds Rotate (a quarter turn to the right; the menu stays
-// open, so tapping again turns the page further), Retake this page (the camera for one photo, frame 7c), Undo the split
-// (only on the two pages made from one photo: they become one page again; frame 4f) and Delete page (asks first). A page being retaken keeps showing its old clean
-// page, with a note, until the new photo is cleaned; the screen follows the cleaner.
+// ⋯ at the right of the bar (Doop frames 4c and 4f) holds Edit page (its corners, Rotate and an eraser: edit-page.js), Retake this page (the camera for one photo, frame 7c), Undo the split
+// (only on the two pages made from one photo: they become one page again; frame 4f) and Delete page (asks first). A page being retaken or cleaned again keeps showing its old clean
+// page, with a note, until the new one is ready; the screen follows the cleaner.
 //
 // The clean page first shows its small preview, then a sharper copy drawn
 // by the cleaning worker (cleaner.pagePicture) once it is ready.
 //
 // Two fingers, a double tap, or the slider under the page (zoom-slider.js, Doop frame 4g), make the page or its photo larger (pinch-zoom.js). It then gets its sharpest picture, with
-// every dot of the PDF's page or of the photo. Another page, the other tab or Rotate shows the whole page again.
+// every dot of the PDF's page or of the photo. Another page or the other tab shows the whole page again.
 
 import { element, button, icon } from '../dom.js';
 import { goTo } from '../router.js';
@@ -29,6 +28,7 @@ import { removePage, splitFromOnePhoto, undoSplit } from '../pieces.js';
 import { uprightPhotos } from '../upright-photos.js';
 import { pinchZoom, MOST } from '../pinch-zoom.js';
 import { zoomSlider } from '../zoom-slider.js';
+import { openEditPage } from './edit-page.js';
 
 // Which tab was chosen, kept while the app is open, so swiping through the photos stays on Photo.
 let shownKind = 'clean';
@@ -118,12 +118,12 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     row.append(entry);
     return { entry, row };
   }
-  const turnEntry = menuEntry('turn', 'Rotate', 'A quarter turn to the right. Tap again to turn it further.');
+  const editEntry = menuEntry('pencil', 'Edit page', 'Rotate it, erase marks, move its corners.');
   const retakeEntry = menuEntry('camera', 'Retake this page', 'A new photo takes its place.');
   const joinEntry = menuEntry('join', 'Undo the split', ' ');
   const deleteEntry = menuEntry('trash', 'Delete page', '', true);
   const pageMenuList = element('ul', 'menu-list');
-  pageMenuList.append(turnEntry.row, retakeEntry.row, joinEntry.row, deleteEntry.row);
+  pageMenuList.append(editEntry.row, retakeEntry.row, joinEntry.row, deleteEntry.row);
   pageMenu.append(pageMenuList);
   const slider = zoomSlider({ most: MOST, to: (scale) => zoom.to(scale), step: (way) => zoom.step(way), signal });
   bar.append(slider.root, done, turning, moreButton, pageMenu);
@@ -149,9 +149,8 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   const photos = uprightPhotos(host.files, signal);
 
   // --- The strip of pages ----------------------------------------------------------------
-  // One place per page: { holder, image, key, pageId, rotation }. key says which picture is shown or on its way, so a page
-  // is only filled anew when its picture is another one. pageId, rotation: whose picture is in it, and
-  // that page's rotation when it was made.
+  // One place per page: { holder, image, key }. key says which picture is shown or on its way, so a page
+  // is only filled anew when its picture is another one.
   let places = [];
 
   function layOutPlaces(howMany) {
@@ -167,14 +166,14 @@ export function viewerScreen({ host, address, signal, cleaner }) {
       image.addEventListener('load', () => image.style.setProperty('--page-shape', image.naturalWidth / image.naturalHeight), { signal });
       holder.append(image);
       strip.append(holder);
-      places.push({ holder, image, key: '', pageId: '', rotation: 0 });
+      places.push({ holder, image, key: '' });
     }
   }
 
-  // Whether a page's clean copy is shown. (A page being retaken still has its old one, shown until the new one is ready.)
+  // Whether a page's clean copy is shown. (A page being retaken or cleaned again still has its old one, shown until the new one is ready.)
   function showsClean(page) {
-    const retaking = Boolean(page.retakeKey) && Boolean(page.cleanKey);
-    return shownKind === 'clean' && !page.failed && (!isWaiting(page) || retaking);
+    const hasOldOne = Boolean(page.retakeKey || page.again) && Boolean(page.cleanKey);
+    return shownKind === 'clean' && !page.failed && (!isWaiting(page) || hasOldOne);
   }
 
   // Which picture a page shows.
@@ -197,12 +196,11 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     const clean = showsClean(page);
     const key = pictureKey(page);
     place.image.alt = clean ? `Page ${itsNumber}, cleaned` : `Page ${itsNumber}, photo`;
-    if (place.key === key) { showTurn(place, page); return; }
+    if (place.key === key) return;
     if (itsNumber === number) zoom.reset();   // (another picture: a page that is clean now, or its new photo)
     if (sharpest === place.key) sharpest = '';
     place.key = key;
     const made = clean ? await pictureFromFile(page.previewKey) : await photoOf(place, page, itsNumber);
-    if (made && place.image.dataset.turned) await ready(made);
     if (place.key !== key || signal.aborted) return;
     if (made) place.image.src = made;
     else {
@@ -210,9 +208,6 @@ export function viewerScreen({ host, address, signal, cleaner }) {
       place.key = '';            // (so that it is tried again the next time this page is drawn)
       if (itsNumber === number) note.textContent = `Page ${itsNumber}’s ${clean ? 'cleaned page' : 'photo'} couldn’t be shown. Try the tab again.`;
     }
-    place.pageId = page.id;
-    place.rotation = page.rotation || 0;
-    showTurn(place, page);
   }
 
   // The page's photo. One that takes long says so, rather than leave the screen blank without a word.
@@ -227,46 +222,11 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     return made;
   }
 
-  // Waits until a picture can be shown at once, so that a turned page's new picture and its place change together.
+  // Waits until a picture can be shown at once.
   async function ready(address) {
     const picture = new Image();
     picture.src = address;
     await picture.decode().catch(() => {});
-  }
-
-  // --- Rotate ----------------------------------------------------------------------------
-  // The page on screen turns at the tap. Its files are turned behind it by the cleaner, which may have a photo
-  // to finish first; taps made meanwhile are done together afterwards.
-  const wantedRotation = new Map();   // page id → the rotation the taps have asked for, until the page has it
-
-  function showTurn(place, page) {
-    const wanted = wantedRotation.has(page.id) ? wantedRotation.get(page.id) : page.rotation || 0;
-    const further = place.pageId === page.id ? (wanted - place.rotation + 360) % 360 : 0;
-    if (further) place.image.dataset.turned = String(further); else delete place.image.dataset.turned;
-  }
-
-  async function rotatePage(page) {
-    zoom.reset();
-    const underWay = wantedRotation.has(page.id);
-    wantedRotation.set(page.id, ((underWay ? wantedRotation.get(page.id) : page.rotation || 0) + 90) % 360);
-    showTurn(places[number - 1], page);
-    if (underWay) return;
-    try {
-      let rotation = page.rotation || 0;
-      while (wantedRotation.get(page.id) !== rotation) {
-        const wanted = wantedRotation.get(page.id);
-        if (!await cleaner.turnPage(pieceId, page.id, ((wanted - rotation + 360) % 360) / 90)) break;
-        rotation = wanted;
-      }
-    } catch (error) {
-      console.error('The page couldn’t be turned:', error);
-      if (!signal.aborted) host.toast({ kind: 'error', text: 'The page couldn’t be turned. Try again.' });
-    }
-    wantedRotation.delete(page.id);
-    const found = await host.library.get(pieceId);
-    if (!found || signal.aborted) return;
-    piece = found;
-    draw({ stay: true });
   }
 
   // Pictures for the pages near this one; the others let theirs go.
@@ -308,8 +268,9 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     document.title = `Page ${number} · ${piece.title} · Tutti Score Scanner`;
     note.textContent = '';
     if (page.retakeKey) note.textContent = 'The new photo is being cleaned. This page is replaced once it’s ready.';
+    else if (page.again) note.textContent = 'This page is being cleaned again. It changes once that’s done.';
     else if (shownKind === 'clean' && isWaiting(page)) note.textContent = 'This page is still being cleaned. Its photo is shown.';
-    if (shownKind === 'clean' && page.failed) note.textContent = 'This page couldn’t be cleaned. Its photo is shown.';
+    if (shownKind === 'clean' && page.failed && !isWaiting(page)) note.textContent = 'This page couldn’t be cleaned. Its photo is shown.';
     fillPlaces();
     sharpen();
   }
@@ -342,7 +303,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     signal,
     pageNow() {
       const place = places[number - 1];
-      return place && place.image.getAttribute('src') && !place.image.dataset.turned ? { holder: place.holder, image: place.image } : null;
+      return place && place.image.getAttribute('src') ? { holder: place.holder, image: place.image } : null;
     },
     begin() {
       clearTimeout(restTimer);
@@ -459,7 +420,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     turnBy(event.key === 'ArrowLeft' ? -1 : 1);
   }, { signal });
 
-  // --- The page's ⋯: Rotate, Retake this page, Undo the split, Delete page (Doop frames 4c, 4e, 4f) ---
+  // --- The page's ⋯: Edit page, Retake this page, Undo the split, Delete page (Doop frames 4c, 4f) ---
   // (Undo the split is there only for a page that shares its photo with another)
   pageMenu.addEventListener('beforetoggle', () => {
     const split = splitFromOnePhoto(piece, piece && (piece.pages || [])[number - 1]);
@@ -482,15 +443,12 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     draw();
   }, { signal });
 
-  turnEntry.entry.addEventListener('click', () => {
+  editEntry.entry.addEventListener('click', () => {
+    pageMenu.hidePopover();
     const page = piece && (piece.pages || [])[number - 1];
     if (!page) return;
-    if (!page.clean || page.retakeKey || page.failed) {
-      pageMenu.hidePopover();
-      host.toast({ kind: 'info', text: 'This page can be turned once it has been cleaned.' });
-      return;
-    }
-    rotatePage(page);
+    if (isWaiting(page)) host.toast({ kind: 'info', text: 'This page can be edited once it has been cleaned.' });
+    else openEditPage(pieceId, number);
   }, { signal });
 
   retakeEntry.entry.addEventListener('click', () => {

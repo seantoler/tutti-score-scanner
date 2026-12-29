@@ -7,6 +7,8 @@
 //   { type: 'clean', job, photo, pages, otherWidths, onePass, threads }
 //       pages: 1 or 2 where the person said what the photo shows, one page or both pages of an open book; the photo is then
 //       never split otherwise (engine/src/chosen-pages.js). Nothing: the photo itself is asked.
+//       again: { corners, rotation } where the person set the page's corners or turned the photo (the viewer's Edit page): this
+//       one page is cleaned, cut out along its corners (engine/src/given-corners.js), and nothing about the photo is asked.
 //       onePass (for timing trials): show the model the page once, not also mirrored.
 //       threads (for timing trials): how many threads the model is to use, where the page allows several.
 //       hostModel: true when the host can run the flattening model itself (host-contract.js, flattenWith). The
@@ -17,8 +19,9 @@
 //       of the piece's pages already cleaned, so the preview is sized like them.
 //       → { type: 'progress', job, fraction }   now and then, 0 to 1
 //       → { type: 'cleaned', job, pages: [{ side, error } or
-//            { side, rotation, data, preview }] }
+//            { side, rotation, outline, data, preview }] }
 //         rotation: how the photo is turned (degrees clockwise) to stand the way the page reads;
+//         outline: the page's four corners in the photo as it was taken, as shares of its width and height;
 //         plus timing: { total, read, model, draw, engine, preview } in milliseconds (draw: the flat copy drawn after the
 //         model has answered), usedModel, threads, native (true when the host ran the model), phone (what the host said of the phone then), paces (pace(), before and after the work), and the photo's own
 //         size (photoWidth, photoHeight).
@@ -36,9 +39,9 @@
 //       → { type: 'previewed', job, preview }   the page drawn again when the
 //         piece's other pages change the shared staff width, or larger for the
 //         viewer (shrink 2: 1350 × 1800 instead of 675 × 900; the other way round for a page of a sideways book).
-//   { type: 'turn', job, page, staffWidths, quarters }
-//       → { type: 'turned', job, data, preview }   the page turned clockwise by that many quarters (exactly:
-//         nothing is redrawn), as a cleaned page's data and its new small preview.
+//   { type: 'edit', job, page, staffWidths, strokes, quarters }
+//       → { type: 'edited', job, data, preview }   the page with what was rubbed out gone (strokes: engine/src/rub-out.js), then
+//         turned clockwise by that many quarters (exactly: nothing is redrawn), as a cleaned page's data and its new small preview.
 //
 // Every failure answers { type: 'failed', job, message }.
 //
@@ -59,6 +62,8 @@ import { turnedByQuarters, asWholeSheet } from '../../engine/src/turn-page.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
 import { sheetFor, sheetOfPage } from '../../engine/src/sheet-size.js';
 import { layoutAsChosen } from '../../engine/src/chosen-pages.js';
+import { cornersOfMap, cutToCorners, turnedCorners } from '../../engine/src/given-corners.js';
+import { rubbedOut } from '../../engine/src/rub-out.js';
 import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
 
 // The sheet a cleaned page is set on, in pixels: upright, or on its side for a page of a sideways book (sheet-size.js).
@@ -194,10 +199,14 @@ function scaledCopy(photo, width, height, scale) {
 }
 
 // The photo's pixels, turned upright and scaled for the engine.
-async function readPhoto(photo, pages) {
+async function readPhoto(photo, pages, again) {
   const opened = await createImageBitmap(photo);
   const fullWidth = opened.width;
   const fullHeight = opened.height;
+  if (again) {   // (the person has said all there is to ask)
+    opened.close();
+    return uprightPhoto(photo, fullWidth, fullHeight, { rot: again.rotation || 0, parts: [[0, 1]], only: true }, () => null);
+  }
   // A tall photo nearly always is the right way up, so its full-size copy is begun at once, in the background, while
   // the small copy is looked at. A wide one is as likely a page lying on its side as two pages side by side, and the
   // two need different sizes: the photo is kept open and its one copy made below, once it is known which.
@@ -217,13 +226,22 @@ async function readPhoto(photo, pages) {
   const small = smallContext.getImageData(0, 0, smallWidth, smallHeight).data;
   const layout = layoutAsChosen(detectLayout(small, smallWidth, smallHeight), pages, small, smallWidth, smallHeight);
 
-  // 2. The full photo, turned upright, scaled so the page is about 4272 px tall.
+  // 2. The full photo.
+  return uprightPhoto(photo, fullWidth, fullHeight, layout, async (scale, turnedSideways) => {
+    const begun = await (wide ? scaledCopy(opened, fullWidth, fullHeight, scale) : early);
+    if (wide) opened.close();
+    else if (turnedSideways && begun) { begun.close(); return null; }
+    return begun;
+  });
+}
+
+// The full photo, turned upright, scaled so the page is about 4272 px tall.
+//   copyAt(scale, turnedSideways)   its copy at that size where one was begun already, or null
+async function uprightPhoto(photo, fullWidth, fullHeight, layout, copyAt) {
   const turnedSideways = layout.rot === 90 || layout.rot === 270;
   const uprightHeight = turnedSideways ? fullWidth : fullHeight;
   let scale = uprightScale(uprightHeight);
-  let begun = await (wide ? scaledCopy(opened, fullWidth, fullHeight, scale) : early);   // (null where it failed, or once it has been used)
-  if (wide) opened.close();
-  else if (turnedSideways && begun) { begun.close(); begun = null; }
+  let begun = await copyAt(scale, turnedSideways);   // (null where it failed, or once it has been used)
   // The engine is tuned for this size, so it is kept wherever the browser
   // allows it. Where it doesn't (iOS Safari's canvas limit), the canvas
   // comes back blank or throws: try again at a size it allows.
@@ -296,13 +314,15 @@ async function clean(message) {
   const progress = (fraction) => postMessage({ type: 'progress', job, fraction });
   progress(0.05);
   const readStarted = performance.now();
-  const { rgba, width, height, layout, photoWidth, photoHeight } = await readPhoto(message.photo, message.pages);
+  const { rgba, width, height, layout, photoWidth, photoHeight } = await readPhoto(message.photo, message.pages, message.again);
   const readTime = performance.now() - readStarted;
   progress(0.2);
 
   // keepColor: printed tints and pictures are kept in color (Sean, Dec 19, 2026: automatically). A finger
   // or a clip is then told from print by where it reaches: the sheet's side, or past the paper's edge or fold.
   const options = { profile: 'phone', eraseColor: true, keepColor: true, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES };
+  if (message.again) options.wayUp = false;   // (the person saw which way up it stands)
+  const corners = message.again && message.again.corners ? turnedCorners(message.again.corners, layout.rot / 90) : null;
   const paceBefore = pace();
   const started = performance.now();
   let modelTime = 0;
@@ -333,18 +353,20 @@ async function clean(message) {
       const share = (step) => progress(0.2 + (0.7 * (index + step)) / parts.length);
       // A photo of one page goes to the model whole: the model finds the sheet itself, and a crop made
       // first can cut the page where a hand or a lamp's glare sits beside it. Only a two-page photo is split.
-      const crop = layout.parts.length === 1 ? cropPage(rgba, width, height, [0, 1], 0) : cropPage(rgba, width, height, part);
+      // Where the person set the corners, everything outside them is left out.
+      const crop = corners ? cutToCorners(rgba, width, height, corners) : layout.parts.length === 1 ? cropPage(rgba, width, height, [0, 1], 0) : cropPage(rgba, width, height, part);
       const modelStarted = performance.now();
-      const timed = { outH: UPRIGHT_HEIGHT, mirrorToo: infer.native || !message.onePass, keep, answered: () => { modelTime += performance.now() - modelStarted; } };
+      const timed = { outH: UPRIGHT_HEIGHT, mirrorToo: infer.native || !message.onePass, keep, whole: Boolean(corners), answered: () => { modelTime += performance.now() - modelStarted; } };
       const flat = await flattened(crop, timed);
       drawTime += performance.now() - modelStarted;
       share(0.4);
       // source: the engine works things out on the model's flat copy, then draws the page once from the upright photo
-      const source = { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, fold: flat.fold };
+      const source = { rgba: crop.data, w: crop.w, h: crop.h, map: flat.map, fold: flat.fold, frame: { x: -crop.x0, y: -(crop.y0 || 0), w: width, h: height } };
       if (layout.only) flat.facing = null;   // (the person said which pages there are)
       if (flat.facing) parts.splice(index + 1, 0, { part, keep: flat.facing });
       const [page] = processImage(flat.data, flat.w, flat.h, { ...options, ...sheetFor(flat.w, flat.h), parts: [[0, 1]], preflattened: true, source });
-      pages.push({ ...page, side: keep || (flat.facing ? otherSide(flat.facing) : parts.length === 1 ? 'single' : index === 0 ? 'left' : 'right') });
+      const outline = turnedCorners(cornersOfMap(flat.map, crop, width, height), 4 - layout.rot / 90);
+      pages.push({ ...page, outline, side: keep || (flat.facing ? otherSide(flat.facing) : parts.length === 1 ? 'single' : index === 0 ? 'left' : 'right') });
       share(1);
     }
     // (the photo was upside down and the engine turned both its pages over: then left was right)
@@ -354,7 +376,8 @@ async function clean(message) {
   } else {
     // The engine reports each stage; each report moves the bar a little toward 90%.
     let reports = 0;
-    pages = processImage(rgba, width, height, { ...options, layout: 'auto', parts: layout.parts }, () => {
+    const cut = corners ? cutToCorners(rgba, width, height, corners) : { data: rgba, w: width, h: height };
+    pages = processImage(cut.data, cut.w, cut.h, { ...options, layout: 'auto', parts: layout.parts }, () => {
       reports += 1;
       progress(Math.min(0.9, 0.2 + reports * 0.06));
     });
@@ -367,13 +390,14 @@ async function clean(message) {
   const answer = [];
   const handOver = [];
   for (const page of pages) {
+    const rotation = (layout.rot + (page.turnedOver ? 180 : 0)) % 360;
     if (page.error) {
-      answer.push({ side: page.side, error: page.error });
+      answer.push({ side: page.side, rotation, outline: page.outline, error: page.error });
       continue;
     }
     const data = pageData(page);
     const preview = await previewOf(data, staffWidth);
-    answer.push({ side: page.side, rotation: (layout.rot + (page.turnedOver ? 180 : 0)) % 360, data, preview, staffWidth });
+    answer.push({ side: page.side, rotation, outline: page.outline, data, preview, staffWidth });
     handOver.push(data.pixels);
     if (data.colorPixels) handOver.push(data.colorPixels);
   }
@@ -402,19 +426,20 @@ async function redraw(message) {
   postMessage({ type: 'previewed', job: message.job, preview });
 }
 
-// A cleaned page turned clockwise by quarters (the viewer's Rotate). Answers as a cleaned page does: its data (pixels and
+// A cleaned page with marks rubbed out, and turned clockwise by quarters (the viewer's Edit page). Answers as a cleaned page does: its data (pixels and
 // colored places handed over) and a new preview.
-async function turn(message) {
+async function edit(message) {
   let page = pageFrom(message.page);
-  if (!page.pre) {   // (cleaned without the flattening model: turned as the sheet it stands on)
-    const [W, H] = sheetPixels(page);
+  const [W, H] = sheetPixels(page);
+  if (!page.pre) {   // (cleaned without the flattening model: taken as the sheet it stands on)
     page = asWholeSheet(page, { gray: compose(page, W, H, sharedStaffWidth(message.staffWidths)), W, H });
   }
+  if (message.strokes.length > 0) page = rubbedOut(page, message.strokes, W, H);
   const data = pageData(turnedByQuarters(page, message.quarters));
   const preview = await previewOf(data, sharedStaffWidth(message.staffWidths));
   const handOver = [data.pixels];
   if (data.colorPixels) handOver.push(data.colorPixels);
-  postMessage({ type: 'turned', job: message.job, data, preview }, handOver);
+  postMessage({ type: 'edited', job: message.job, data, preview }, handOver);
 }
 
 // The piece's PDF: every page drawn at its full size, the staves the same width on each.
@@ -452,7 +477,7 @@ async function warm(message) {
   postMessage({ type: 'warmed', job: message.job, usedModel: ready });
 }
 
-const WORK = { clean, preview: redraw, pdf: makePdf, turn, warm };
+const WORK = { clean, preview: redraw, pdf: makePdf, edit, warm };
 
 // One message at a time, in the order they came.
 let queue = Promise.resolve();

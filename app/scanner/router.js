@@ -12,6 +12,7 @@
 //   #/piece/<id>/camera                                      its camera, photos one after another
 //   #/piece/<id>/details                                     Edit details
 //   #/piece/<id>/view/<page number>                         one page, large (the viewer)
+//   #/piece/<id>/edit/<page number>                         Edit page: its corners, Rotate, an eraser
 
 export function readAddress() {
   const hash = window.location.hash.replace(/^#/, '') || '/library';

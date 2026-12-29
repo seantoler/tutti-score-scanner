@@ -5,12 +5,13 @@
 // everything else there does. A double tap goes close to the spot tapped, and another one back to the whole page.
 // The slider under the page (zoom-slider.js) does the same about the middle of what is seen. While a page is large, a finger never turns to the next one by mistake.
 //
-//   const zoom = pinchZoom({ strip, pageNow, begin, close, shown, signal });
+//   const zoom = pinchZoom({ strip, pageNow, begin, close, shown, signal, doubleTap });
 //       strip      the viewer's strip of pages (its data-held stops it while a page is large or two fingers are down)
 //       pageNow()  → { holder, image } of the page on screen, or null when it can't be zoomed now
 //       begin()    two fingers came down, a double tap, or the slider moved: the strip is brought to rest on that page
 //       close()    the page is now shown larger than the screen's own size of it: a sharper picture is worth getting
 //       shown(scale)   how large the page is now, told at every change
+//       doubleTap  false where one finger has work of its own (Edit page): two fingers alone then change the size
 //   zoom.reset()       back to the whole page, at once
 //   zoom.to(scale)     so large, at once: the slider is being moved
 //   zoom.step(way)     a step larger (1) or smaller (-1)
@@ -52,7 +53,7 @@ export function movedTo(view, from, to, scale) {
   return { scale, x: to.x - (from.x - view.x) * larger, y: to.y - (from.y - view.y) * larger };
 }
 
-export function pinchZoom({ strip, pageNow, begin, close, shown, signal }) {
+export function pinchZoom({ strip, pageNow, begin, close, shown, signal, doubleTap = true }) {
   let page = null;               // the page that is large, or has fingers on it: { holder, image, width, height } as the whole page
   let view = { scale: 1, x: 0, y: 0 };
   let start = null;              // what the fingers began with: { at, apart, view }
@@ -208,22 +209,25 @@ export function pinchZoom({ strip, pageNow, begin, close, shown, signal }) {
   strip.addEventListener('touchcancel', lifted, { signal });
 
   // --- A double tap (or a double click) ---
-  strip.addEventListener('pointerdown', (event) => {
-    if (!event.isPrimary || event.button !== 0) { tap = null; return; }
-    const again = tap && !tap.down && event.timeStamp - tap.at < TAP_LASTS && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) < TAPS_APART;
-    tap = { x: event.clientX, y: event.clientY, at: event.timeStamp, down: true, again };
-  }, { signal });
-  strip.addEventListener('pointercancel', () => { tap = null; }, { signal });
-  strip.addEventListener('pointerup', (event) => {
-    const isTap = tap && tap.down && event.timeStamp - tap.at < TAP_LASTS && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) < TAP_MOVES;
-    const isSecond = isTap && tap.again;
-    tap = isTap && !isSecond ? { x: event.clientX, y: event.clientY, at: event.timeStamp, down: false } : null;
-    if (!isSecond || start || settling || !take()) return;
-    const isLarge = view.scale > HARDLY;
-    lift();
-    const { at } = fingers([event]);
-    glideTo(isLarge ? { scale: 1, x: 0, y: 0 } : withinReach(movedTo(view, at, at, CLOSE), page, sizeOf(page.holder)));
-  }, { signal });
+  if (doubleTap) listenForTaps();
+  function listenForTaps() {
+    strip.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0) { tap = null; return; }
+      const again = tap && !tap.down && event.timeStamp - tap.at < TAP_LASTS && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) < TAPS_APART;
+      tap = { x: event.clientX, y: event.clientY, at: event.timeStamp, down: true, again };
+    }, { signal });
+    strip.addEventListener('pointercancel', () => { tap = null; }, { signal });
+    strip.addEventListener('pointerup', (event) => {
+      const isTap = tap && tap.down && event.timeStamp - tap.at < TAP_LASTS && Math.hypot(event.clientX - tap.x, event.clientY - tap.y) < TAP_MOVES;
+      const isSecond = isTap && tap.again;
+      tap = isTap && !isSecond ? { x: event.clientX, y: event.clientY, at: event.timeStamp, down: false } : null;
+      if (!isSecond || start || settling || !take()) return;
+      const isLarge = view.scale > HARDLY;
+      lift();
+      const { at } = fingers([event]);
+      glideTo(isLarge ? { scale: 1, x: 0, y: 0 } : withinReach(movedTo(view, at, at, CLOSE), page, sizeOf(page.holder)));
+    }, { signal });
+  }
 
   signal.addEventListener('abort', () => { clearTimeout(settling); clearTimeout(sliding); });
   return { reset, to, step };
