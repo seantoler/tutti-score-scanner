@@ -394,4 +394,4 @@ Letters, small icons and lines printed in color keep their color (docs/TEST-RESU
 - **Undo, Redo and Reset** for each tool by itself (`app/scanner/undo-steps.js`). Reset goes back to how that tool stood when Edit page was opened, and Undo takes a Reset back. Reset is a word, because its usual icon looks like Rotate's.
 - **The eraser's size:** four dots, each as large as what it rubs out (8, 16, 28 and 40 pixels), in place of a second slider.
 - On a wide screen the slider and the tool's own row stand side by side.
-- **Two fingers no longer shake the page** (viewer and Edit page): its size is held until the fingers clearly spread or close, and then follows them evened out (`spreading` in `app/scanner/pinch-zoom.js`). docs/TEST-RESULTS.md has the numbers.
+- **Two fingers no longer shake the page** (viewer and Edit page): its size is held until the fingers clearly spread or close, and then follows them evened out (`spreading` in `app/scanner/pinch-zoom.js`). Since Dec 29 it is held again as soon as they only move the page. docs/TEST-RESULTS.md has the numbers.
