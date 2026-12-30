@@ -2057,3 +2057,40 @@ Pages with printed color gain the most. **No page changed:** 275 test photos cle
 In the browser, reading a photo took 0.7 s instead of 1.2 there (one photo, two runs each).
 
 **Not measured: the Pixel 6.** By its best times (reading 1.7 s, model 1.5, drawing it flat 1.0, engine 5.0) a page might go from 9.3 s to between 7 and 8 with the camera closed and the phone cool. With the camera open it stays far from the mark of 8 s, for the first reason above.
+
+## Dec 29, 2026, noon: the Pixel 6 beside a Samsung S25 Ultra
+
+The same ten pages by Auto on both phones, version 1.0.192: five of the Primer (pp. 12 to 16) and five of "When I Get My Name in Lights". Photos in `test-photos/dec29-samsung/` and `test-photos/dec29-pixel/`.
+
+| | Pixel 6 | Samsung S25 Ultra |
+| --- | --- | --- |
+| A page, on average | 16.4 s (10.1 to 23.9) | 5.2 s (3.9 to 6.7) |
+| Camera open | 16.8 to 23.9 s | all ten |
+| Camera closed | 10.1 to 14.6 s | none |
+| A look for the outline | 53 to 140 ms, 22 to 65 of them the model | 19 to 28 ms, 8 to 12 of them the model |
+| Small sums, JavaScript | 98 to 150 ms with the camera closed (one 185) | 26 to 38 ms after the first |
+| Small sums, compiled | 32 to 40 ms with the camera closed (one 69) | 22 to 38 ms |
+| Small sums, in the app itself | 37 to 58 ms with the camera closed | 26 to 38 ms |
+
+**The mark of 8 s is met on the Samsung with the camera open, and missed on the Pixel 6 even with it closed.** The hope of 7 to 8 s for the Pixel was too high: its best page took 10.1 s. The average fell from 18.7 s (Dec 26, other pages) to 16.4.
+
+**The cleaning worker does get the fast cores:** compiled code runs there as fast as in the app itself. Moving the engine out of the web view would gain little.
+
+**Only JavaScript is slow on the Pixel,** about three times slower than compiled code; on the Samsung, with the same version of Chrome's engine (159), both are equal. It looks as if JavaScript never gets its last step of optimizing there: with that step switched off (`node --no-turbofan`) the test computer shows the same gap. Why the Pixel does without it isn't known. It costs a page little, since most of the engine's heavy work is compiled by now: 10 to 25 in 100 more engine time on the test computer (two photos, uneven timings).
+
+**The flattening model, three ways in turn** (seconds a page):
+
+| | Pixel 6 | Samsung |
+| --- | --- | --- |
+| Four cores, equal shares | 6.3, 4.7, 1.9, 5.6 | 1.0, 0.8, 0.9 |
+| Four cores, small shares | 5.9, 6.5, 5.2 | 2.0, 2.2, 0.9 |
+| Two cores | 3.7, 2.1, 1.8 | 2.4, 1.0, 0.7, 0.9 |
+
+Few pages, but on the Pixel the difference is large. Two cores it is, on every Android device.
+
+**What is left on the Pixel:** most of a look for the outline is our own code, not the model (31 to 84 ms). The C code of the iPhone and iPad gives the same answers in about half the time on the test computer.
+
+**Two pages came out wrong on the Samsung,** and do so on the test computer from the same photos. All 20 photos give the same pages with the engine as it was before pull request #116, so the quicker engine is not the cause.
+
+- **P. 12, "Into the Cave":** the right side of the colored picture is eaten away, with the words "LOW" and part of "deep down and low!". The photo is dim, and the page darkens a good deal toward the fold. The Pixel's photo of the same page is whole, but keeps a gray strip of the margin at the left.
+- **P. 14, "The Quarter Note":** the pale blue box behind the first note is gone. The Pixel's photo keeps it.

@@ -41,9 +41,8 @@ test('the model run by the device itself, and the drawing after it, are told apa
   const text = testLog({ piece, photos: [{ key: 'one', name: 'Photo 1.jpg', bytes: 2e6, width: 3072, height: 4080 }] });
   assert.match(text, /flattening model 1\.3 s on 4 processor cores, run by the device itself, drawing it flat 1\.7 s, engine 2\.4 s/);
   assert.match(text, /the device: battery saver on, heat 2 \(0 is cool, 6 the most\)/);
-  piece.pages[0].cleaning.phone.smallShares = true; piece.pages[0].taken = { ...taken, looks: { ...taken.looks, model: 12.3 } };
+  piece.pages[0].taken = { ...taken, looks: { ...taken.looks, model: 12.3 } };
   const more = testLog({ piece, photos: [{ key: 'one', name: 'Photo 1.jpg', bytes: 2e6 }] });
-  assert.match(more, /on 4 processor cores in small shares, run by the device itself/);
   assert.match(more, /31 ms each \(12 of them the model\)/);
 });
 
