@@ -486,10 +486,10 @@ async function trySendingFiles() {
   takePicture('send-test-files');
   socket.close();
   socket = app;
-  // Close asks first, for an upload may still be going. (Its buttons are Android's own: found by their words.)
+  // Close asks first, for an upload may still be going. (Its buttons are Android's own, and in capitals: found by their words.)
   const press = async (words) => {
     adb('shell uiautomator dump /sdcard/screen.xml');
-    const places = [...adb('shell cat /sdcard/screen.xml').matchAll(/<node [^>]*>/g)].map(([node]) => node).filter((node) => node.includes(`text="${words}"`));
+    const places = [...adb('shell cat /sdcard/screen.xml').matchAll(/<node [^>]*>/g)].map(([node]) => node).filter((node) => node.toLowerCase().includes(`text="${words.toLowerCase()}"`));
     const [, left, top, right, bottom] = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(places.at(-1) || '') || [];
     if (left !== undefined) adb(`shell input tap ${(Number(left) + Number(right)) / 2} ${(Number(top) + Number(bottom)) / 2}`);
     await wait(2000);
