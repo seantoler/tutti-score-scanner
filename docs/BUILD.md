@@ -408,3 +408,9 @@ Sean: a page still takes the Pixel 6 far longer than the iPad. Where the time go
 - **Reading the photo:** it is laid on the canvas without smoothing, since it is drawn at its own size (`uprightPhoto` in `app/scanner/cleaning-worker.js`): the same pixels, sooner.
 - **The test log says more:** the small sums in JavaScript and in compiled code (are the cleaning worker's cores slow, or its JavaScript?), and how much of a look for the outline is the model's.
 - **The flattening model runs on two cores on Android** instead of four. The test build tried three ways in turn on Dec 29; on the Pixel 6 two cores took about half the time of four (docs/TEST-RESULTS.md, "the Pixel 6 beside a Samsung S25 Ultra").
+
+## A quicker outline on Android (Dec 29, 2026)
+
+The camera's outline, on Android, is worked out by the iPhone and iPad app's C code (`QuickOutline.java`), and that code does its sums in fewer steps on every device. Same outline, less than half the time on the test computer (docs/TEST-RESULTS.md, "the outline in C on Android"). If the C can't be loaded on a device, the Java does the work as before.
+
+- **For Sean to try,** on the Pixel 6: does the outline follow the page more closely? Then the test log of a few photos taken with Auto: it says how many looks a second, and "in C".

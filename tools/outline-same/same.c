@@ -101,6 +101,7 @@ int main(int count, char **files) {
         write_outline(found[0] && found[1] ? sheet : NULL);
         two_pages_fold(two, fold);
         for (int k = 0; k < 3; k++) write_float(fold[k]);
+        write_int(two_pages_lined_up(two, time) ? 1 : 0);
         free(pixels);
     }
     printf("%.2f", looking * 1000 / frames);

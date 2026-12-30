@@ -1,14 +1,15 @@
-// tools/outline-same.mjs — checks that the iPhone and iPad app follows the page exactly as the Android app does.
+// tools/outline-same.mjs — checks that the outline's C follows the page exactly as its Java does.
 //
 //   node tools/outline-same.mjs                 on made-up frames (GitHub runs this: .github/workflows/engine-tests.yml)
 //   node tools/outline-same.mjs frames.bin      on frames of your own, written as writeFrames below writes them
 //
-// The outline's code exists twice, in Java (android/app/src/main/java/…) and in C (ios/App/App/Outline/). This gives both the
-// same frames and compares every answer of every step: the small pictures, the page's edges, the calmed outline, where it
+// The outline's code exists twice, in Java (android/app/src/main/java/…) and in C (ios/App/App/Outline/). The iPhone and iPad app
+// uses the C; the Android app too, through a bridge (android/app/src/main/cpp/, QuickOutline.java), with the Java to fall back on. This gives
+// the Java, the C and the C through the bridge the same frames and compares every answer of every step: the small pictures, the page's edges, the calmed outline, where it
 // is drawn between looks, when a photo takes itself, and the two pages of an open book. Needs Java's compiler and a C compiler.
 
 import { execFileSync } from 'node:child_process';
-import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync, writeSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, realpathSync, rmSync, writeSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -154,30 +155,19 @@ function settingsApart() {
   return apart;
 }
 
-// --- Both over the same frames -----------------------------------------------------------------------
+// --- The answers -----------------------------------------------------------------------------------
 
-const room = mkdtempSync(path.join(tmpdir(), 'outline-same-'));
-try {
-  const frames = process.argv[2] || path.join(room, 'frames.bin');
-  if (!process.argv[2]) writeFrames(frames);
-  const run = (command, ...words) => execFileSync(command, words, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-  const files = PARTS.map((name) => path.join(java, `${name}.java`));
-  run('javac', '-d', room, ...files, path.join(root, 'tools/outline-same/Same.java'));
-  run('cc', '-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unknown-pragmas', `-I${swift}`, '-o', path.join(room, 'same'), path.join(root, 'tools/outline-same/same.c'),
-    ...readdirSync(swift).filter((name) => name.endsWith('.c')).map((name) => path.join(swift, name)), '-lm');
-  const javaTime = run('java', '-cp', room, 'Same', frames, path.join(room, 'java.bin'));
-  const appleTime = run(path.join(room, 'same'), frames, path.join(room, 'c.bin'));
+// What each wrote for a frame: the gray picture's sum, the colors' sum, two outlines, then four drawn ones with "still moves",
+// what stands in the way of a photo (AutoShutter) with how far its wait has come, and the two pages (TwoPages): left, right,
+// both as one sheet, the fold, and whether it is lined up.
+const OUTLINE = 201;
+const BEFORE_TWO = 2 + 2 * OUTLINE + 4 * (OUTLINE + 1) + 2;
+const PER_FRAME = BEFORE_TWO + 3 * OUTLINE + 3 + 1;
 
-  // What each wrote for a frame: the gray picture's sum, the colors' sum, two outlines, then four drawn ones with "still moves",
-  // what stands in the way of a photo (AutoShutter) with how far its wait has come, and the two pages (TwoPages): left, right,
-  // both as one sheet, and the fold.
-  const one = readFileSync(path.join(room, 'java.bin'));
-  const other = readFileSync(path.join(room, 'c.bin'));
-  const OUTLINE = 201;
-  const BEFORE_TWO = 2 + 2 * OUTLINE + 4 * (OUTLINE + 1) + 2;
-  const PER_FRAME = BEFORE_TWO + 3 * OUTLINE + 3;
-  const count = one.length / 4 / PER_FRAME;
+// Two files of answers held against each other: the frames in which they differ, and what was in the frames.
+function compared(one, other) {
   if (one.length !== other.length) throw new Error('They didn’t answer as many times.');
+  const count = one.length / 4 / PER_FRAME;
   let farthest = 0;
   let pages = 0;
   let photos = 0;
@@ -198,20 +188,54 @@ try {
       if (k === 0) pages += one.readInt32BE(start);
       if (k === 8) spreads += one.readInt32BE(start);
     }
-    for (let k = 1; k <= 3; k += 1) if (Math.abs(one.readFloatBE(at + 4 * (PER_FRAME - k)) - other.readFloatBE(at + 4 * (PER_FRAME - k))) > (k === 1 ? 0.01 : AS_GOOD_AS_SAME)) same = false;
+    const fold = at + 4 * (PER_FRAME - 4);   // its two ends, how clear it is, and whether it is lined up
+    for (let k = 0; k < 3; k += 1) if (Math.abs(one.readFloatBE(fold + 4 * k) - other.readFloatBE(fold + 4 * k)) > (k === 2 ? 0.01 : AS_GOOD_AS_SAME)) same = false;
+    if (one.readInt32BE(fold + 12) !== other.readInt32BE(fold + 12)) same = false;
     const says = at + 4 * (BEFORE_TWO - 2);
     if (one.readInt32BE(says) !== other.readInt32BE(says) || Math.abs(one.readFloatBE(says + 4) - other.readFloatBE(says + 4)) > 0.001) same = false;
     if (one.readFloatBE(says + 4) >= 1) photos += 1;
     said.add(one.readInt32BE(says));
     if (!same) apart.push(n);
   }
-  console.log(`${count} frames, a page found in ${pages}, two pages in ${spreads}, ${photos} photos took themselves, ${said.size} different answers; farthest apart: ${farthest} of the picture. A look: ${javaTime} ms in Java, ${appleTime} ms in C.`);
+  return { count, farthest, pages, photos, spreads, said, apart };
+}
+
+// --- All over the same frames ------------------------------------------------------------------------
+
+const room = mkdtempSync(path.join(tmpdir(), 'outline-same-'));
+try {
+  const frames = process.argv[2] || path.join(room, 'frames.bin');
+  if (!process.argv[2]) writeFrames(frames);
+  const run = (command, ...words) => execFileSync(command, words, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  const answers = (name) => readFileSync(path.join(room, name));
+  const files = [...PARTS, 'QuickOutline'].map((name) => path.join(java, `${name}.java`));
+  run('javac', '-d', room, ...files, path.join(root, 'tools/outline-same/Same.java'));
+  const sources = readdirSync(swift).filter((name) => name.endsWith('.c')).map((name) => path.join(swift, name));
+  const compile = ['-std=c11', '-O2', '-Wall', '-Wextra', '-Werror', '-Wno-unknown-pragmas', `-I${swift}`];
+  run('cc', ...compile, '-o', path.join(room, 'same'), path.join(root, 'tools/outline-same/same.c'), ...sources, '-lm');
+  const [javaTime] = run('java', '-cp', room, 'Same', frames, path.join(room, 'java.bin')).split(' ');
+  const appleTime = run(path.join(room, 'same'), frames, path.join(room, 'c.bin'));
+
+  // The C as the Android app calls it, through its bridge (Java's own compiler lies beside the headers the bridge needs).
+  const home = path.resolve(realpathSync(run('which', 'javac').trim()), '../../include');
+  run('cc', ...compile, '-shared', '-fPIC', `-I${home}`, `-I${path.join(home, process.platform)}`, '-o', path.join(room, process.platform === 'darwin' ? 'liboutline.dylib' : 'liboutline.so'),
+    path.join(root, 'android/app/src/main/cpp/outline_bridge.c'), ...sources, '-lm');
+  const [bridgeTime, way] = run('java', '-Xcheck:jni', `-Djava.library.path=${room}`, '-cp', room, 'Same', frames, path.join(room, 'bridge.bin')).trim().split('\n').at(-1).split(' ');
+  if (way !== 'C') throw new Error('The Android app’s bridge to the C couldn’t be loaded.');
+
+  const apple = compared(answers('java.bin'), answers('c.bin'));
+  const bridge = compared(answers('java.bin'), answers('bridge.bin'));
+  const { count, pages, spreads, photos, said } = apple;
+  console.log(`${count} frames, a page found in ${pages}, two pages in ${spreads}, ${photos} photos took themselves, ${said.size} different answers; farthest apart: ${Math.max(apple.farthest, bridge.farthest)} of the picture. A look: ${javaTime} ms in Java, ${appleTime} ms in C, ${bridgeTime} ms in C called from Java.`);
   const named = (n) => (process.argv[2] ? `frame ${n}` : `“${SCENES[Math.floor(n / FRAMES)].name}” ${n % FRAMES}`);
   const settings = settingsApart();
   for (const line of settings) console.log(`✗ ${line}`);
-  if (apart.length > 0) console.log(`✗ They differ in ${apart.length} frames: ${apart.slice(0, 10).map(named).join(', ')}`);
-  else if (settings.length === 0) console.log('✓ The iPhone and iPad app follows the page as the Android app does.');
-  process.exitCode = apart.length > 0 || settings.length > 0 || pages < count / 2 || photos === 0 || (!process.argv[2] && spreads < 1.5 * FRAMES) ? 1 : 0;
+  for (const [what, { apart }] of [['The C', apple], ['The C called from Java', bridge]]) {
+    if (apart.length > 0) console.log(`✗ ${what} differs from the Java in ${apart.length} frames: ${apart.slice(0, 10).map(named).join(', ')}`);
+  }
+  const differ = apple.apart.length + bridge.apart.length + settings.length > 0;
+  if (!differ) console.log('✓ The outline’s C, on the iPhone and iPad and as the Android app calls it, follows the page as its Java does.');
+  process.exitCode = differ || pages < count / 2 || photos === 0 || (!process.argv[2] && spreads < 1.5 * FRAMES) ? 1 : 0;
 } finally {
   rmSync(room, { recursive: true, force: true });
 }

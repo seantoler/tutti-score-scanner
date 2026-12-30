@@ -1,5 +1,5 @@
 // BothPages.kt: PageLooker's look at an open book, both its pages at once (Doop frame 7k). Each half of the frame is made ready by
-// a FrameReader of its own, the page-corner model looks at one half in each look, in turn (so a look takes hardly longer than
+// a FrameReader of its own (QuickOutline), the page-corner model looks at one half in each look, in turn (so a look takes hardly longer than
 // at a single page), and TwoPages follows both pages up to the fold they share.
 //
 // The book's fold stands upright for the person. A phone held sideways gives its frames and draws its screen as if it were
@@ -14,10 +14,10 @@ class BothPages {
     /** What one look came to: the two outlines read (as shares of the picture as the person sees it) and calmed (as the screen has it), and whether the fold is lined up. */
     class Seen(val sheet: FloatArray?, val shown: List<FloatArray?>, val linedUp: Boolean)
 
-    private val left = FrameReader()
-    private val right = FrameReader()
-    private val whole = FrameReader()
-    private var pages: TwoPages? = null
+    private val left = QuickOutline.Reader()
+    private val right = QuickOutline.Reader()
+    private val whole = QuickOutline.Reader()
+    private var pages: QuickOutline.Two? = null
     private var calm = emptyList<OutlineFollower>()
     private var size = 0 to 0
     private var held = 0
@@ -45,7 +45,8 @@ class BothPages {
         if (size != whole.width to whole.height || held != up) {
             size = whole.width to whole.height
             held = up
-            pages = TwoPages(left.width, left.height, whole.width, whole.height)
+            pages?.close()
+            pages = QuickOutline.Two(left.width, left.height, whole.width, whole.height)
             calm = List(2) { OutlineFollower(whole.width, whole.height) }
         }
         val corners = model()
@@ -53,6 +54,13 @@ class BothPages {
         val read = both.next(left.gray, corners.takeIf { looksLeft }, right.gray, corners.takeIf { !looksLeft }, whole.gray, time)
         val shown = calm.mapIndexed { k, follower -> follower.next(read[k], time)?.let { onTheScreen(it, up) } }
         return Seen(TwoPages.together(read[0], read[1]), shown, both.linedUp(time))
+    }
+
+    /** Once no more frames are looked at. */
+    fun close() {
+        listOf(left, right, whole).forEach { it.close() }
+        pages?.close()
+        pages = null
     }
 
     companion object {

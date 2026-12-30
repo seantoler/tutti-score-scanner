@@ -221,6 +221,7 @@ async function tryTheCamera() {
   console.log(`  ${said}`);
   // (the emulated camera shows no page; that the looking runs at all, model and frames together, can only be seen here)
   check('the camera\'s frames are looked at for the page', Number(/outline: (\d+) looks a second/.exec(said)?.[1]) > 0);
+  check('the outline\'s sums are done in C (QuickOutline.java), not by the slower Java', / ms each in C,/.test(said), said);
   // Auto off is remembered (checked when the camera opens again).
   await inPage(`document.querySelector('.scanner-camera-auto').click()`);
   // One more, and Done at once: as soon as the button has felt the touch.
