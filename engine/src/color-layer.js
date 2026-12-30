@@ -39,6 +39,7 @@ const OUTLINE_STEP = 0.08;      // paper to tint at the outline, in brightness o
 const STRONG_COLOR = 0.07;      // a group this colored (its middle cell) is print at any size
 const WEAK_COLOR = 0.03;        // a group this colored is print only when it is large:
 const WEAK_COLOR_CELLS = 4000;  // about one square inch
+const ALL_AT_ONCE = 0.5;        // a pale tint is print, too, when this share of its color is there at once at its outline (a stain or a glow fades in)
 const OWN_COLOR = 0.05;         // a cell beside a colored ground belongs to it when it has some color itself (the paper's shade at an edge has about 0.01)
 const GRAIN = 45;               // of 255: how much the paper's grain and the photo's noise vary inside a shape of one color
 const DARKEST = 0.10, LIGHTEST = 0.97; // what is drawn: this share of the paper's brightness becomes black, this white
@@ -117,6 +118,9 @@ function coloredPlaces({ photo, toPhoto, toFlat, bad, gray }, { rgb, off, ground
     if (!judged) continue;
     if (!judged.print && !judged.touchesEdge && judged.color >= STRONG_COLOR) {
       const whole = wholeTint(groups, g, { w, h, big, off, color }), again = whole && judgeGroup(whole, 1, { w, h, big: whole.tint, off, edge, light, color, ground });
+      // (in dim light the whole tint is so pale that its step falls short of OUTLINE_STEP, as on Primer p. 14, Dec 29, 2026:
+      // what counts for it is then how much of its own color starts at the outline)
+      if (again && !again.touchesEdge && again.color >= STRONG_COLOR && again.colorStep >= ALL_AT_ONCE * again.color) again.print = true;
       if (again && again.print && again.cells >= WEAK_COLOR_CELLS) { judged = again; from = whole; at = 1; for (let i = 0; i < count; i++) if (whole.tint[i]) big[i] = 1; }
     }
     found.push(judged);
@@ -223,9 +227,9 @@ function solve(rows) {
 }
 
 /* One group of areas, judged. Returns what it was judged by:
- *   { box: [x, y, w, h] in cells, cells, touchesEdge, step, color, print }
+ *   { box: [x, y, w, h] in cells, cells, touchesEdge, step, colorStep, color, print }
  * step: at the outline, the bright end (upper quarter) of the cells just outside against the bright end of the
- * group's own cells just inside (ink on either side is not the point), or the same in color, whichever is more.
+ * group's own cells just inside (ink on either side is not the point), or the same in color, whichever is more (colorStep: in color alone).
  */
 function judgeGroup(groups, g, { w, h, big, off, edge, light, color, ground }) {
   const [bx0, by0, bx1, by1] = groups.boxes[g], pad = GROUP_REACH + 2;
@@ -246,10 +250,10 @@ function judgeGroup(groups, g, { w, h, big, off, edge, light, color, ground }) {
     if (mine[o]) { allColor.push(color[i]); if (!core[o]) { insideLight.push(light[i]); insideColor.push(color[i]); } }
   }
   if (outsideLight.length < 10 || insideLight.length < 10) return null;
-  const step = Math.max(ranked(outsideLight, 0.75) - ranked(insideLight, 0.75), ranked(insideColor, 0.5) - ranked(outsideColor, 0.5));
+  const colorStep = ranked(insideColor, 0.5) - ranked(outsideColor, 0.5), step = Math.max(ranked(outsideLight, 0.75) - ranked(insideLight, 0.75), colorStep);
   const groupColor = ranked(allColor, 0.5);
   const colored = groupColor >= STRONG_COLOR || (groupColor >= WEAK_COLOR && cells >= WEAK_COLOR_CELLS);
-  return { box: [bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1], cells, touchesEdge, step, color: groupColor, print: !touchesEdge && step >= OUTLINE_STEP && colored, ...(onGround ? { ground: true } : {}) };
+  return { box: [bx0, by0, bx1 - bx0 + 1, by1 - by0 + 1], cells, touchesEdge, step, colorStep, color: groupColor, print: !touchesEdge && step >= OUTLINE_STEP && colored, ...(onGround ? { ground: true } : {}) };
 }
 /* The whole of a pale tint that a group is only part of. A tint about as strong as CLEARLY_COLORED (the light blue box of the
  * Primer book's p. 21, Dec 26, 2026) has cells a little above it and a little below, so the group is a ragged part of the box and

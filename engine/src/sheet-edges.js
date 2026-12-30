@@ -136,7 +136,7 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
   //          same paper on both sides.) Otherwise: past the farthest the print reaches anywhere on that side.
   //   faint: for close, a step in even light
   const creaseOf = (name, close, faint) => {
-    const outward = name === 'left' ? -1 : 1, reach = Math.round(CREASE_REACH * sw), places = [];
+    const outward = name === 'left' ? -1 : 1, reach = Math.round(CREASE_REACH * sw), places = [], groundEnds = [];
     const height = (box.y1 - box.y0) / BANDS;
     for (let band = 0; band < BANDS; band++) {
       const y0 = Math.round(box.y0 + band * height), y1 = Math.round(box.y0 + (band + 1) * height);
@@ -157,14 +157,15 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
         // (a step: the brightness changes here, by most of the difference between the two sides, and they stay apart)
         const step = steepest && Math.abs(faint ? rise : after - before) >= STEP && Math.abs(rise) >= 0.6 * Math.abs(after - before) && Math.sign(rise) === Math.sign(after - before);
         if (close && after - before < (faint ? EVEN_LIGHT : ROLLED)) continue;
+        if (!dip && !step) continue;
         if (onGround) {   // (an edge of a printed ground: ground on one side and paper on the other)
           const x = from + outward * d, y = (y0 + y1) / 2;
-          if (onGround((x - CREASE_SIDE) * SMALL, y * SMALL) !== onGround((x + CREASE_SIDE) * SMALL, y * SMALL)) continue;
+          if (onGround((x - CREASE_SIDE) * SMALL, y * SMALL) !== onGround((x + CREASE_SIDE) * SMALL, y * SMALL)) { groundEnds.push({ along: y, at: x, band }); continue; }
         }
-        if (dip || step) { places.push({ along: (y0 + y1) / 2, at: from + outward * d, band }); d += 2; }
+        places.push({ along: (y0 + y1) / 2, at: from + outward * d, band }); d += 2;
       }
     }
-    return places;
+    return withoutGroundsEdge(places, groundEnds);
   };
   // a crease-fold on a side: every band offers its places (the fold, but also side text, the facing page's print);
   // the fold is the straight run through places of at least LEAST_BANDS bands, the one nearest the print; then a
@@ -277,6 +278,22 @@ export function findSheetEdges(gray, w, h, print, known = null, onGround = null)
     }
   }
   return out;
+}
+
+// Leaves out the places that carry on the edge of a printed ground. A ground is known by its color where that is strong
+// enough; the same picture can have a paler color above or below it, whose edge runs on in the same straight line. Where most
+// of the bands on such a line are known for the ground's edge, the others are its edge too. (Primer p. 12, tan below and a
+// pale green above: its side was taken for the fold, and the margin with the page number was cut off. Dec 29, 2026)
+function withoutGroundsEdge(places, groundEnds) {
+  const on = (a, slope, p) => Math.abs(a.at + slope * (p.along - a.along) - p.at) <= OFF_CURVE, bandsOf = list => new Set(list.map(p => p.band)).size;
+  const edge = new Set();
+  for (const a of places) for (const b of groundEnds) {
+    if (a.band === b.band || edge.has(a)) continue;
+    const slope = (b.at - a.at) / (b.along - a.along); if (Math.abs(slope) > FOLD_LEAN) continue;
+    const others = places.filter(p => on(a, slope, p)), known = bandsOf(groundEnds.filter(p => on(a, slope, p)));
+    if (known >= LEAST_BANDS && known > bandsOf(others)) for (const p of others) edge.add(p);
+  }
+  return places.filter(p => !edge.has(p));
 }
 
 // The print's outline on the left and the right: { left(y), right(y) }, in small pixels. A band around the places the print

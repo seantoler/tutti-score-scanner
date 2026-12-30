@@ -2027,6 +2027,20 @@ Sean tried the change above on the Pixel 6: better, but now and then the page st
 
 **Now** the way the fingers go counts too: the size changes only when they spread or close by at least 0.6 pixels for each pixel they go, and it is held again as soon as they only move the page. Played through it, all the movements of both recordings in which only the page moved leave the size alone, for fingers 90, 150 and 260 pixels apart; the pinch at the end still works. Pinches in 0.4 to 6 s, with the thumb held still, or moving the page meanwhile, all change the size, without a jump.
 
+## Dec 29, 2026: a page eaten away by its own shade
+
+The Samsung S25 Ultra's photo of Primer p. 12 ("Into the Cave") came out with its right side gone, and the pale blue box on p. 14 was lost. The Pixel's photos of the same pages were fine. On the Samsung's p. 12 the light falls from 224 at the left to 81 by the fold.
+
+**Three causes, three changes:**
+
+1. **The shaded paper was taken for a dark table.** What lies beyond the paper is found by spreading in from the picture's border through dark places. Now the dark is asked how it begins (`engine/src/shaded-side.js`): at the paper's edge the light drops at once, in shade it hardly changes from one place to the next. On p. 12's right side 86 rows in 100 had no such step; the next side with that much dark along it, on 241 pages of the test photos, had 34. A side counts as shade above 50.
+2. **The left side of the picture was taken for the fold,** and the margin beyond it, with the QR code and the page number, was cut off. The finder knew the tan ground below for a print, but not the pale green above it. A straight line that is mostly the edge of a printed ground now counts as that edge all along (`withoutGroundsEdge` in `engine/src/sheet-edges.js`). With its white margin back, the page's pale colors were read rightly too.
+3. **The pale blue box** was found to its exact outline and then turned down: in dim light its color steps by 0.068 there, and 0.08 is asked. The mark stays as it was. A large pale tint is now also print when at least half of its own color is there at once at its outline (0.69 of it here, 0.77 to 0.93 on the other pale boxes); a stain or a glow fades in.
+
+**What changed on the test photos** (297 pages): shade was found on p. 12 alone. Nine pages have an edge line that is now left out of the search for the fold; two of them came out the same. The pale-tint rule adds two boxes, p. 14's and the one on "The Dotted Half Note" (speed test 2, Pixel), which had been lost without anyone noticing. On an iPad photo of "Balloons" (#106) the strings of two balloons, cut off before, are whole. Every page that changed was looked at; none got worse.
+
+**Still to do on p. 12:** the last quarter inch by the fold stays dark, and the "2" of "Performance 2" is lost in it.
+
 ## Dec 29, 2026: why the Pixel 6 is slow, and quicker pages
 
 Sean: the iPad cleans a page in 5 s, the Pixel 6, a year older, in 9 to 30. What holds it back, and how do other apps manage?

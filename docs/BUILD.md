@@ -396,6 +396,10 @@ Letters, small icons and lines printed in color keep their color (docs/TEST-RESU
 - On a wide screen the slider and the tool's own row stand side by side.
 - **Two fingers no longer shake the page** (viewer and Edit page): its size is held until the fingers clearly spread or close, and then follows them evened out (`spreading` in `app/scanner/pinch-zoom.js`). Since Dec 29 it is held again as soon as they only move the page. docs/TEST-RESULTS.md has the numbers.
 
+## Pages lit from one side (Dec 29, 2026)
+
+A page that is as dark as a table by the fold keeps that side; the side of a printed picture is no longer taken for the fold; pale boxes in dim light keep their color. Primer p. 12 and p. 14 as the Samsung took them (docs/TEST-RESULTS.md, "a page eaten away by its own shade").
+
 ## Quicker pages (Dec 29, 2026)
 
 Sean: a page still takes the Pixel 6 far longer than the iPad. Where the time goes, what holds the phone back and how other apps go about it is in docs/TEST-RESULTS.md ("why the Pixel 6 is slow"). Done now:
