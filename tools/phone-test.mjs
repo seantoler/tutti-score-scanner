@@ -72,6 +72,16 @@ async function inPage(expression) {
   return result?.value;
 }
 
+// The door closed while the app was being used: it crashed, or Android ended it (Dec 30, 2026: the test then only stopped, saying nothing).
+let finished = false;
+function theAppIsGone() {
+  if (finished) return;
+  console.log('✗ the app went away while it was being used');
+  for (const log of ['-b crash', '-s AndroidRuntime:E ActivityManager:I DEBUG:*']) console.log(adb(`logcat -d ${log}`).split('\n').slice(-60).join('\n'));
+  takePicture('app-gone');
+  process.exit(1);
+}
+
 async function openTheApp() {
   adb(`shell am start -W -n ${APP}/io.github.seantoler.tuttiscorescanner.MainActivity`);
   for (let tries = 0; tries < 40; tries += 1) {
@@ -83,6 +93,7 @@ async function openTheApp() {
       if (!page) continue;
       socket = new WebSocket(page.webSocketDebuggerUrl);
       await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+      socket.addEventListener('close', theAppIsGone);
       const browser = (await (await fetch(`http://127.0.0.1:${DOOR}/json/version`)).json()).Browser;
       console.log(`Android ${adb('shell getprop ro.build.version.release').trim()}, web view ${browser}`);
       return;
@@ -457,7 +468,7 @@ async function trySendingFiles() {
   let upload = null;
   for (let tries = 0; tries < 60 && !upload; tries += 1) {
     await wait(1000);
-    upload = (await (await fetch(`http://127.0.0.1:${DOOR}/json`)).json()).find((entry) => entry.type === 'page' && entry.url.includes('example.com'));
+    upload = (await (await fetch(`http://127.0.0.1:${DOOR}/json`)).json()).find((entry) => entry.type === 'page' && URL.canParse(entry.url) && new URL(entry.url).hostname === 'example.com');
   }
   check('Send test files opens the upload page', Boolean(upload));
   if (!upload) return;
@@ -503,6 +514,7 @@ await tryLookingClosely();
 await tryEditPage();
 await tryTheFlattener();
 await trySendingFiles();
+finished = true;
 socket.close();
 try { console.log(adb('logcat -d -s ScannerCamera:* AndroidRuntime:E Capacitor/Console:E')); } catch { /* (no log) */ }
 console.log(failed ? `${failed} not right.` : 'All right.');
