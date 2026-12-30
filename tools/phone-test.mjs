@@ -16,6 +16,7 @@
 //     two fingers make a page larger, one then moves about it without turning it (pinch-zoom.js; these touches go in by the
 //     debugging door, for adb has only one finger); the slider under it does the same (zoom-slider.js);
 //   - Edit page: a finger rubs out a stroke, and moves a corner (edit-page.js);
+//   - Send test files opens the upload page and hands it the file (SendFilesPlugin.kt);
 //   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
 //     mirror image.
 
@@ -444,6 +445,51 @@ async function tryTheFlattener() {
   check('the phone says whether it has room to clean two photos at once, and how fast it goes', Boolean(ready) && typeof ready.roomForTwo === 'boolean' && ready.pace > 0 && Array.isArray(ready.clocks), JSON.stringify(ready));
 }
 
+// "Send test files" (SendFilesPlugin.kt): the upload page opens over the app and is handed the file as soon as it asks for one.
+// The page here is example.com with a file box put into it, never Sean's own: a test must not send him anything.
+async function trySendingFiles() {
+  await inPage(`(async () => {
+    const { uri } = await window.Capacitor.nativePromise('Filesystem', 'writeFile', { path: 'Made up.zip', data: btoa('made up'), directory: 'CACHE' });
+    window.fileSent = window.Capacitor.nativePromise('SendFiles', 'open', { uri, address: 'https://example.com/' }).then((answer) => JSON.stringify(answer), (error) => String(error.message));
+    window.fileSent.then((answer) => { window.fileAnswer = answer; });
+  })()`);
+  const app = socket;
+  let upload = null;
+  for (let tries = 0; tries < 60 && !upload; tries += 1) {
+    await wait(1000);
+    upload = (await (await fetch(`http://127.0.0.1:${DOOR}/json`)).json()).find((entry) => entry.type === 'page' && entry.url.includes('example.com'));
+  }
+  check('Send test files opens the upload page', Boolean(upload));
+  if (!upload) return;
+  socket = new WebSocket(upload.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+  await until(`document.readyState === 'complete'`);
+  check('the upload page can’t reach the scanner or the phone', await inPage(`typeof window.Capacitor === 'undefined' && typeof window.androidBridge === 'undefined'`));
+  await inPage(`(() => { document.body.innerHTML = '<h1>Made-up upload page</h1><input type="file">'; document.querySelector('input').addEventListener('change', async (event) => { const [file] = event.target.files; window.got = file.name + ': ' + await file.text(); }); })()`);
+  // (as a tap: a page may only ask for a file when the person has touched it)
+  await ask('Runtime.evaluate', { expression: `document.querySelector('input').click()`, userGesture: true });
+  await until(`Boolean(window.got)`);
+  const got = await inPage(`window.got || 'nothing'`);
+  check('and it gets the file, name and all, without looking for it', got === 'Made up.zip: made up', got);
+  takePicture('send-test-files');
+  socket.close();
+  socket = app;
+  // Close asks first, for an upload may still be going. (Its buttons are Android's own: found by their words.)
+  const press = async (words) => {
+    adb('shell uiautomator dump /sdcard/screen.xml');
+    const places = [...adb('shell cat /sdcard/screen.xml').matchAll(/<node [^>]*>/g)].map(([node]) => node).filter((node) => node.includes(`text="${words}"`));
+    const [, left, top, right, bottom] = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(places.at(-1) || '') || [];
+    if (left !== undefined) adb(`shell input tap ${(Number(left) + Number(right)) / 2} ${(Number(top) + Number(bottom)) / 2}`);
+    await wait(2000);
+    return left !== undefined;
+  };
+  check('Close asks whether the upload is done', await press('Close') && await press('Stay'));
+  await press('Close');
+  takePicture('send-test-files-close');
+  await press('Close');
+  check('closed, the app knows the page took the file', await until(`Boolean(window.fileAnswer)`) && await inPage('window.fileAnswer') === '{"given":true}', await inPage('window.fileAnswer'));
+}
+
 mkdirSync(pictures, { recursive: true });
 try { adb(`uninstall ${APP}`); } catch { /* (it wasn't there) */ }
 adb(`install -r ${apk}`);
@@ -456,6 +502,7 @@ await tryTheViewer();
 await tryLookingClosely();
 await tryEditPage();
 await tryTheFlattener();
+await trySendingFiles();
 socket.close();
 try { console.log(adb('logcat -d -s ScannerCamera:* AndroidRuntime:E Capacitor/Console:E')); } catch { /* (no log) */ }
 console.log(failed ? `${failed} not right.` : 'All right.');

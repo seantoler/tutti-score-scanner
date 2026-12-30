@@ -191,13 +191,23 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     // Also for testing only (Sean, Dec 18, 2026: getting six photos and a PDF off an iPad one by one
     // is a hassle): the photos and the PDF in one .zip file, through the Share menu where the device
     // lets a .zip through it (iPad, iPhone), otherwise to Downloads.
-    const togetherEntry = exportEntry(icon('download'), 'Save photos and PDF together', 'For testing: one .zip file with every photo, the PDF and a log of the times.');
+    // Where the app knows the upload page of the person who makes it, the file goes there instead (Sean, Dec 30, 2026: his
+    // brother had to email his). The question says who gets it: everything else in this app stays on the device.
+    const sends = typeof host.sendTestFiles === 'function';
+    const togetherEntry = sends
+      ? exportEntry(icon('share'), 'Send test files', 'Every photo, the PDF and a log of the times, to the maker of this app.')
+      : exportEntry(icon('download'), 'Save photos and PDF together', 'For testing: one .zip file with every photo, the PDF and a log of the times.');
     togetherEntry.setAttribute('role', 'menuitem');
     const togetherRow = element('li');
     togetherRow.append(togetherEntry);
     exportWays.append(togetherRow);
     togetherEntry.addEventListener('click', async () => {
       exportMenu.hidePopover();
+      if (sends && !(await host.ask({
+        title: 'Send this piece’s photos and PDF?',
+        text: 'They go to Sean Toler, who makes this app, to help make it better. His upload page opens next. When you choose a file there, the app puts this one in for you. Nothing is sent until you send it on that page.',
+        action: 'Continue',
+      }))) return;
       const title = (piece.title || 'Sheet music').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Sheet music';
       // Short names (Sean, Dec 20, 2026: Windows would not unpack a .zip of 190-letter names): the .zip and
       // its PDF are cut to 60 letters, and the photos inside are simply "Photo 1.jpg", "Photo 2.jpg".
@@ -214,12 +224,27 @@ export function pieceScreen({ host, address, signal, cleaner }) {
           const { cleaning = null, taken = null } = piece.pages.find((page) => page.photoKey === key);
           photos.push({ key, name, bytes: photo.size, width: cleaning?.photoWidth || taken?.width, height: cleaning?.photoHeight || taken?.height });
         }
-        const pdf = await pdfFor(exportMode);
-        const pdfName = fileNameFor(piece);
-        files.push({ name: shortFileName(pdfName.toLowerCase().endsWith('.pdf') ? pdfName : `${pdfName}.pdf`), bytes: new Uint8Array(await pdf.arrayBuffer()) });
+        // (without a PDF when none of the pages came out clean: such photos are the ones most worth looking into)
+        const pdf = await pdfFor(exportMode).catch((error) => {
+          if (photos.length === 0) throw error;
+          console.error('The photos go without a PDF:', error);
+          return null;
+        });
+        if (pdf) {
+          const pdfName = fileNameFor(piece);
+          files.push({ name: shortFileName(pdfName.toLowerCase().endsWith('.pdf') ? pdfName : `${pdfName}.pdf`), bytes: new Uint8Array(await pdf.arrayBuffer()) });
+        }
         const about = host.about ? await host.about().catch(() => null) : null;
         files.push({ name: 'Test log.txt', bytes: new TextEncoder().encode(testLog({ piece, photos, about })) });
-        const outcome = await host.saveFile(new Blob([zipOf(files)], { type: 'application/zip' }), zipName, 'share');
+        const zip = new Blob([zipOf(files)], { type: 'application/zip' });
+        if (sends) {
+          await host.sendTestFiles(zip, zipName).catch((error) => {
+            console.error('The upload page couldn’t be opened:', error);
+            host.toast({ kind: 'error', text: 'The upload page couldn’t be opened. Nothing was sent.' });
+          });
+          return;
+        }
+        const outcome = await host.saveFile(zip, zipName, 'share');
         if (outcome === 'downloaded') host.toast({ kind: 'success', text: `“${zipName}” is in your Downloads folder.` });
       } catch (error) {
         console.error('The photos and the PDF couldn’t be put in one file:', error);

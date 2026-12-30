@@ -104,3 +104,17 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
   `android/app/src/main/assets/public/` are copies made by `npm run android` (git-ignored).
 - The Capacitor command line needs Node.js 24 or newer.
 - iPhone and iPad: a later step, with Apple's VisionKit scanner; it needs the Mac and Xcode.
+
+## Send test files (Android, iPhone and iPad; Dec 30, 2026)
+
+**Export › Send test files** gets a piece's photos, its PDF and the test log to Sean without anyone looking for files or writing an email. It takes the place of *Save photos and PDF together* wherever the app knows his upload page.
+
+1. The app asks first, and says who gets the files.
+2. It puts them in one .zip and opens the upload page (a file request at Drime) over the app.
+3. When the page asks for a file, it is handed the .zip at once (`SendFilesActivity.kt`, `SendFilesPlugin.swift`). The person presses the page's own button; the app itself sends nothing.
+
+- **The address is a secret on GitHub, `TEST_FILES_LINK`.** The code is public, and an address in the open would let anyone fill the folder. `tools/build-native.mjs` writes it into the apps as GitHub builds them. Without it, and on the website, the menu says *Save photos and PDF together*, as before. Whoever has the app can still reach the page, so the file request should have a password.
+- **To set or change it** (Sean): GitHub › the repository › Settings › Secrets and variables › Actions › New repository secret, named `TEST_FILES_LINK`, with the file request's link in it. It takes effect in the next build.
+- **Not an upload by the app itself:** Drime offers that only with a key to the whole account, and a key inside an app can be taken out of it.
+- **iPhones and iPads before iOS 18.4** can't hand a web page a file: there the .zip goes to the Share menu.
+- **The tests never use the real page:** the pretend phones get a made-up one.

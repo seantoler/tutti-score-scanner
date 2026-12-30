@@ -4,4 +4,11 @@
     <string name="title_activity_main">Tutti Score Scanner</string>
     <string name="package_name">io.github.seantoler.tuttiscorescanner</string>
     <string name="custom_url_scheme">io.github.seantoler.tuttiscorescanner</string>
+    <!-- "Send test files" (SendFilesActivity.kt); SendFilesPlugin.swift has the same words -->
+    <string name="send_files_title">Send test files</string>
+    <string name="send_files_close">Close</string>
+    <string name="send_files_stay">Stay</string>
+    <string name="send_files_done_title">Has the page said it\'s done?</string>
+    <string name="send_files_done_text">Closing now stops an upload that is still going.</string>
+    <string name="send_files_trouble">The upload page can\'t be reached. Check that you\'re online, then close this and try again.</string>
 </resources>

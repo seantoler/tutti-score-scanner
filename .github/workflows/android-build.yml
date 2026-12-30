@@ -40,6 +40,8 @@ jobs:
       - name: Install the app's packages
         run: npm ci
       - name: Put the web app into the Android project
+        env:
+          TEST_FILES_LINK: ${{ secrets.TEST_FILES_LINK }}   # (where "Send test files" sends to; docs/ANDROID.md)
         run: npm run android
       - name: Build the test app
         working-directory: android

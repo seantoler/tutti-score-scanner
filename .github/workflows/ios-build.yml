@@ -42,6 +42,8 @@ jobs:
       - name: Install the app's packages
         run: npm ci
       - name: Put the web app into the Apple project
+        env:   # (a made-up upload page for "Send test files": the test must never send Sean anything)
+          TEST_FILES_LINK: "data:text/html,<meta name=viewport content='width=device-width'><h1>Made-up upload page</h1><input type=file aria-label='Choose a file' onchange='said.textContent=files[0].name+String.fromCharCode(32)+files[0].size'><p id=said>"
         run: npm run ios
       - name: Get what runs the page-corner model
         run: node tools/onnxruntime-apple.mjs
@@ -98,6 +100,8 @@ jobs:
           node-version: 24
       - name: Put the web app into the Apple project
         if: steps.keys.outputs.here
+        env:
+          TEST_FILES_LINK: ${{ secrets.TEST_FILES_LINK }}   # (where "Send test files" sends to; docs/ANDROID.md)
         run: npm ci && npm run ios && node tools/onnxruntime-apple.mjs
       # The app is put together unsigned; Apple signs it as it is sent, with a certificate that it keeps itself.
       - name: Build the app and send it to TestFlight

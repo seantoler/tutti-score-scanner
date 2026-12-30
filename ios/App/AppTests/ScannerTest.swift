@@ -5,7 +5,8 @@
 // (PretendCamera.swift); the camera itself is tried by hand.
 //
 // Checked: the app opens; the keyboard types a title; a photo comes in from the photo library; its page is cleaned on the
-// device; and the Export menu's Send to an app, Save to Files and Print each open Apple's own screen. On the camera screen:
+// device; and the Export menu's Send to an app, Save to Files and Print each open Apple's own screen, and Send test files hands
+// an upload page the piece's .zip. On the camera screen:
 // the picture shows; the page in it is found and followed; with Auto on it takes its photo by itself, once and no more; photos
 // taken quickly are all kept; it closes and opens again. Of an open book, both pages are taken at once and come out as two.
 
@@ -118,6 +119,20 @@ final class ScannerTest: XCTestCase {
         picture("Save to Files")
         save.tap()
         find(page.staticTexts.matching(NSPredicate(format: "label CONTAINS 'saved.'")).firstMatch, "the word that it was saved")
+
+        // --- Send test files (SendFilesPlugin.swift), to a made-up upload page (ios-build.yml) ---------------------
+        export.tap()
+        choose("Send test files", from: page)
+        choose("Continue", from: page)
+        find(app.staticTexts["Made-up upload page"], "the upload page", within: 60)
+        choose("Choose a file", from: app)
+        find(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Made-up piece.zip'")).firstMatch, "the piece's .zip on the upload page, without looking for it", within: 30)
+        picture("Send test files")
+        app.navigationBars.buttons["Close"].tap()
+        find(app.alerts.firstMatch, "the question whether it is done")
+        app.alerts.buttons["Close"].tap()
+        XCTAssertTrue(app.navigationBars["Send test files"].waitForNonExistence(timeout: 30), "The upload page didn't close.")
+        find(export, "the piece's page again", within: 30)
 
         export.tap()
         choose("Print", from: page)

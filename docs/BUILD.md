@@ -414,3 +414,10 @@ Sean: a page still takes the Pixel 6 far longer than the iPad. Where the time go
 The camera's outline, on Android, is worked out by the iPhone and iPad app's C code (`QuickOutline.java`), and that code does its sums in fewer steps on every device. Same outline, less than half the time on the test computer (docs/TEST-RESULTS.md, "the outline in C on Android"). If the C can't be loaded on a device, the Java does the work as before.
 
 - **For Sean to try,** on the Pixel 6: does the outline follow the page more closely? Then the test log of a few photos taken with Auto: it says how many looks a second, and "in C".
+
+## Send test files (Dec 30, 2026)
+
+*Send test files* in the Export menu takes the place of *Save photos and PDF together* in the native apps: Sean's upload page at Drime opens inside the app and gets the piece's .zip without anyone looking for it (docs/ANDROID.md, "Send test files"). The file is also made when none of the pages came out clean, with the photos and the log only.
+
+- **For Sean to do, once:** the secret `TEST_FILES_LINK` on GitHub. Until then the menu stays as it was.
+- **For Sean to try,** on the Pixel and the iPad: send a piece, and see that it arrives. Drime's own page has only been tried by him, in a browser.
