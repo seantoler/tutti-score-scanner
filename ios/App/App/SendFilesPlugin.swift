@@ -18,6 +18,7 @@ final class SendFilesPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func open(_ call: CAPPluginCall) {
         guard #available(iOS 18.4, *) else { return call.reject("A web page can't be handed a file before iOS 18.4.", "OLD") }
+        guard TestBuild.isOne else { return call.reject("Only a test build sends test files.") }
         guard let file = call.getString("uri").flatMap(URL.init(string:)), file.isFileURL, FileManager.default.fileExists(atPath: file.path) else { return call.reject("There is no such file.") }
         guard let address = call.getString("address").flatMap(URL.init(string:)), Self.isSafe(address) else { return call.reject("The upload page's address isn't a safe one.") }
         DispatchQueue.main.async {

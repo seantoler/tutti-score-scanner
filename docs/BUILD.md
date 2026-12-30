@@ -417,7 +417,7 @@ The camera's outline, on Android, is worked out by the iPhone and iPad app's C c
 
 ## Send test files (Dec 30, 2026)
 
-*Send test files* in the Export menu takes the place of *Save photos and PDF together* in the native apps: Sean's upload page at Drime opens inside the app and gets the piece's .zip without anyone looking for it (docs/ANDROID.md, "Send test files"). The file is also made when none of the pages came out clean, with the photos and the log only.
+*Send test files* in the Export menu takes the place of *Save photos and PDF together* in the native apps' test builds (the app from a store has neither): Sean's upload page at Drime opens inside the app and gets the piece's .zip without anyone looking for it (docs/ANDROID.md, "Send test files"). The file is also made when none of the pages came out clean, with the photos and the log only.
 
-- **For Sean to do, once:** the secret `TEST_FILES_LINK` on GitHub. Until then the menu stays as it was.
+- **Done by Sean** (Dec 30, 2026): the secret `TEST_FILES_LINK` on GitHub.
 - **For Sean to try,** on the Pixel and the iPad: send a piece, and see that it arrives. Drime's own page has only been tried by him, in a browser.

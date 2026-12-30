@@ -79,11 +79,11 @@
 //                        .zip file, when testing (?originals).
 //   sendTestFiles(blob, fileName)  opens the upload page of the person who makes the app, with this file ready for it. The person sends
 //                        it there, or doesn't. → Promise of 'given' (the page took the file; whether it arrived, only the
-//                        page can say), 'shared' (the Share menu instead) or 'cancelled'. Only in a native app that was built with that page's
+//                        page can say), 'shared' (the Share menu instead) or 'cancelled'. Only in a test build of a native app that was built with that page's
 //                        address; the Export menu then says Send test files instead of Save photos and PDF together.
 //   savesTo              'Files' where Save asks where in Apple's Files app a file should go (the iPhone and iPad
 //                        app); the Export menu then says Save to Files. Otherwise Save to Downloads.
-//   inNativeApp          true in the Android app and in the iPhone and iPad app: the entries for testing always show.
+//   inNativeApp          true in the Android app and in the iPhone and iPad app: the entries for testing show in its test builds (about).
 //   about()              → Promise of { app, device, testBuild }: the app's name and version and the device's,
 //                        in words, for the test log (test-log.js); testBuild is true in a test build of a
 //                        native app, where each page's tile also says how long its cleaning took. Optional.

@@ -156,16 +156,23 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   for (const entry of [colorEntry, blackEntry]) { const row = element('li'); row.append(entry); exportKinds.append(row); }
   const kindsHeading = element('p', 'scanner-export-heading', 'Pages');
   exportMenu.append(exportWays, element('hr', 'scanner-export-line'), kindsHeading, exportKinds);
-  // For testing only (add ?originals to the app's address, and always in the native apps while they
-  // are being tried out, Sean, Dec 14, 2026): the photos as they were taken, so a page that came
+  // For testing only (add ?originals to the app's address, and always in a native app's test builds, Sean, Dec 14, 2026;
+  // not in the app from a store, Sean, Dec 30, 2026): the photos as they were taken, so a page that came
   // out badly can be looked into. Not part of the designed menu.
   const wantsOriginals = typeof host.saveFile === 'function'
     && (host.inNativeApp || new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('originals'));
+  // (a native app says a moment later whether it is a test build: the entries wait hidden until then)
+  const testRows = [];
+  if (host.inNativeApp && host.about) {
+    host.about().then(({ testBuild }) => { for (const row of testRows) row.hidden = !testBuild; }).catch(() => {});
+  }
   if (wantsOriginals) {
     const originalsEntry = exportEntry(icon('download'), 'Save the photos', 'For testing: every photo of this piece, to Downloads.');
     originalsEntry.setAttribute('role', 'menuitem');
     const row = element('li');
     row.append(originalsEntry);
+    row.hidden = host.inNativeApp;
+    testRows.push(row);
     // (where a file is saved through a question of where to put it, one question a photo is too many: the .zip below does)
     if (host.savesTo !== 'Files') exportWays.append(row);
     originalsEntry.addEventListener('click', async () => {
@@ -200,6 +207,8 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     togetherEntry.setAttribute('role', 'menuitem');
     const togetherRow = element('li');
     togetherRow.append(togetherEntry);
+    togetherRow.hidden = host.inNativeApp;
+    testRows.push(togetherRow);
     exportWays.append(togetherRow);
     togetherEntry.addEventListener('click', async () => {
       exportMenu.hidePopover();

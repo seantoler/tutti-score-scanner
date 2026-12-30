@@ -474,7 +474,8 @@ async function trySendingFiles() {
   if (!upload) return;
   socket = new WebSocket(upload.webSocketDebuggerUrl);
   await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
-  await until(`document.readyState === 'complete'`);
+  // (an empty page comes first, and says that it is complete too)
+  await until(`location.hostname === 'example.com' && document.readyState === 'complete' && Boolean(document.body)`, 60000);
   check('the upload page can’t reach the scanner or the phone', await inPage(`typeof window.Capacitor === 'undefined' && typeof window.androidBridge === 'undefined'`));
   await inPage(`(() => { document.body.innerHTML = '<h1>Made-up upload page</h1><input type="file">'; document.querySelector('input').addEventListener('change', async (event) => { const [file] = event.target.files; window.got = file.name + ': ' + await file.text(); }); })()`);
   // (as a tap: a page may only ask for a file when the person has touched it)

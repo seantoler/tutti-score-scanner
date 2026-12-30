@@ -24,6 +24,7 @@ import java.io.File
 class SendFilesPlugin : Plugin() {
     @PluginMethod
     fun open(call: PluginCall) {
+        if (!context.packageName.endsWith(".test")) return call.reject("Only a test build sends test files.")
         val file = fileOf(call) ?: return call.reject("There is no such file.")
         val address = Uri.parse(call.getString("address") ?: "")
         if (address.scheme != "https" || address.host.isNullOrEmpty()) return call.reject("The upload page's address isn't a safe one.")
