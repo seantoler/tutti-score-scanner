@@ -2,7 +2,7 @@
 // phase 3): FrameReader makes the frame small and upright, PageCorners finds the corners, PageKeeper (with PageOutline) follows the page's
 // real edges, OutlineFollower keeps the result calm, and AutoShutter says when a photo may take itself. A frame that comes while one is still being looked at is passed
 // over (CameraX keeps only the newest), so the outline is never behind by more than one look.
-// Of an open book both pages are looked for, when the person says so (BothPages).
+// Of an open book both pages are looked for, when the person says so (BothPages). The heavy sums are done in C (QuickOutline).
 //
 // It runs on a thread of its own, off the screen's; only `show` hands the answer on. No frame is ever kept.
 
@@ -15,8 +15,8 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** What the looking came to lately, for the test build's line under the picture and the test log: looks a second, milliseconds for one, how many of those the model took, and whether a page is in view. */
-class LookFacts(val perSecond: Double, val milliseconds: Double, val model: Double, val found: Boolean)
+/** What the looking came to lately, for the test build's line under the picture and the test log: looks a second, milliseconds for one, how many of those the model took, and whether a page is in view; and whether the outline's sums are done in C (QuickOutline). */
+class LookFacts(val perSecond: Double, val milliseconds: Double, val model: Double, val found: Boolean, val inC: Boolean = QuickOutline.IN_C)
 
 /**
  * One look's answer: the outlines to show (shares of the upright picture: x, y, x, y …), one for each page looked for, null where
@@ -36,11 +36,11 @@ class PageLooker(
     private val up: () -> Int,
     private val show: (Look) -> Unit,
 ) : ImageAnalysis.Analyzer {
-    private val reader = FrameReader()
+    private val reader = QuickOutline.Reader()
     private var model: PageCorners? = null
-    private var keeper: PageKeeper? = null
+    private var keeper: QuickOutline.Keeper? = null
     private var follower: OutlineFollower? = null
-    private val auto = AutoShutter()
+    private val auto = QuickOutline.Shutter()
     private val both = BothPages()
     private val taken = AtomicBoolean()
     private val again = AtomicBoolean()
@@ -111,7 +111,8 @@ class PageLooker(
         reader.read(plane.buffer, plane.rowStride, frame.width, frame.height, frame.imageInfo.rotationDegrees, corners.picture)
         if (size != reader.width to reader.height) {
             size = reader.width to reader.height
-            keeper = PageKeeper(reader.width, reader.height)
+            keeper?.close()
+            keeper = QuickOutline.Keeper(reader.width, reader.height)
             follower = OutlineFollower(reader.width, reader.height)
         }
         val found = asked(corners)
@@ -155,9 +156,14 @@ class PageLooker(
 
     /** Called on the looking thread, once the camera has stopped. */
     fun close() {
+        broken = true
         model?.close()
         model = null
-        broken = true
+        reader.close()
+        keeper?.close()
+        keeper = null
+        auto.close()
+        both.close()
     }
 
     companion object {

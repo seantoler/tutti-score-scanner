@@ -50,7 +50,7 @@
 //                            gives); a camera that can calls whenTaken() as soon as the picture is taken
 //                            and the next may be, before the photo itself is ready. The photo may carry
 //                            shot: { width, height, focusWait (milliseconds spent waiting for the lens), looks (how a
-//                            native camera's looking for the page went: { perSecond, milliseconds, model (how many of those the model took), found, turning (how fast the device turned, radians a second) }) },
+//                            native camera's looking for the page went: { perSecond, milliseconds, model (how many of those the model took), found, inC (Android: whether the outline's sums are done in C), turning (how fast the device turned, radians a second) }) },
 //                          frame({ longSide } | { centerSize }) → { rgba, width, height } or null: a small
 //                            copy of what the camera sees now, or its middle at full size (optional),
 //                          focusAt(x, y) → Promise of true if the camera focused there; x, y are

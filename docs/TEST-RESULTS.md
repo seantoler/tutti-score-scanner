@@ -2108,3 +2108,23 @@ Few pages, but on the Pixel the difference is large. Two cores it is, on every A
 
 - **P. 12, "Into the Cave":** the right side of the colored picture is eaten away, with the words "LOW" and part of "deep down and low!". The photo is dim, and the page darkens a good deal toward the fold. The Pixel's photo of the same page is whole, but keeps a gray strip of the margin at the left.
 - **P. 14, "The Quarter Note":** the pale blue box behind the first note is gone. The Pixel's photo keeps it.
+
+## Dec 29, 2026: the outline in C on Android, and quicker C
+
+On the Pixel 6 a look for the page took 53 to 140 ms while the camera ran, and most of it (31 to 84 ms) was our own code, not the model. The iPhone and iPad have that code in C. The Android app now uses the same files.
+
+**First the C itself was made quicker**, for the iPhone and iPad as well, with the same sums done in fewer steps: wiping the print from the small picture whole rows at a time (`extreme` in `PageOutline.c`), making the camera's frame small two or three rows at once (`FrameReader.c`), working out each place across a fold once instead of over and over (`fold`), and the page's four sides once for Auto (`cells_of` in `AutoShutter.c`).
+
+**On the test computer, for each look, without the model** (a page made up for this, 640 x 480; the best of three runs):
+
+| | Java | C before | C now |
+| --- | --- | --- | --- |
+| Making the frame small | 3.8 ms | 2.4 | 1.5 |
+| Following the page | 7.3 | 4.6 | 1.5 |
+| Auto's part | 1.6 | 1.2 | 0.5 |
+
+On Sean's eight camera clips from Dec 22 (4,846 frames, made twice as large so that half a page is large enough for two-page mode) a look took 15.4 to 23.1 ms in Java and 6.4 to 10.5 in C called from Java: less than half. The computer's times go up and down by a third from run to run.
+
+**The same answers:** on all 4,846 frames and on the 336 made-up ones, in one-page and two-page mode, no number differs from the Java's by more than a rounding in the sixteenth place. A run with the compiler's memory checks found nothing.
+
+**Not known yet:** the time on the Pixel. The test log now says "in C" or "in Java" behind the milliseconds.

@@ -44,6 +44,11 @@ test('the model run by the device itself, and the drawing after it, are told apa
   piece.pages[0].taken = { ...taken, looks: { ...taken.looks, model: 12.3 } };
   const more = testLog({ piece, photos: [{ key: 'one', name: 'Photo 1.jpg', bytes: 2e6 }] });
   assert.match(more, /31 ms each \(12 of them the model\)/);
+  assert.doesNotMatch(more, /, in (C|Java)/);   // (an iPhone, or a photo from before the app said so)
+  for (const [inC, words] of [[true, 'in C'], [false, 'in Java']]) {
+    piece.pages[0].taken = { ...taken, looks: { ...taken.looks, model: 12.3, inC } };
+    assert.ok(testLog({ piece, photos: [{ key: 'one', name: 'Photo 1.jpg', bytes: 2e6 }] }).includes(`31 ms each (12 of them the model), ${words}`));
+  }
 });
 
 test('a page still waiting, one that failed, one without the model, and one from before the times', () => {

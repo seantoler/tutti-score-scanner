@@ -42,10 +42,10 @@ struct PageOutline {
     int width, height, shorter;
     float *raw, *clean;       // the picture with its thinnest lines wiped; and with all the print wiped
     float *scratch;
-    float *line, *ahead, *back;   // working room for one row or column (extreme)
+    float *line, *ahead;          // working room for one row (extreme), or one line across a side (find_side)
     float *step;              // for a side: STEPS rows of as many places as are looked at across it
     int *from;
-    float *across;            // for the fold: SEEN rows of brightness across the side
+    float *across, *valleys, *changes;   // for the fold: SEEN rows of brightness across the side, and what stands out in them
 };
 
 /** A side as found: STEPS places (x, y, x, y ...) in pixels. */
@@ -64,16 +64,18 @@ PageOutline *page_outline_new(int width, int height) {
     o->scratch = calloc(size, sizeof(float));
     o->line = calloc(longest, sizeof(float));
     o->ahead = calloc(longest, sizeof(float));
-    o->back = calloc(longest, sizeof(float));
     o->step = calloc(STEPS * places, sizeof(float));
     o->from = calloc(STEPS * places, sizeof(int));
-    o->across = calloc(SEEN * (size_t) fold_span(o->shorter), sizeof(float));
+    size_t rows = SEEN * (size_t) fold_span(o->shorter);
+    o->across = calloc(rows, sizeof(float));
+    o->valleys = calloc(rows, sizeof(float));
+    o->changes = calloc(rows, sizeof(float));
     return o;
 }
 
 void page_outline_free(PageOutline *o) {
     if (!o) return;
-    free(o->raw); free(o->clean); free(o->scratch); free(o->line); free(o->ahead); free(o->back); free(o->step); free(o->from); free(o->across);
+    free(o->raw); free(o->clean); free(o->scratch); free(o->line); free(o->ahead); free(o->step); free(o->from); free(o->across); free(o->valleys); free(o->changes);
     free(o);
 }
 
@@ -98,18 +100,42 @@ static bool inside(const PageOutline *o, float x, float y) { return x >= 0 && y 
 
 // --- The picture -------------------------------------------------------------------------------
 
-// The brightest (or darkest) within `half` pixels of each place, along the rows or down the columns, in a time that does not
-// grow with `half`: the running best from the left and from the right within blocks of the window's size.
+// The brighter (or darker) of each two numbers. Written so that the compiler does several at once.
+static void either(const float *restrict one, const float *restrict other, float *restrict to, int count, bool brightest) {
+    if (brightest) for (int k = 0; k < count; k++) to[k] = most(one[k], other[k]);
+    else for (int k = 0; k < count; k++) to[k] = least(one[k], other[k]);
+}
+
+static void better(float *restrict best, const float *restrict other, int count, bool brightest) {
+    if (brightest) for (int k = 0; k < count; k++) best[k] = most(best[k], other[k]);
+    else for (int k = 0; k < count; k++) best[k] = least(best[k], other[k]);
+}
+
+// The brightest (or darkest) within `half` pixels of each place, along the rows or down the columns. The windows are small (3 to
+// 7 pixels here), so instead of Java's running best along each line, whole rows are held against each other: the best of 2 neighbors,
+// from those the best of 4 and so on, and at last two such stretches that cover the window together. The same answers, sooner.
 static void extreme(const PageOutline *o, const float *from, float *to, int half, bool brightest, bool down) {
-    int count = down ? o->height : o->width, lines = down ? o->width : o->height, step = down ? o->width : 1, next = down ? 1 : o->width;
-    int size = 2 * half + 1, padded = count + 2 * half;
-    float *line = o->line, *ahead = o->ahead, *back = o->back, sign = brightest ? 1 : -1;
-    for (int n = 0; n < lines; n++) {
-        int start = n * next;
-        for (int k = 0; k < padded; k++) line[k] = sign * from[start + step * fewer(count - 1, more(0, k - half))];
-        for (int k = 0; k < padded; k++) ahead[k] = k % size == 0 ? line[k] : most(ahead[k - 1], line[k]);
-        for (int k = padded - 1; k >= 0; k--) back[k] = k == padded - 1 || (k + 1) % size == 0 ? line[k] : most(back[k + 1], line[k]);
-        for (int k = 0; k < count; k++) to[start + step * k] = sign * most(back[k], ahead[k + size - 1]);
+    int width = o->width, height = o->height, size = 2 * half + 1;
+    if (!down) {
+        int padded = width + 2 * half;
+        float *line = o->line, *best = o->ahead;
+        for (int y = 0; y < height; y++) {
+            const float *row = from + y * width;
+            for (int k = 0; k < half; k++) { line[k] = row[0]; line[half + width + k] = row[width - 1]; }
+            memcpy(line + half, row, (size_t) width * sizeof(float));
+            int reach = 1;   // line[k] is the best of so many from k on
+            for (; 2 * reach <= size; reach *= 2) {
+                either(line, line + reach, best, padded - 2 * reach + 1, brightest);
+                float *swap = line; line = best; best = swap;
+            }
+            either(line, line + size - reach, to + y * width, width, brightest);
+        }
+        return;
+    }
+    for (int y = 0; y < height; y++) {
+        float *best = to + y * width;
+        either(from + more(0, y - half) * width, from + fewer(height - 1, more(0, y - half + 1)) * width, best, width, brightest);
+        for (int k = y - half + 2; k <= y + half; k++) better(best, from + fewer(height - 1, more(0, k)) * width, width, brightest);
     }
 }
 
@@ -303,17 +329,24 @@ static void fold(PageOutline *o, Side *side, float x0, float y0, float x1, float
             o->across[k * span + d] = inside(o, x, y) ? at(o, o->raw, x, y) : NAN;
         }
     }
+    // How deep a valley lies at each place across each row, and how the brightness changes there from inside to outside. The lines tried
+    // below cross the same places over and over; Java works both out anew each time.
+    int widest = stride * n;
+    for (int k = 0; k < SEEN; k++) for (int d = zero - widest; d <= zero + widest; d++) {
+        const float *row = o->across + k * span;
+        float in = mean(row, span, d - far, d - near), out = mean(row, span, d + near, d + far), here = mean(row, span, d - 1, d + 1);
+        o->valleys[k * span + d] = isnan(in) || isnan(out) || isnan(here) ? NAN : least(in, out) - here;
+        o->changes[k * span + d] = out - in;
+    }
     float best = 0, best_a = 0, best_b = 0, valley[SEEN], change[SEEN];
     for (int a = -n; a <= n; a++) for (int b = more(-n, a - turn); b <= fewer(n, a + turn); b++) {
         int count = 0;
         for (int k = 0; k < SEEN; k++) {
             float t = (k + 0.5f) / SEEN;
-            const float *row = o->across + k * span;
-            int d = zero + nearest(stride * (a + t * (b - a)));
-            float in = mean(row, span, d - far, d - near), out = mean(row, span, d + near, d + far), here = mean(row, span, d - 1, d + 1);
-            if (isnan(in) || isnan(out) || isnan(here)) continue;
-            valley[count] = least(in, out) - here;
-            change[count] = out - in;
+            int here = k * span + zero + nearest(stride * (a + t * (b - a)));
+            if (isnan(o->valleys[here])) continue;
+            valley[count] = o->valleys[here];
+            change[count] = o->changes[here];
             count++;
         }
         if (count < 0.7f * SEEN) continue;

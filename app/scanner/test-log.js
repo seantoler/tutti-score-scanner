@@ -22,7 +22,7 @@ function takenLines(taken) {
     const waited = taken.focusWait > 0 ? `, of which ${seconds(taken.focusWait, 2)} waiting for the lens` : '';
     lines.push(`  Camera: ready again after ${seconds(taken.ready, 2)}${waited}; photo kept after ${seconds(taken.kept, 2)}`);
   }
-  if (taken.looks) lines.push(`  Outline: ${taken.looks.perSecond.toFixed(1)} looks a second, ${taken.looks.milliseconds.toFixed(0)} ms each${taken.looks.model ? ` (${taken.looks.model.toFixed(0)} of them the model)` : ''}${taken.looks.found ? '' : '; no page found at that moment'}${taken.looks.turning === undefined ? '' : `; the device turning ${(taken.looks.turning * 180 / Math.PI).toFixed(1)}° a second`}`);
+  if (taken.looks) lines.push(`  Outline: ${taken.looks.perSecond.toFixed(1)} looks a second, ${taken.looks.milliseconds.toFixed(0)} ms each${taken.looks.model ? ` (${taken.looks.model.toFixed(0)} of them the model)` : ''}${taken.looks.inC === undefined ? '' : taken.looks.inC ? ', in C' : ', in Java'}${taken.looks.found ? '' : '; no page found at that moment'}${taken.looks.turning === undefined ? '' : `; the device turning ${(taken.looks.turning * 180 / Math.PI).toFixed(1)}° a second`}`);
   return lines;
 }
 

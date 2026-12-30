@@ -160,21 +160,44 @@ static float along(const float *o, int side, float t, int which) {
     return o[first] * (1 - on) + o[first + 2] * on;
 }
 
-// One number (which: 0 across, 1 down) of the place u across and v down the page, from its four sides and its corners.
-static float between(const float *o, int which, float u, float v) {
-    float top_left = o[which], top_right = o[2 * SIDE + which], foot_right = o[4 * SIDE + which], foot_left = o[6 * SIDE + which];
-    float top = along(o, 0, u, which), right = along(o, 1, v, which), foot = along(o, 2, 1 - u, which), left = along(o, 3, 1 - v, which);
-    float sides = (1 - v) * top + v * foot + (1 - u) * left + u * right;
-    float corners = (1 - u) * (1 - v) * top_left + u * (1 - v) * top_right + (1 - u) * v * foot_left + u * v * foot_right;
+// Where the page's cells are looked at: twice as many places across and down as cells, a little in from its edges.
+#define PLACES (2 * CELLS)
+static float place(int k) { return 0.04f + 0.92f * ((float) k + 0.5f) / PLACES; }
+
+// The page's four sides at those places, and its corners: one number of each point (which: 0 across, 1 down). Worked out once
+// for a page, where Java works them out for each place anew.
+typedef struct { float top[PLACES], right[PLACES], foot[PLACES], left[PLACES], top_left, top_right, foot_right, foot_left; } Sides;
+
+static void sides_of(const float *o, int which, Sides *s) {
+    for (int k = 0; k < PLACES; k++) {
+        float t = place(k);
+        s->top[k] = along(o, 0, t, which);
+        s->right[k] = along(o, 1, t, which);
+        s->foot[k] = along(o, 2, 1 - t, which);
+        s->left[k] = along(o, 3, 1 - t, which);
+    }
+    s->top_left = o[which];
+    s->top_right = o[2 * SIDE + which];
+    s->foot_right = o[4 * SIDE + which];
+    s->foot_left = o[6 * SIDE + which];
+}
+
+// One number of the place c across and r down the page, from its four sides and its corners.
+static float between(const Sides *s, int c, int r, float u, float v) {
+    float sides = (1 - v) * s->top[c] + v * s->foot[c] + (1 - u) * s->left[r] + u * s->right[r];
+    float corners = (1 - u) * (1 - v) * s->top_left + u * (1 - v) * s->top_right + (1 - u) * v * s->foot_left + u * v * s->foot_right;
     return sides - corners;
 }
 
 // The page laid flat, cell by cell, a little in from its edges: between its four sides, bent as they are.
 static void cells_of(const AutoShutter *a, const uint8_t *gray, const float *outline, float *cells) {
     memset(cells, 0, ALL * sizeof *cells);
-    for (int r = 0; r < 2 * CELLS; r++) for (int c = 0; c < 2 * CELLS; c++) {
-        float u = 0.04f + 0.92f * ((float) c + 0.5f) / (2 * CELLS), v = 0.04f + 0.92f * ((float) r + 0.5f) / (2 * CELLS);
-        float x = between(outline, 0, u, v) * (float) a->width - 0.5f, y = between(outline, 1, u, v) * (float) a->height - 0.5f;
+    Sides across, below;
+    sides_of(outline, 0, &across);
+    sides_of(outline, 1, &below);
+    for (int r = 0; r < PLACES; r++) for (int c = 0; c < PLACES; c++) {
+        float u = place(c), v = place(r);
+        float x = between(&across, c, r, u, v) * (float) a->width - 0.5f, y = between(&below, c, r, u, v) * (float) a->height - 0.5f;
         x = clamp(x, 0, (float) a->width - 1.01f);
         y = clamp(y, 0, (float) a->height - 1.01f);
         int left = (int) x, top = (int) y, at = top * a->width + left;

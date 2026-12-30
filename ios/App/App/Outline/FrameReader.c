@@ -13,7 +13,8 @@ struct FrameReader {
     int first, last;                // the upright frame's columns that are read: from the first up to the last, that one not
     int *gray_x, *gray_y, *model_x, *model_y;   // which small column or row each upright column or row of the frame falls in
     int *gray_sum, *gray_count, *model_count;
-    int *model_sum;                 // red, green and blue, one after the other in each pixel
+    int *model_sum;                 // the three colors, one after the other in each pixel, in the frame's order
+    uint16_t *gray_rows, *model_rows;   // rows of the frame added together (the most a sum can hold is 257 rows; there are never more than a few)
 };
 
 FrameReader *frame_reader_new(void) {
@@ -25,6 +26,7 @@ FrameReader *frame_reader_new(void) {
 static void clear(FrameReader *r) {
     free(r->gray); free(r->gray_x); free(r->gray_y); free(r->model_x); free(r->model_y);
     free(r->gray_sum); free(r->gray_count); free(r->model_count); free(r->model_sum);
+    free(r->gray_rows); free(r->model_rows);
 }
 
 void frame_reader_free(FrameReader *reader) {
@@ -67,6 +69,8 @@ static bool prepare(FrameReader *r, int wide, int high, int turn, int begins, in
     r->gray = calloc((size_t) size, 1);
     r->gray_sum = calloc((size_t) size, sizeof(int));
     r->model_sum = calloc(3 * FRAME_MODEL * FRAME_MODEL, sizeof(int));
+    r->gray_rows = calloc((size_t) wide, sizeof(uint16_t));
+    r->model_rows = calloc(4 * (size_t) wide, sizeof(uint16_t));
     r->gray_x = bins(upright_wide, r->width, 1);
     r->gray_y = bins(upright_high, r->height, r->width);
     r->model_x = bins(upright_wide, FRAME_MODEL, 1);
@@ -74,6 +78,30 @@ static bool prepare(FrameReader *r, int wide, int high, int turn, int begins, in
     r->gray_count = counts(r->gray_x, upright_wide, r->gray_y, upright_high, size);
     r->model_count = counts(r->model_x, upright_wide, r->model_y, upright_high, FRAME_MODEL * FRAME_MODEL);
     return true;
+}
+
+// A row of the frame in gray, added to those before it.
+static inline void add_gray(const uint8_t *restrict pixel, int length, int red, int blue, uint16_t *restrict rows) {
+    for (int k = 0; k < length; k++) rows[k] += (uint16_t) ((pixel[4 * k + red] * 77 + pixel[4 * k + 1] * 150 + pixel[4 * k + blue] * 29) >> 8);
+}
+
+// Added-up rows, put into one row (or column) of the small gray picture; then the rows are empty again. `along` says where each
+// upright column (or row) goes; backward: the first pixel belongs to the last of them.
+static void put_gray(uint16_t *rows, int length, const int *along, bool backward, int *into) {
+    if (backward) for (int k = 0; k < length; k++) into[along[length - 1 - k]] += rows[k];
+    else for (int k = 0; k < length; k++) into[along[k]] += rows[k];
+    memset(rows, 0, (size_t) length * sizeof *rows);
+}
+
+// The same for the model's picture, three colors a pixel.
+static void put_colors(uint16_t *rows, int length, const int *along, bool backward, int *into) {
+    for (int k = 0; k < length; k++) {
+        int *color = into + 3 * along[backward ? length - 1 - k : k];
+        color[0] += rows[4 * k];
+        color[1] += rows[4 * k + 1];
+        color[2] += rows[4 * k + 2];
+    }
+    memset(rows, 0, 4 * (size_t) length * sizeof *rows);
 }
 
 bool frame_reader_read(FrameReader *r, const uint8_t *pixels, int row_stride, int wide, int high, int turn, bool blue_first, float *model) {
@@ -89,25 +117,36 @@ bool frame_reader_read_part(FrameReader *r, const uint8_t *pixels, int row_strid
     memset(r->model_sum, 0, 3 * FRAME_MODEL * FRAME_MODEL * sizeof(int));
     // (across the frame's rows the upright columns run along each row, or stand one to a row)
     int first_along = sideways ? 0 : backward ? wide - r->last : r->first, last_along = sideways ? wide : backward ? wide - r->first : r->last;
-    int red = blue_first ? 2 : 0, blue = 2 - red;
+    int length = last_along - first_along;
+    const int *gray_along = (sideways ? r->gray_y : r->gray_x), *gray_across = sideways ? r->gray_x : r->gray_y;
+    const int *model_along = (sideways ? r->model_y : r->model_x), *model_across = sideways ? r->model_x : r->model_y;
+    // Two or three rows of the frame fall into the same row (or, sideways, column) of a small picture. They are added up first, whole
+    // rows at a time, which a processor does many pixels at once; then the pixels side by side are added up, and put in their place
+    // together. The same sums as Java's, which puts each pixel in its place on its own.
+    int gray_at = -1, model_at = -1;
     for (int row = 0; row < high; row++) {
         const uint8_t *from = pixels + (size_t) row * (size_t) row_stride;
         // where this row of the frame lies in the upright picture: a column of it (sideways), or a row
         int across = turn == 90 || turn == 180 ? high - 1 - row : row;
         if (sideways && (across < r->first || across >= r->last)) continue;
-        for (int c = first_along; c < last_along; c++) {
-            int along = backward ? wide - 1 - c : c, x = (sideways ? across : along) - r->first, y = sideways ? along : across;
-            int R = from[4 * c + red], G = from[4 * c + 1], B = from[4 * c + blue];
-            r->gray_sum[r->gray_y[y] + r->gray_x[x]] += (R * 77 + G * 150 + B * 29) >> 8;
-            if (!model) continue;
-            int *color = r->model_sum + 3 * (r->model_y[y] + r->model_x[x]);
-            color[0] += R;
-            color[1] += G;
-            color[2] += B;
+        int place = sideways ? across - r->first : across;
+        if (gray_across[place] != gray_at) {
+            put_gray(r->gray_rows, length, gray_along, backward, r->gray_sum + more(0, gray_at));
+            gray_at = gray_across[place];
         }
+        if (model && model_across[place] != model_at) {
+            put_colors(r->model_rows, length, model_along, backward, r->model_sum + 3 * more(0, model_at));
+            model_at = model_across[place];
+        }
+        const uint8_t *pixel = from + 4 * first_along;
+        if (blue_first) add_gray(pixel, length, 2, 0, r->gray_rows);
+        else add_gray(pixel, length, 0, 2, r->gray_rows);
+        if (model) for (int k = 0; k < 4 * length; k++) r->model_rows[k] += pixel[k];
     }
+    put_gray(r->gray_rows, length, gray_along, backward, r->gray_sum + more(0, gray_at));
+    if (model) put_colors(r->model_rows, length, model_along, backward, r->model_sum + 3 * more(0, model_at));
     for (int i = 0; i < size; i++) r->gray[i] = (uint8_t) (r->gray_sum[i] / r->gray_count[i]);
     if (!model) return true;
-    for (int m = 0; m < FRAME_MODEL * FRAME_MODEL; m++) for (int k = 0; k < 3; k++) *model++ = (r->model_sum[3 * m + k] / (255.0f * r->model_count[m]) - MEAN[k]) / SPREAD[k];
+    for (int m = 0; m < FRAME_MODEL * FRAME_MODEL; m++) for (int k = 0; k < 3; k++) *model++ = (r->model_sum[3 * m + (blue_first ? 2 - k : k)] / (255.0f * r->model_count[m]) - MEAN[k]) / SPREAD[k];
     return true;
 }

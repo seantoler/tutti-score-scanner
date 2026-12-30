@@ -29,6 +29,13 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // The outline's sums in C (QuickOutline.java), the iPhone and iPad app's own files.
+    externalNativeBuild {
+        cmake {
+            path file('src/main/cpp/CMakeLists.txt')
+            version '3.22.1'
+        }
+    }
     signingConfigs {
         // The key that signs test builds. It is public on purpose (its password is Android's usual test
         // password): a test build is only ever for trying things, never handed out, and a public key lets

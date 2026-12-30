@@ -1,11 +1,12 @@
 // Same.java: runs the Android app's outline code over a file of frames and writes down every answer, for tools/outline-same.mjs.
 // same.c does the same with the iPhone and iPad app's copy. Both write exactly the same things in the same order.
+// The app does its sums through QuickOutline: in C where it finds the C's library (java.library.path), else in Java. So this runs
+// twice, once each way; the word "C" or "Java" after the time says which it was.
 
-import io.github.seantoler.tuttiscorescanner.AutoShutter;
 import io.github.seantoler.tuttiscorescanner.FrameReader;
 import io.github.seantoler.tuttiscorescanner.OutlineFollower;
 import io.github.seantoler.tuttiscorescanner.OutlineGlide;
-import io.github.seantoler.tuttiscorescanner.PageKeeper;
+import io.github.seantoler.tuttiscorescanner.QuickOutline;
 import io.github.seantoler.tuttiscorescanner.TwoPages;
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -14,20 +15,21 @@ import java.io.DataOutputStream;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
 
 public final class Same {
     private static final int NUMBERS = 200;
 
     public static void main(String[] files) throws Exception {
-        FrameReader reader = new FrameReader();
-        FloatBuffer model = FloatBuffer.allocate(3 * FrameReader.MODEL * FrameReader.MODEL);
-        PageKeeper keeper = null;
+        QuickOutline.Reader reader = new QuickOutline.Reader();
+        FloatBuffer model = direct(4 * 3 * FrameReader.MODEL * FrameReader.MODEL).asFloatBuffer();
+        QuickOutline.Keeper keeper = null;
         OutlineFollower follower = null;
         OutlineGlide glide = new OutlineGlide();
-        AutoShutter auto = new AutoShutter();   // (one for all scenes: it must know a page again after another)
-        FrameReader left = new FrameReader(), right = new FrameReader();
-        TwoPages two = null;
+        QuickOutline.Shutter auto = new QuickOutline.Shutter();   // (one for all scenes: it must know a page again after another)
+        QuickOutline.Reader left = new QuickOutline.Reader(), right = new QuickOutline.Reader();
+        QuickOutline.Two two = null;
         int width = 0, height = 0;
         long looking = 0;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(files[0]), 1 << 20));
@@ -41,16 +43,19 @@ public final class Same {
                 for (int k = 0; k < 8; k++) corners[k] = in.readFloat();
                 float[][] halves = new float[2][8];
                 for (int k = 0; k < 16; k++) halves[k / 8][k % 8] = in.readFloat();
-                byte[] pixels = new byte[4 * wide * high];
-                in.readFully(pixels);
+                byte[] read = new byte[4 * wide * high];
+                in.readFully(read);
+                ByteBuffer pixels = direct(read.length).put(read);
                 long began = System.nanoTime();
-                reader.read(ByteBuffer.wrap(pixels), 4 * wide, wide, high, turn, model);
+                reader.read(pixels, 4 * wide, wide, high, turn, model);
                 if (afresh || reader.width != width || reader.height != height) {
                     width = reader.width;
                     height = reader.height;
-                    keeper = new PageKeeper(width, height);
+                    if (keeper != null) keeper.close();
+                    keeper = new QuickOutline.Keeper(width, height);
                     follower = new OutlineFollower(width, height);
                     glide = new OutlineGlide();
+                    if (two != null) two.close();
                     two = null;
                 }
                 float[] seen = keeper.next(reader.gray, sure ? corners : null, time);
@@ -76,17 +81,21 @@ public final class Same {
                 out.writeFloat(filled);
                 // the same frame as an open book's two pages; the model looks at one half at a time
                 float half = 0.5f + TwoPages.PAST;
-                left.read(ByteBuffer.wrap(pixels), 4 * wide, wide, high, turn, 0, half, null);
-                right.read(ByteBuffer.wrap(pixels), 4 * wide, wide, high, turn, 1 - half, 1, null);
-                if (two == null) two = new TwoPages(left.width, left.height, width, height);
+                left.read(pixels, 4 * wide, wide, high, turn, 0, half, null);
+                right.read(pixels, 4 * wide, wide, high, turn, 1 - half, 1, null);
+                if (two == null) two = new QuickOutline.Two(left.width, left.height, width, height);
                 float[][] pages = two.next(left.gray, n % 2 == 0 ? halves[0] : null, right.gray, n % 2 == 1 ? halves[1] : null, reader.gray, time);
                 for (float[] page : pages) write(out, page);
                 write(out, TwoPages.together(pages[0], pages[1]));
                 for (float value : two.fold()) out.writeFloat(value);
+                out.writeInt(two.linedUp(time) ? 1 : 0);
             }
-            System.out.printf("%.2f", looking / 1e6 / frames);
+            System.out.printf("%.2f %s", looking / 1e6 / frames, QuickOutline.IN_C ? "C" : "Java");
         }
     }
+
+    // (memory that C can reach, as the camera's is)
+    private static ByteBuffer direct(int bytes) { return ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder()); }
 
     private static void write(DataOutputStream out, float[] outline) throws Exception {
         out.writeInt(outline == null ? 0 : 1);

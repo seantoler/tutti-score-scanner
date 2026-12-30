@@ -1,10 +1,10 @@
-// Outline.h: finding and following the page in the camera's frames, for the iPhone and iPad app (Dec 24, 2026).
+// Outline.h: finding and following the page in the camera's frames, for the iPhone and iPad app (Dec 24, 2026) and, since Dec 29,
+// for the Android app too (QuickOutline.java).
 //
-// These are the Android app's seven files, word for word in C, so that both apps answer the same (android/app/src/main/java/
-// io/github/seantoler/tuttiscorescanner/: FrameReader, PageOutline, PageKeeper, OutlineFollower, OutlineGlide, AutoShutter,
-// TwoPages). What each does
-// and why is told there; the names are the same. Change both or neither: tools/outline-same.mjs gives both the same frames
-// and compares every answer.
+// These are the Android app's seven Java files in C, with the same answers (android/app/src/main/java/io/github/seantoler/
+// tuttiscorescanner/: FrameReader, PageOutline, PageKeeper, OutlineFollower, OutlineGlide, AutoShutter, TwoPages). What each does
+// and why is told there; the names are the same. Some sums are done here in a quicker way, and say so. Change both or neither:
+// tools/outline-same.mjs gives both the same frames and compares every answer.
 //
 // C, because Swift can call it as it is, and because it can be tried on any computer (there is no Mac here).
 
