@@ -2128,3 +2128,26 @@ On Sean's eight camera clips from Dec 22 (4,846 frames, made twice as large so t
 **The same answers:** on all 4,846 frames and on the 336 made-up ones, in one-page and two-page mode, no number differs from the Java's by more than a rounding in the sixteenth place. A run with the compiler's memory checks found nothing.
 
 **Not known yet:** the time on the Pixel. The test log now says "in C" or "in Java" behind the milliseconds.
+
+## Dec 31, 2026: less JavaScript in the engine, for the Pixel 6
+
+On the Pixel 6 JavaScript goes about three times slower than compiled code, as if it never got its last step of optimizing (Dec 29, above). Much of the engine's time was still JavaScript: seen with that step switched off on the test computer (`node --maglev --no-turbofan`), it took 3.9 s of a page's 5.9 on average on three of the pages of Dec 29.
+
+**The worst was drawing printed color.** On Primer p. 12 (one tinted picture, 7.8 million dots) that alone took 4.9 s of 11.9. It is compiled now (`drawTint`, `closedOver`, `inkLaidOn`, `colorsLaidOver` in `engine/src/compiled-passes.js`), and so are the smaller jobs that go over a whole picture: the page's colors at a quarter of its size, the light by squares, the photo four times smaller, the ink that shows. A few others do the same sums in fewer steps, still in JavaScript (the curled sheet's map, the corrections' lattice, the look past the paper's edges).
+
+**No page changed.** 185 of the 297 test photos (all of the newer ones, a third of the older) cleaned by the engine as it was and as it is now gave the same pages, dot for dot and color for color. The ten sets of `npm run check` come out as expected.
+
+Seconds a photo in the engine, the model not counted, with JavaScript held back as on the Pixel:
+
+| | Before | Now |
+| --- | --- | --- |
+| All 185 photos, on average | 5.6 | 4.4 |
+| The 95 without printed color | 5.2 | 4.5 |
+| The 90 with printed color | 6.0 | 4.4 |
+| Primer p. 12 (dec29-pixel, photo 6), the best of three runs | 10.5 | 5.0 |
+
+On a device whose JavaScript runs at full speed the gain is smaller.
+
+**Not measured: the Pixel 6.** The test log now also says where the time for reading a photo goes (opening it, which way up it is, its full copy): about 2 s a page there, and not looked at closely yet.
+
+**What is left.** What remains of the JavaScript is spread thin: no single job takes more than about 0.15 s. The model takes about 2 s on the Pixel and reading the photo 2 s. With the camera open the phone still holds its cores back (Dec 29), and photos are cleaned one at a time, for the camera's sake. Cleaning two at once then too might help the most, but could slow the outline: that needs a try on the phone.

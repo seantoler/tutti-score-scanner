@@ -22,7 +22,7 @@ import { trimStrokes } from './stroke-edges.js';
 import { marksAlongEdge, nextToLetter } from './edge-marks.js';
 import { takeOutShade } from './shaded-side.js';
 import { evenFoldShade } from './fold-shade.js';
-import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below, eachStretch, smallCopyLines } from './compiled-passes.js';
+import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below, eachStretch, smallCopyLines, whitened } from './compiled-passes.js';
 import { staffShape } from './staff-shape.js';
 import { wayUp } from './way-up.js';
 import { wordsTurn } from './words-turn.js';
@@ -240,7 +240,7 @@ function prepare(rgba, W, H, x0, x1, eraseColor, pre, keepPrint) {
         const [pr, pg, pb] = paperColor(rgba, W, x0, w, h, paper.map(sum => sum / papers)).map(value => 1 / value);
         for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
           const si = (cy * TINT_STEP * W + x0 + cx * TINT_STEP) * 4, r = rgba[si] * pr, gg = rgba[si + 1] * pg, b = rgba[si + 2] * pb;
-          const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b);
+          const mx = r > gg ? (r > b ? r : b) : (gg > b ? gg : b), mn = r < gg ? (r < b ? r : b) : (gg < b ? gg : b);
           grid[cy * cw + cx] = mx > TINT_LIGHT && mx - mn > TINT * mx ? 1 : 0;
         }
         tinted = { grid, cw, ch, step: TINT_STEP };
@@ -984,11 +984,7 @@ function flattenPage(src, opt, log) {
     // drawn from the photo in color, to be laid over the black-and-white page (color-layer.js)
     if (opt.keepColor) { log('Looking for printed color'); color = printedColor({ photo: opt.source, toPhoto: through.toPhoto, toFlat: pageToFlat, bad: drawn.bad, gray: v, paperSides: (straightened && straightened.sheet && straightened.sheet.endsAt) || [], onGround }); }
   }
-  let ct = HT, cb = 0;
-  for (let y = 0; y < HT; y++) {
-    let dark = 0; for (let i = y * OW, end = i + OW; i < end; i++) { if (v[i] > 200) v[i] = 255; else if (v[i] < 128) dark = 1; }
-    if (dark) { if (y < ct) ct = y; cb = y; }
-  }
+  const [ct, cb] = whitened(v, OW, HT);
   const page = { buf: v, W: OW, H: HT, X0, Wr, top: !!edges.top, bot: !!edges.bot, ct, cb, how, staves: staves.length, pre, once: !!toFlat, straightened, camera };
   if (color) page.color = color;
   // Is the page upside down? Asked again of the finished page, where the print is plain (way-up.js), and then it is turned over.
@@ -1006,7 +1002,11 @@ function flattenPage(src, opt, log) {
 // groups of evenly spaced horizontal lines (a "comb"), so finger gaps and page edges don't count.
 function rotRGBA(a, w, h) { // 90 degrees clockwise; result is h wide, w tall
   const o = new Uint8Array(w * h * 4);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = (y * w + x) * 4, d = (x * h + (h - 1 - y)) * 4; o[d] = a[s]; o[d + 1] = a[s + 1]; o[d + 2] = a[s + 2]; o[d + 3] = 255; }
+  if (a.byteOffset % 4) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const s = (y * w + x) * 4, d = (x * h + (h - 1 - y)) * 4; o[d] = a[s]; o[d + 1] = a[s + 1]; o[d + 2] = a[s + 2]; o[d + 3] = 255; }
+  else {   // (a whole pixel at a time)
+    const from = new Uint32Array(a.buffer, a.byteOffset, w * h), to = new Uint32Array(o.buffer);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) to[x * h + h - 1 - y] = from[y * w + x] | 0xff000000;
+  }
   return o;
 }
 // For each pixel, the share (0 to 1) of the (2r+1) × (2r+1) square around it
@@ -1340,7 +1340,8 @@ function composeWhole(pg, PW, PH) {
     const left = Math.round((PW - pg.W) / 2), top = Math.round((PH - pg.H) / 2);
     for (let y = 0; y < PH; y++) {
       const sy = y - top; if (sy < 0 || sy >= pg.H) continue;
-      for (let x = Math.max(0, left); x < Math.min(PW, left + pg.W); x++) out[y * PW + x] = pg.buf[sy * pg.W + x - left];
+      const x0 = Math.max(0, left), x1 = Math.min(PW, left + pg.W);
+      out.set(pg.buf.subarray(sy * pg.W + x0 - left, sy * pg.W + x1 - left), y * PW + x0);
     }
     return out;
   }

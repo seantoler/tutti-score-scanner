@@ -22,7 +22,7 @@
 //            { side, rotation, outline, data, preview }] }
 //         rotation: how the photo is turned (degrees clockwise) to stand the way the page reads;
 //         outline: the page's four corners in the photo as it was taken, as shares of its width and height;
-//         plus timing: { total, read, model, draw, engine, preview } in milliseconds (draw: the flat copy drawn after the
+//         plus timing: { total, read, readSteps, model, draw, engine, preview } in milliseconds (readSteps: readPhoto's steps; draw: the flat copy drawn after the
 //         model has answered), usedModel, threads, native (true when the host ran the model), phone (what the host said of the phone then), paces (paces(), before and after the work), and the photo's own
 //         size (photoWidth, photoHeight).
 //         data: the cleaned page and its measurements (see pageData below),
@@ -199,14 +199,18 @@ function scaledCopy(photo, width, height, scale) {
   return createImageBitmap(photo, { resizeWidth: Math.round(width * scale), resizeHeight: Math.round(height * scale), resizeQuality: 'high' }).catch(() => null);
 }
 
-// The photo's pixels, turned upright and scaled for the engine.
+// The photo's pixels, turned upright and scaled for the engine. steps: how long each part took, in milliseconds, for the test log
+// (open: opening the file; turn: working out which way up it is and which pages it shows; full: the copy the engine works on).
 async function readPhoto(photo, pages, again) {
+  const began = performance.now();
   const opened = await createImageBitmap(photo);
+  const isOpen = performance.now(), steps = { open: isOpen - began, turn: 0, full: 0 };
+  const upright = async (...asked) => { const from = performance.now(), read = await uprightPhoto(photo, ...asked); steps.turn = from - isOpen; steps.full = performance.now() - from; return { ...read, steps }; };
   const fullWidth = opened.width;
   const fullHeight = opened.height;
   if (again) {   // (the person has said all there is to ask)
     opened.close();
-    return uprightPhoto(photo, fullWidth, fullHeight, { rot: again.rotation || 0, parts: [[0, 1]], only: true }, () => null);
+    return upright(fullWidth, fullHeight, { rot: again.rotation || 0, parts: [[0, 1]], only: true }, () => null);
   }
   // A tall photo nearly always is the right way up, so its full-size copy is begun at once, in the background, while
   // the small copy is looked at. A wide one is as likely a page lying on its side as two pages side by side, and the
@@ -228,7 +232,7 @@ async function readPhoto(photo, pages, again) {
   const layout = layoutAsChosen(detectLayout(small, smallWidth, smallHeight), pages, small, smallWidth, smallHeight);
 
   // 2. The full photo.
-  return uprightPhoto(photo, fullWidth, fullHeight, layout, async (scale, turnedSideways) => {
+  return upright(fullWidth, fullHeight, layout, async (scale, turnedSideways) => {
     const begun = await (wide ? scaledCopy(opened, fullWidth, fullHeight, scale) : early);
     if (wide) opened.close();
     else if (turnedSideways && begun) { begun.close(); return null; }
@@ -316,7 +320,7 @@ async function clean(message) {
   const progress = (fraction) => postMessage({ type: 'progress', job, fraction });
   progress(0.05);
   const readStarted = performance.now();
-  const { rgba, width, height, layout, photoWidth, photoHeight } = await readPhoto(message.photo, message.pages, message.again);
+  const { rgba, width, height, layout, photoWidth, photoHeight, steps: readSteps } = await readPhoto(message.photo, message.pages, message.again);
   const readTime = performance.now() - readStarted;
   progress(0.2);
 
@@ -407,7 +411,7 @@ async function clean(message) {
   // the model, the engine, and making the small picture of each page.
   const previewTime = performance.now() - started - workTime - pacesAfter.took;
   const timing = {
-    total: readTime + workTime + previewTime, read: readTime, model: modelTime, draw: drawTime, engine: workTime - modelTime - drawTime, preview: previewTime,
+    total: readTime + workTime + previewTime, read: readTime, readSteps, model: modelTime, draw: drawTime, engine: workTime - modelTime - drawTime, preview: previewTime,
     usedModel: Boolean(infer), threads: infer ? infer.threads : 0, native: Boolean(infer && infer.native), phone: (infer && infer.phone) || null, paces: [pacesBefore.script, pacesAfter.script], compiledPaces: pacesBefore.compiled === null ? null : [pacesBefore.compiled, pacesAfter.compiled], photoWidth, photoHeight,
   };
   postMessage({ type: 'cleaned', job, pages: answer, timing }, handOver);

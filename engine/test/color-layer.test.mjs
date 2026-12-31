@@ -7,6 +7,7 @@ import { gridMap, columnMap } from '../src/page-map.js';
 import { printedColor, layColorOver, smoothPaper, quarterPage, packRegions, unpackRegions, downscaleColor, tintsAsPaper } from '../src/color-layer.js';
 import { processImage, compose, composeColor } from '../src/score-engine.js';
 import { modelFlatten, MODEL_INPUT } from '../src/model-flatten.js';
+import { plainOnly } from '../src/compiled-passes.js';
 import { fakePhoto, addColoredMark } from './fake-music.mjs';
 
 const [GRID_WIDTH, GRID_HEIGHT] = MODEL_INPUT.grid;
@@ -347,4 +348,35 @@ test('a smooth colored thing at the page\'s side is still left out', () => {
 test('stripes that stay in the sheet\'s outermost margin are the edges of the book\'s other leaves, not print', () => {
   const page = madeUpPage(({ set }) => { for (let x = 1100; x < 1200; x += 18) box(set, x, 200, x + 12, 1500, PALE_PURPLE); });
   assert.equal(printedColor(page), null);
+});
+
+test('the compiled routines draw printed color exactly as the plain JavaScript does: tints, pictures, stripes, words', () => {
+  let seed = 7; const next = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  const grainy = (share, by) => share.map(part => part * (1 + by * (next() - 0.5)));
+  const pages = {
+    'a tan box with words and a blue shape': ({ set }) => {
+      for (let y = 520; y < 860; y++) for (let x = 300; x < 900; x++) set(x, y, grainy([0.96, 0.86, 0.66], 0.03));
+      for (let y = 600; y < 700; y++) for (let x = 360; x < 460; x++) set(x, y, grainy([0.3, 0.5, 0.62], 0.1));
+      for (let x = 560; x < 860; x += 9) box(set, x, 600, x + 3, 640, [0.1, 0.1, 0.1]);
+    },
+    'a picture with black outlines': ({ set }) => {
+      for (let y = 900; y < 1300; y++) for (let x = 200; x < 700; x++) set(x, y, grainy([0.5 + 0.4 * Math.sin(x / 40), 0.4, 0.5 + 0.3 * Math.cos(y / 30)], 0.2));
+      for (let x = 200; x < 700; x += 60) box(set, x, 900, x + 6, 1300, [0.05, 0.05, 0.05]);
+    },
+    'a box in stripes with a word on it': ({ set }) => {
+      for (let y = 700; y < 1100; y++) for (let x = 300; x < 900; x++) if (((x + y) >> 3) % 2) set(x, y, [0.75, 0.6, 0.9]);
+      box(set, 500, 860, 700, 900, [0.08, 0.08, 0.08]);
+    },
+  };
+  for (const [name, paint] of Object.entries(pages)) {
+    const page = madeUpPage(paint);
+    // (the page lies in the photo a little smaller, aside and curved, so that every pixel is weighed from sixteen)
+    for (let k = 0; k < page.toFlat.cols; k++) for (let row = 0; row < HEIGHT; row++) { const i = row * page.toFlat.cols + k; page.toFlat.fx[i] = page.toFlat.fx[i] * 0.99 + 4.3 + 2 * Math.sin(row / 170); page.toFlat.fy[i] = page.toFlat.fy[i] * 0.995 + 3.1; }
+    for (let y = 640; y < 660; y++) page.bad.fill(1, y * WIDTH + 320, y * WIDTH + 340);
+    const work = () => { const found = printedColor(page); return { found, over: found && layColorOver(page.gray, WIDTH, HEIGHT, found.regions) }; };
+    const quick = work(); plainOnly(true); let plain; try { plain = work(); } finally { plainOnly(false); }
+    assert.ok(plain.found && plain.found.regions.length > 0, `${name}: drawn in color`);
+    assert.deepEqual(quick.found, plain.found, name);
+    assert.ok(Buffer.from(quick.over.buffer).equals(Buffer.from(plain.over.buffer)), `${name}, laid over the page`);
+  }
 });

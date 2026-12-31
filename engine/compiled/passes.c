@@ -180,6 +180,151 @@ void EXPORT(gray_row)(const i32 *columns, i32 cols, i32 step, const float *fx, c
   }
 }
 
+/* color-layer.js, seenPlainly: one row of a colored place, `count` pixels from (x, y) on, drawn from the photo's rows from photoRow on.
+ * label, cover: the cells (w x h of them, CELL pixels each way), the place's own having the label k. bad, gray: the page's row y (gray 0:
+ * there is none). columns, fx, fy as for gray_row. paper: the surface's six terms, the paper's color (3), then the limits: darkest,
+ * lightest, black print's brightness and color, stripe ink's brightness. smooth: each column of cells' own factor. */
+#define CELL 4
+/* The four weights of one place, as 32-bit numbers (quick_weights gives those of four places). */
+static inline v128_t quick_four(float t) {
+  const v128_t at = ALL4(t);
+#define TERM(a, b, c, d) wasm_f32x4_const(a, b, c, d)
+  return wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_add(wasm_f32x4_mul(wasm_f32x4_add(wasm_f32x4_mul(TERM(-0.5f, 1.5f, -1.5f, 0.5f), at), TERM(1.f, -2.5f, 2.f, -0.5f)), at), TERM(-0.5f, 0.f, 0.5f, 0.f)), at), TERM(0.f, 1.f, 0.f, 0.f));
+}
+void EXPORT(tint_row)(i32 x, i32 y, i32 count, i32 k, const i32 *label, const float *cover, i32 w, i32 h, const u8 *bad, const u8 *gray,
+                      const i32 *columns, i32 cols, i32 step, const float *fx, const float *fy,
+                      const float *px, const float *py, i32 gridStep, i32 gridCols, i32 gridRows,
+                      const u8 *photo, i32 photoRow, i32 photoW, i32 photoH, const double *paper, const float *smooth,
+                      u8 *rgb, u8 *alpha, u8 *black, u8 *dark) {
+  const double *tone = paper + 6, darkest = paper[9], lightest = paper[10], blackLight = paper[11], blackColor = paper[12], stripe = paper[13];
+  const i32 *labels = label + (y / CELL) * w;
+  const double cellY = (double)y / CELL, v = cellY / h - 0.5;
+  const double cy = at_least_most((y - 1.5) / CELL, h - 1.001); const i32 iyCell = (i32)cy; const double tyCell = cy - iyCell; const float *covers = cover + iyCell * w;
+  const double spread = 255 / (lightest - darkest); const float lift = (float)(darkest * spread - 0.5);
+  const v128_t tones = wasm_f32x4_make((float)(spread / tone[0]), (float)(spread / tone[1]), (float)(spread / tone[2]), 0);
+  for (i32 n = 0; n < count; n++, x++, rgb += 3) {
+    if (labels[x / CELL] != k || bad[x]) continue;
+    i32 c = x / step; if (c > cols - 2) c = cols - 2;
+    const double a = (double)(x - columns[c]) / (columns[c + 1] - columns[c]);
+    const float ax = (float)(fx[c] * (1 - a) + fx[c + 1] * a), ay = (float)(fy[c] * (1 - a) + fy[c + 1] * a);
+    const v128_t at = in_photo(ax, ay, px, py, gridStep, gridCols, gridRows);
+    const double sx = wasm_f32x4_extract_lane(at, 0), sy = wasm_f32x4_extract_lane(at, 1);
+    if (!(sx >= 1 && sy >= 1 && sx < photoW - 2 && sy < photoH - 2)) continue;
+    const i32 ix = (i32)sx, iy = (i32)sy; const u8 *from = photo + ((iy - 1 - photoRow) * photoW + ix - 1) * 4;
+    const double cellX = (double)x / CELL, u = cellX / w - 0.5;
+    i32 column = (i32)(cellX + 0.5); if (column > w - 1) column = w - 1;
+    const double light = (paper[0] + paper[1] * u + paper[2] * v + paper[3] * u * u + paper[4] * u * v + paper[5] * v * v) * smooth[column];
+    const double cx = at_least_most((x - 1.5) / CELL, w - 1.001); const i32 ixCell = (i32)cx; const double tx = cx - ixCell; const float *e = covers + ixCell;
+    alpha[n] = e[0] == 1 && e[1] == 1 && e[w] == 1 && e[w + 1] == 1 ? 255 : (u8)(i32)(255 * ((e[0] * (1 - tx) + e[1] * tx) * (1 - tyCell) + (e[w] * (1 - tx) + e[w + 1] * tx) * tyCell) + 0.5);
+    const i32 inked = gray && gray[x] < 128;
+    if (!inked && light > 20) {
+      // First in quick 32-bit arithmetic, as for color_row. The quick shade is off by less than 0.002, and what is made of it by that much times
+      // `scale`: where that could lead to another whole number, the pixel is made exactly below.
+      const v128_t a = quick_four((float)(sx - ix)), d = quick_four((float)(sy - iy)), scale = wasm_f32x4_mul(tones, ALL4((float)(1 / light)));
+      const v128_t shown = quick_color(from, photoW, LANE(a, 0), LANE(a, 1), LANE(a, 2), LANE(a, 3), LANE(d, 0), LANE(d, 1), LANE(d, 2), LANE(d, 3));
+      const v128_t value = wasm_f32x4_sub(wasm_f32x4_mul(shown, scale), ALL4(lift)), off = wasm_f32x4_abs(wasm_f32x4_sub(value, wasm_f32x4_nearest(value)));
+      if (!(wasm_i32x4_bitmask(wasm_f32x4_lt(off, wasm_f32x4_add(wasm_f32x4_mul(scale, ALL4(0.003f)), ALL4(0.001f)))) & 7)) {
+        const v128_t whole = WHOLE(value), bytes = wasm_u8x16_narrow_i16x8(wasm_i16x8_narrow_i32x4(whole, whole), whole);
+        wasm_v128_store16_lane(rgb, bytes, 0); rgb[2] = wasm_u8x16_extract_lane(bytes, 2);
+        continue;
+      }
+    }
+    // (red and green in one pair, blue in the other; each sum is kept in 32 bits after every step, as the JavaScript keeps it)
+    v128_t rg = wasm_f64x2_splat(0), b0 = rg; double wx[4], wy[4]; cubic(sx - ix, wx); cubic(sy - iy, wy);
+    for (i32 j = 0; j < 4; j++, from += photoW * 4) for (i32 i = 0; i < 4; i++) {
+      const v128_t weight = wasm_f64x2_splat(wy[j] * wx[i]), shades = wasm_u32x4_extend_low_u16x8(wasm_u16x8_extend_low_u8x16(wasm_v128_load32_zero(from + i * 4)));
+      rg = wasm_f64x2_promote_low_f32x4(wasm_f32x4_demote_f64x2_zero(wasm_f64x2_add(rg, wasm_f64x2_mul(weight, wasm_f64x2_convert_low_u32x4(shades)))));
+      b0 = wasm_f64x2_promote_low_f32x4(wasm_f32x4_demote_f64x2_zero(wasm_f64x2_add(b0, wasm_f64x2_mul(weight, wasm_f64x2_convert_low_u32x4(wasm_i32x4_shuffle(shades, shades, 2, 3, 2, 3))))));
+    }
+    const double r = wasm_f64x2_extract_lane(rg, 0) / (tone[0] * light), g = wasm_f64x2_extract_lane(rg, 1) / (tone[1] * light), b = wasm_f64x2_extract_lane(b0, 0) / (tone[2] * light);
+    const float three[3] = { (float)r, (float)g, (float)b };
+    for (i32 i = 0; i < 3; i++) { const double value = (three[i] - darkest) / (lightest - darkest); rgb[i] = value <= 0 ? 0 : value >= 1 ? 255 : (u8)(i32)(255 * value + 0.5); }
+    if (!inked) continue;
+    const double mean = (r + g + b) / 3, most = r > g ? (r > b ? r : b) : (g > b ? g : b), least = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    if (mean <= blackLight && most - least <= blackColor) black[n] = 1;
+    if (mean <= stripe) dark[n] = 1;
+  }
+}
+
+/* color-layer.js, closeOverStrokes: one of a picture's three colors taken out of it, and put back. */
+void EXPORT(take_color)(const u8 *rgb, i32 count, u8 *plane) { for (i32 i = 0; i < count; i++) plane[i] = rgb[i * 3]; }
+void EXPORT(put_color)(const u8 *plane, i32 count, u8 *rgb) { for (i32 i = 0; i < count; i++) rgb[i * 3] = plane[i]; }
+/* color-layer.js, inkOnTint: the page's own ink (gray) laid on a tint. */
+void EXPORT(ink_on_tint)(u8 *rgb, const u8 *asSeen, const u8 *gray, i32 count, double colored, i32 grain) {
+  for (i32 i = 0; i < count; i++, rgb += 3, asSeen += 3) {
+    const i32 ink = gray[i]; if (ink == 255) continue;
+    const i32 r = asSeen[0], g = asSeen[1], b = asSeen[2];
+    const i32 most = r > g ? (r > b ? r : b) : (g > b ? g : b), least = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    if (most - least > colored) {
+      i32 lifted = rgb[0] - r; if (rgb[1] - g > lifted) lifted = rgb[1] - g; if (rgb[2] - b > lifted) lifted = rgb[2] - b;
+      if (lifted <= grain) { rgb[0] = r; rgb[1] = g; rgb[2] = b; continue; }
+    }
+    for (i32 c = 0; c < 3; c++) rgb[c] = (rgb[c] * ink + 127) / 255;
+  }
+}
+
+/* The least and the most of some numbers, kept in `ends` from call to call (compiled-passes.js, spanOf). (Not a number: passed over.) */
+#define SOME 16384
+static float numbers[SOME], ends[2];
+float *EXPORT(numbers_room)(void) { return numbers; }
+float *EXPORT(span)(i32 count, i32 first) {
+  v128_t least = ALL4(__builtin_inff()), most = ALL4(-__builtin_inff());
+  if (!first) { least = ALL4(ends[0]); most = ALL4(ends[1]); }
+  i32 i = 0;
+  for (; i + 3 < count; i += 4) { const v128_t v = wasm_v128_load(numbers + i); least = wasm_f32x4_pmin(least, v); most = wasm_f32x4_pmax(most, v); }
+  float low[4], high[4]; wasm_v128_store(low, least); wasm_v128_store(high, most);
+  for (; i < count; i++) { if (numbers[i] < low[0]) low[0] = numbers[i]; if (numbers[i] > high[0]) high[0] = numbers[i]; }
+  for (i32 k = 1; k < 4; k++) { if (low[k] < low[0]) low[0] = low[k]; if (high[k] > high[0]) high[0] = high[k]; }
+  ends[0] = low[0]; ends[1] = high[0]; return ends;
+}
+/* color-layer.js, layColorOver: a row of the gray page in three colors; and a row of a region laid over one. */
+void EXPORT(in_three)(const u8 *gray, i32 count, u8 *out) { for (i32 i = 0; i < count; i++, out += 3) out[0] = out[1] = out[2] = gray[i]; }
+void EXPORT(lay_over)(const u8 *rgb, const u8 *alpha, i32 count, u8 *out) {
+  for (i32 i = 0; i < count; i++, rgb += 3, out += 3) {
+    const i32 a = alpha[i]; if (!a) continue;
+    for (i32 c = 0; c < 3; c++) out[c] = (rgb[c] * a + out[c] * (255 - a) + 127) / 255;
+  }
+}
+/* The brightest pixel of every square of `size` pixels along a row, taken into `most` (shaded-side.js, written-tints.js). size: a power of 2. */
+void EXPORT(brightest_along)(const u8 *row, i32 w, i32 size, u8 *most) {
+  i32 x = 0;
+  for (; x + size <= w; x += size, most++) { u8 seen = *most; for (i32 i = 0; i < size; i++) if (row[x + i] > seen) seen = row[x + i]; *most = seen; }
+  for (; x < w; x++) if (row[x] > *most) *most = row[x];
+}
+/* sheet-edges.js, findSheetEdges: a row of its small picture, each pixel the mean of 4 x 4. */
+void EXPORT(small_row)(const u8 *gray, i32 w, i32 count, float *out) {
+  for (i32 x = 0; x < count; x++, gray += 4) {
+    i32 sum = 0; for (i32 j = 0; j < 4; j++) for (i32 i = 0; i < 4; i++) sum += gray[j * w + i];
+    out[x] = (float)(sum / 16.0);
+  }
+}
+/* colored-strokes.js: 1 where the page is darker than `limit` and shows something. */
+void EXPORT(ink_shown)(const u8 *gray, const u8 *bad, i32 count, i32 limit, u8 *out) { for (i32 i = 0; i < count; i++) out[i] = (gray[i] < limit) & (bad[i] == 0); }
+/* score-engine.js, cleanUp: every shade over 200 is white; answers whether any is under 128. */
+i32 EXPORT(whiten)(u8 *v, i32 count) { u8 least = 255; for (i32 i = 0; i < count; i++) { if (v[i] < least) least = v[i]; v[i] = v[i] > 200 ? 255 : v[i]; } return least < 128; }
+/* color-layer.js, quarterPage: one row of cells, each the mean of the photo's 4 x 4 pixels where its middle lies. at: which pixel of the
+ * photo that is (its row and column, -1 where nothing is shown). bad, fx, fy: the page's row through the cells' middles. */
+void EXPORT(cell_row)(i32 w, const u8 *bad, const i32 *columns, i32 cols, i32 step, const float *fx, const float *fy,
+                      const float *px, const float *py, i32 gridStep, i32 gridCols, i32 gridRows, const u8 *photo, i32 photoRow, i32 photoW, i32 photoH, u8 *rgb, i32 *at) {
+  for (i32 n = 0; n < w; n++, rgb += 3, at += 2) {
+    const i32 x = n * CELL + 2; at[0] = at[1] = -1; if (bad[x]) continue;
+    i32 c = x / step; if (c > cols - 2) c = cols - 2;
+    const double a = (double)(x - columns[c]) / (columns[c + 1] - columns[c]);
+    const v128_t place = in_photo((float)(fx[c] * (1 - a) + fx[c + 1] * a), (float)(fy[c] * (1 - a) + fy[c + 1] * a), px, py, gridStep, gridCols, gridRows);
+    const v128_t middle = wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_floor(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(place), wasm_f64x2_splat(0.5))));
+    const i32 sx = wasm_i32x4_extract_lane(middle, 0) - 2, sy = wasm_i32x4_extract_lane(middle, 1) - 2;
+    if (sx < 0 || sy < 0 || sx + 4 > photoW || sy + 4 > photoH) continue;
+    const u8 *from = photo + ((sy - photoRow) * photoW + sx) * 4; v128_t sums = wasm_i32x4_splat(0);
+    for (i32 j = 0; j < 4; j++, from += photoW * 4) {
+      const v128_t four = wasm_v128_load(from), two = wasm_i16x8_add(wasm_u16x8_extend_low_u8x16(four), wasm_u16x8_extend_high_u8x16(four));
+      sums = wasm_i16x8_add(sums, two);
+    }
+    const v128_t all = wasm_u16x8_shr(wasm_i16x8_add(sums, wasm_i64x2_shuffle(sums, sums, 1, 0)), 4);
+    rgb[0] = wasm_u16x8_extract_lane(all, 0); rgb[1] = wasm_u16x8_extract_lane(all, 1); rgb[2] = wasm_u16x8_extract_lane(all, 2);
+    at[0] = sx + 2; at[1] = sy + 2;
+  }
+}
+
 /* sheet-model.js, photoAsFlat: one row of the flat picture's marks, carried to the photo. */
 void EXPORT(mark_row)(const float *xs, const float *ys, const u8 *junk, const u8 *clips, i32 count, i32 photoW, i32 photoH, u8 *marks) {
   for (i32 k = 0; k < count; k++) {

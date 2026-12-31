@@ -28,10 +28,10 @@ function takenLines(taken) {
 
 function cleaningLines(page) {
   if (!page.cleaning) return [page.cleanKey ? '  Cleaning: done before the app kept times' : '  Cleaning: not cleaned yet'];
-  const { startedAt, total, read, model, draw, engine, preview, threads, usedModel, native, phone, cameraOpen, paces, compiledPaces, during } = page.cleaning;
+  const { startedAt, total, read, readSteps, model, draw, engine, preview, threads, usedModel, native, phone, cameraOpen, paces, compiledPaces, during } = page.cleaning;
   const lines = [`  Cleaning: ${seconds(total)}${cameraOpen ? ', begun while the camera was open' : ''}`];
   const cores = threads === 1 ? '1 processor core' : `${threads} processor cores`;
-  lines.push(`    reading the photo ${seconds(read)}, ${usedModel ? `flattening model ${seconds(model)} on ${cores}${native ? ', run by the device itself' : ''}` : 'no flattening model (it couldn\'t be loaded)'}, ${draw === undefined ? '' : `drawing it flat ${seconds(draw)}, `}engine ${seconds(engine)}, small picture ${seconds(preview)}`);
+  lines.push(`    reading the photo ${seconds(read)}${readSteps ? ` (opening it ${seconds(readSteps.open)}, which way up it is ${seconds(readSteps.turn)}, its full copy ${seconds(readSteps.full)})` : ''}, ${usedModel ? `flattening model ${seconds(model)} on ${cores}${native ? ', run by the device itself' : ''}` : 'no flattening model (it couldn\'t be loaded)'}, ${draw === undefined ? '' : `drawing it flat ${seconds(draw)}, `}engine ${seconds(engine)}, small picture ${seconds(preview)}`);
   if (phone && phone.heat !== undefined) lines.push(`    the device: battery saver ${phone.powerSaver ? 'on' : 'off'}, heat ${phone.heat} (0 is cool, 6 the most)`);
   if (paces) lines.push(`    the same small sums took ${paces.map((pace) => pace.toFixed(0)).join(' ms before the engine and ')} ms after it${compiledPaces ? ` (compiled: ${compiledPaces.map((pace) => pace.toFixed(0)).join(' and ')} ms)` : ''}${during ? `, and ${during.pace.toFixed(0)} ms in the app itself` : ''}`);
   if (during) {

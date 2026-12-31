@@ -72,7 +72,7 @@ function surface(pageW, pageH, pitchX, pitchY) {
   // (a page is asked about column by column, the same rows each time: a column's share of the work is kept for the next
   // place in it, and each row's for the next column)
   let lastX = NaN, i = 0, wa = null; const byRow = new Map();
-  const at = (x, y, knots, weights) => {
+  const settle = (x, y) => {
     if (x !== lastX) {
     lastX = x; const u = Math.min(nx - 3.001, Math.max(0, x / pitchX)); i = Math.floor(u); const a = u - i;
     wa = [(1 - a) ** 3 / 6, (3 * a ** 3 - 6 * a * a + 4) / 6, (-3 * a ** 3 + 3 * a * a + 3 * a + 1) / 6, a ** 3 / 6];
@@ -84,8 +84,17 @@ function surface(pageW, pageH, pitchX, pitchY) {
     if (byRow.size > 6000) byRow.clear();
     byRow.set(y, ofRow = { j, wb });
     }
-    const { j, wb } = ofRow; let n = 0;
+    return ofRow;
+  };
+  const at = (x, y, knots, weights) => {
+    const { j, wb } = settle(x, y); let n = 0;
     for (let q = 0; q < 4; q++) for (let p = 0; p < 4; p++) { knots[n] = (j + q) * nx + i + p; weights[n] = wa[p] * wb[q]; n++; }
+  };
+  // the surface's height at (x, y), its knots standing at the heights `solution`: the same sums, nothing kept in between
+  const heightAt = (solution, x, y) => {
+    const { j, wb } = settle(x, y), [a0, a1, a2, a3] = wa; let t = 0;
+    for (let q = 0; q < 4; q++) { const k = (j + q) * nx + i, down = wb[q]; t += a0 * down * solution[k]; t += a1 * down * solution[k + 1]; t += a2 * down * solution[k + 2]; t += a3 * down * solution[k + 3]; }
+    return t;
   };
   // the stretch from row y0 down to row y1, cut wherever it passes from one row of knots to the next: each piece is held
   // by the same 4 rows of knots from end to end (its ends are taken a hair inside, so that they are)
@@ -95,7 +104,7 @@ function surface(pageW, pageH, pitchX, pitchY) {
     for (let k = 1; k < cuts.length; k++) if (cuts[k] - cuts[k - 1] > 4 * hair) out.push([cuts[k - 1] + hair, cuts[k] - hair]);
     return out;
   };
-  return { nx, ny, count: nx * ny, at, pieces };
+  return { nx, ny, count: nx * ny, at, heightAt, pieces };
 }
 
 /* Which staves' ends are to land on the page's shared left and right margins: { left: [staffEnd...], right: [...] }.
@@ -185,7 +194,7 @@ function solveSideways(pageW, pageH, space, uprights, staffEnds, leans = [], nea
   }
   if (lines.length < 2 && !margins.left.length && !margins.right.length && !leans.length) return null;
   const grid = surface(pageW, pageH, KNOTS_ALONG * space, KNOTS_DOWN * space), halfBand = 3 * grid.nx + 3, knots = new Int32Array(16), weights = new Float64Array(16), { nx, ny } = grid;
-  const valueAt = (solution, x, y) => { grid.at(x, y, knots, weights); let t = 0; for (let n = 0; n < 16; n++) t += weights[n] * solution[knots[n]]; return t; };
+  const valueAt = grid.heightAt;
   // read: 1 for each knot that holds a place where an upright line or a staff's end was read. A word's lean says
   // which way is upright, not where anything belongs, so its knots (inWords) stay free to move with the print
   // around them; on a page with words and nothing else, the words' knots are held instead.

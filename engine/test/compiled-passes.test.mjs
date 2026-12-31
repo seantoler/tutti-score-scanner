@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { SOURCE_FINGERPRINT } from '../src/compiled-code.js';
-import { plainOnly, below, toned, reached, smallCopyLines, smallSums, LIGHTEST_NEAR, DARKEST_NEAR } from '../src/compiled-passes.js';
+import { plainOnly, below, toned, reached, smallCopyLines, smallSums, brightestSquares, fourTimesSmaller, inkShown, whitened, LIGHTEST_NEAR, DARKEST_NEAR } from '../src/compiled-passes.js';
 import { dilateMask, erodeMask, components, either, pile } from '../src/pixel-passes.js';
 import { grow, shrink } from '../src/cell-shapes.js';
 import { leastSquares } from '../src/least-squares.js';
@@ -144,6 +144,20 @@ test('the lightest and the darkest shade nearby', () => {
       plain[y * w + x] = best;
     }
     same(reached(shades, w, h, r, kind), plain, `within ${r}`);
+  }
+});
+
+test('small jobs over whole pictures: the brightest of every square, a small picture, ink that shows, white paper', () => {
+  for (const [w, h, seed] of [[173, 131, 21], [64, 200, 22], [1031, 70, 23]]) {
+    const next = chance(seed), gray = Uint8Array.from({ length: w * h }, () => (next() < 0.5 ? 180 + next() * 76 : next() * 256)), bad = Uint8Array.from(gray, () => (next() < 0.1 ? 1 : 0));
+    for (const [box, size] of [[[0, 0, w, h], 16], [[3, 5, w - 7, h - 2], 8]]) { const [quick, plain] = bothWays(() => brightestSquares(gray, w, box, size)); same(quick, plain, `squares of ${size}`); }
+    const sw = w >> 2, sh = h >> 2, small = fourTimesSmaller(gray, w, sw, sh);
+    for (const [x, y] of [[0, 0], [sw - 1, 0], [sw >> 1, sh >> 1], [sw - 1, sh - 1]]) { let sum = 0; for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) sum += gray[(y * 4 + j) * w + x * 4 + i]; assert.equal(small[y * sw + x], sum / 16); }
+    const [ink, inkPlainly] = bothWays(() => inkShown(gray, bad, 128)); same(ink, inkPlainly, 'ink that shows');
+    gray.fill(230, 0, 9 * w); gray.fill(150, (h - 4) * w);   // (no dark row at the top and the foot)
+    const [white, whitePlainly] = bothWays(() => { const page = gray.slice(), rows = whitened(page, w, h); return { page, rows }; });
+    same(white.page, whitePlainly.page, 'white paper'); assert.deepEqual(white.rows, whitePlainly.rows); assert.deepEqual(white.rows, [9, h - 5]);
+    assert.deepEqual(whitened(new Uint8Array(w * h).fill(210), w, h), [h, 0], 'nothing dark');
   }
 });
 
