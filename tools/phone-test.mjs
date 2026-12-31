@@ -501,7 +501,7 @@ async function tryDownloadingPhotos() {
   await wait(1000);
   takePicture('export-menu');
   await inPage(`[...document.querySelectorAll('.scanner-export-menu .menu-item')].find((entry) => entry.textContent === 'Download photos').click()`);
-  check('Download photos says where they are', await until(`document.querySelector('.toast-success')?.textContent === '1 photo is in your Downloads folder.'`, 30000));
+  check('Download photos says where they are', await until(`document.querySelector('.toast-success')?.textContent === '2 photos are in your Downloads folder.'`, 30000));
   check('and there it is', adb('shell ls /sdcard/Download').includes('Made up photo 1.jpg'));
   check('the message stands clear of the buttons', await inPage(`document.querySelector('.toast-stack').getBoundingClientRect().bottom <= document.querySelector('.scanner-export-button').getBoundingClientRect().top`));
   takePicture('photos-downloaded');

@@ -1229,6 +1229,7 @@
   border: 0;
   border-radius: var(--radius-pill);
   background: radial-gradient(circle closest-side, var(--color-accent) calc(var(--scanner-zoom-knob) / 2 - 0.5px), transparent calc(var(--scanner-zoom-knob) / 2 + 0.5px));
+  box-shadow: none;                /* (an iPhone and an iPad put one round all that takes a finger) */
 }
 
 .score-scanner .scanner-zoom-slider::-moz-range-track {
@@ -1639,6 +1640,7 @@
 }
 
 .score-scanner .scanner-viewer-count {
+  position: relative;
   font-size: var(--text-small);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -1650,14 +1652,10 @@
   }
 }
 
-/* (on a phone held upright "Page" is only read out: "Page 120 of 184" has no room there) */
+/* (a phone held upright has no room for "Page 120 of 184") */
 @media (max-width: 47.99rem) and (orientation: portrait) {
   .score-scanner .scanner-viewer-count-word {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
+    display: none;
   }
 }
 
@@ -1827,6 +1825,10 @@
     padding-top: env(safe-area-inset-top, 0px);
     row-gap: var(--space-small);
     grid-template-columns: auto minmax(0, 1fr) auto calc(var(--scanner-tools-column) - var(--space-large) - var(--space-small));
+  }
+
+  .score-scanner :is(.scanner-viewer, .scanner-edit)::before {
+    margin-top: calc(-1 * env(safe-area-inset-top, 0px));   /* (up behind the phone's own status line) */
   }
 
   .score-scanner .scanner-arrow-on {

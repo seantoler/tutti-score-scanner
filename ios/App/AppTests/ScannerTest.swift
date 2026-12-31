@@ -89,9 +89,11 @@ final class ScannerTest: XCTestCase {
             XCTAssertTrue(app.frame.contains(page.buttons[name].frame), "\(name) is not all on the screen, held sideways: \(page.buttons[name].frame) in \(app.frame)")
         }
         XCTAssertGreaterThan(page.buttons["Save"].frame.midX, app.frame.width * 0.75, "Save doesn't stand at the right, held sideways.")
+        touchAfterTurning(undo, "Undo, held sideways", in: page)
         XCUIDevice.shared.orientation = .portrait
         sleep(3)
         XCTAssertTrue(undo.isEnabled, "Turning the device lost the stroke of the eraser.")
+        touchAfterTurning(undo, "Undo, upright again", in: page)
         // (left without Save, it asks first, and Keep editing leaves everything as it stood)
         page.buttons["Cancel"].tap()
         find(page.staticTexts["Discard your changes to this page?"], "the question about unsaved changes")
@@ -411,6 +413,20 @@ final class ScannerTest: XCTestCase {
         let entry = page.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
         find(entry, "the Export menu's \(words)")
         entry.tap()
+    }
+
+    // Edit page's Undo and Redo, touched after the device was turned: says whether each touch arrived.
+    private func touchAfterTurning(_ undo: XCUIElement, _ name: String, in page: XCUIElement) {
+        let redo = page.buttons["Redo"]
+        for (button, words) in [(undo, "Undo"), (redo, "Redo")] {
+            for turn in 1...3 {
+                print("MEASURED: \(name): touch \(turn) on \(words) at \(button.frame) in \(app.frame)")
+                button.tap()
+                sleep(2)
+                if !button.isEnabled { break }
+                XCTAssertLessThan(turn, 3, "\(name): \(words) can't be touched.")
+            }
+        }
     }
 
     // Waits until the camera screen's shutter may be pressed.

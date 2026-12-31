@@ -31,17 +31,22 @@ export function pageArrows({ turnBy, signal }) {
   next.classList.add('scanner-arrow-on');
   previous.addEventListener('click', () => turnBy(-1), { signal });
   next.addEventListener('click', () => turnBy(1), { signal });
-  // (the word "Page" is only read out on a phone held upright: "Page 120 of 184" has no room between the buttons there)
-  const count = element('span', 'scanner-viewer-count'), numbers = element('span');
-  count.setAttribute('aria-live', 'polite');
-  count.append(element('span', 'scanner-viewer-count-word', 'Page '), numbers);
+  // What is seen, and what is read out: always "Page 120 of 184", also where a phone held upright has no room for the word.
+  const count = element('span', 'scanner-viewer-count'), seen = element('span'), numbers = element('span'), said = element('span', 'visually-hidden');
+  seen.setAttribute('aria-hidden', 'true');
+  seen.append(element('span', 'scanner-viewer-count-word', 'Page '), numbers);
+  said.setAttribute('aria-live', 'polite');
+  count.append(seen, said);
   return {
     previous,
     next,
     count,
     show(number, total, { back = number > 1, on = number < total } = {}) {
       const words = `${number} of ${total}`;
-      if (numbers.textContent !== words) numbers.textContent = words;
+      if (numbers.textContent !== words) {
+        numbers.textContent = words;
+        said.textContent = `Page ${words}`;
+      }
       previous.setAttribute('aria-disabled', String(!back));
       next.setAttribute('aria-disabled', String(!on));
     },
