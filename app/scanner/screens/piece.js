@@ -805,11 +805,35 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   }
 
   // --- Following the cleaning ------------------------------------------------------
+  // Redrawing the grid puts new tiles in place of the old. While a finger is down on one, that waits until it has
+  // lifted and its tap has arrived: an iPad gives a tap to what the finger first touched, and drops it when that is
+  // gone. (Dec 31, 2026: a tap on page 1 just as the last page came out clean did nothing on GitHub's pretend iPad.)
+  const TAP_ARRIVES = 350;       // milliseconds from the lift
+  let pressed = false;
+  let followWhenLifted = false;
+  let lifting = null;
+  grid.addEventListener('pointerdown', () => {
+    clearTimeout(lifting);
+    pressed = true;
+  }, { signal });
+  for (const kind of ['pointerup', 'pointercancel']) {
+    window.addEventListener(kind, () => {
+      if (!pressed) return;
+      clearTimeout(lifting);
+      lifting = setTimeout(() => {
+        pressed = false;
+        if (followWhenLifted && !signal.aborted) reload();
+        followWhenLifted = false;
+      }, TAP_ARRIVES);
+    }, { signal });
+  }
+
   const stopListening = cleaner.subscribe((status, change) => {
     if (signal.aborted || !piece || change.pieceId !== pieceId) return;
     // A page's progress only moves the status line; a finished page redraws the grid.
     if (change.progress) return;
-    if (change.pageChanged || change.finished) reload();
+    if (pressed) followWhenLifted = true;
+    else if (change.pageChanged || change.finished) reload();
     else drawPages();
   });
   signal.addEventListener('abort', stopListening);
