@@ -2151,3 +2151,17 @@ On a device whose JavaScript runs at full speed the gain is smaller.
 **Not measured: the Pixel 6.** The test log now also says where the time for reading a photo goes (opening it, which way up it is, its full copy): about 2 s a page there, and not looked at closely yet.
 
 **What is left.** What remains of the JavaScript is spread thin: no single job takes more than about 0.15 s. The model takes about 2 s on the Pixel and reading the photo 2 s. With the camera open the phone still holds its cores back (Dec 29), and photos are cleaned one at a time, for the camera's sake. Cleaning two at once then too might help the most, but could slow the outline: that needs a try on the phone.
+
+## Dec 31, 2026: exporting a long book
+
+One cleaned page of Christmas music, over and over, exported in Chrome on the test computer; the most memory the app's process held at any moment.
+
+| Pages | Before | Page by page | With the piece only open |
+| --- | --- | --- | --- |
+| 10 | 498 MB | 393 MB | 365 MB |
+| 184 | 2,349 MB | 581 MB | 460 MB |
+
+- 184 pages took 17 s both ways; the PDF is 124.8 MB in color and 33.8 MB in black and white.
+- The PDFs of both ways are the same byte for byte, but for the date: 10 and 184 pages from one page; five test photos (three of plain music, two Primer pages in color), in color, in black and white, and after a page was turned.
+- Squeezing: a page of plain music from 9.1 to 9.7 MB down to 0.55 to 0.68; two Primer pages with their color from 29.4 and 16.0 MB down to 4.3 and 2.7. It takes about 70 ms a page and saves about 30 in writing; cleaning took as long as before (26.4 and 27.4 s for three photos, 26.5 and 25.4 for two).
+- Not measured: time and memory on a real phone.
