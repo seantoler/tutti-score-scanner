@@ -9,7 +9,7 @@ const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, mill
 // A stand-in for the cleaning worker. Every worker made is kept in `made`; `busy` counts photos being
 // cleaned across all of them, and `mostBusy` remembers the most at once.
 function standInWorkers() {
-  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: null, threadsAsked: [], flattened: [], hostModel: null, pagesAsked: [], againAsked: [], editsAsked: [], refuseAgain: false };
+  const state = { made: [], busy: 0, mostBusy: 0, breakNext: null, cleanedBy: [], withColor: false, pdfAsked: [], threadsAsked: [], flattened: [], hostModel: null, pagesAsked: [], againAsked: [], editsAsked: [], refuseAgain: false };
   class StandInWorker {
     constructor() { this.lane = state.made.length; state.made.push(this); this.ended = false; }
     postMessage(message) {
@@ -18,12 +18,18 @@ function standInWorkers() {
       if (message.type === 'edit') {
         state.editsAsked.push({ strokes: message.strokes, quarters: message.quarters, worker: state.made.indexOf(this) });
         // (the stand-in moves the three pixels on by one for each quarter turn and hands the colored places back as they came)
-        const old = [...new Uint8Array(message.page.pixels)], pixels = new Uint8Array(old.map((_, i) => old[(i + message.quarters) % old.length])).buffer;
-        const { pixels: _old, ...rest } = message.page;
-        setTimeout(() => this.answer({ job: message.job, type: 'edited', data: { ...rest, pixels }, preview: new Blob(['turned preview']) }), 2);
+        Promise.all([message.page.pixels, message.page.colorPixels].map((blob) => blob && blob.arrayBuffer())).then(([pixels, colorPixels]) => {
+          const old = [...new Uint8Array(pixels)], moved = new Uint8Array(old.map((_, i) => old[(i + message.quarters) % old.length])).buffer;
+          setTimeout(() => this.answer({ job: message.job, type: 'edited', data: { ...message.page, pixels: moved, ...(colorPixels ? { colorPixels } : {}) }, preview: new Blob(['turned preview']) }), 2);
+        });
         return;
       }
-      if (message.type === 'pdf') { state.pdfAsked = message; setTimeout(() => this.answer({ job: message.job, type: 'pdf', pdf: new Blob(['pdf']) }), 2); return; }
+      if (message.type === 'pdfPage') {
+        state.pdfAsked.push({ ...message, worker: state.made.indexOf(this) });
+        const image = { data: new TextEncoder().encode(`page ${state.pdfAsked.length}`), w: 1, h: 1, bpc: 8 };
+        setTimeout(() => this.answer({ job: message.job, type: 'pdfPage', image }), 2);
+        return;
+      }
       // (the host's answer to this worker's question about the flattening model)
       if (message.type === 'flattened') { state.flattened.push(message); return; }
       if (message.type !== 'clean') return;
@@ -186,10 +192,10 @@ test('a page with printed color keeps it: its colored places are saved with the 
   const { piece, host } = await cleanPiece(2, '', {
     withColor: true,
     afterwards: async (cleaner, host, piece, state) => {
-      await cleaner.makePdf(piece, 'gray'); asked = state.pdfAsked;
+      await cleaner.makePdf(piece, 'gray'); asked = state.pdfAsked.splice(0).map((message) => message.page);
       // the color file of the first page goes missing: that page is then handed over as a gray page
       await host.files.remove(piece.pages[0].colorKey);
-      await cleaner.makePdf(piece, 'gray'); askedWithoutColor = state.pdfAsked;
+      await cleaner.makePdf(piece, 'gray'); askedWithoutColor = state.pdfAsked.map((message) => message.page);
     },
   });
   assert.ok(piece.pages.every((page) => page.colorKey && page.cleanKey), 'each page has a file for its color');
@@ -197,10 +203,53 @@ test('a page with printed color keeps it: its colored places are saved with the 
   assert.equal(piece.pages[0].clean.colorPixels, undefined, 'their pixels are kept in the file, not in the piece');
   assert.equal(new Set(piece.pages.map((page) => page.colorKey)).size, 2);
   assert.deepEqual([...new Uint8Array(await host.files.get(piece.pages[1].colorKey).then((blob) => blob.arrayBuffer()))], [9, 8, 7, 6, 5, 4, 255, 255]);
-  assert.equal(asked.pages.length, 2);
-  for (const page of asked.pages) { assert.deepEqual([...new Uint8Array(page.colorPixels)], [9, 8, 7, 6, 5, 4, 255, 255]); assert.equal(page.colorRegions.length, 1); }
-  assert.equal(askedWithoutColor.pages[0].colorPixels, undefined); assert.equal(askedWithoutColor.pages[0].colorRegions, undefined);
-  assert.equal(askedWithoutColor.pages[1].colorRegions.length, 1);
+  assert.equal(asked.length, 2);
+  for (const page of asked) { assert.deepEqual([...new Uint8Array(await page.colorPixels.arrayBuffer())], [9, 8, 7, 6, 5, 4, 255, 255]); assert.equal(page.colorRegions.length, 1); }
+  assert.equal(askedWithoutColor[0].colorPixels, undefined); assert.equal(askedWithoutColor[0].colorRegions, undefined);
+  assert.equal(askedWithoutColor[1].colorRegions.length, 1);
+});
+
+// A file of the host's for a PDF to be written into, which remembers what it was given and when.
+function standInFile(state) {
+  const file = { text: '', writes: 0, finished: false, dropped: false, pagesDrawn: [] };
+  return Object.assign(file, {
+    async write(bytes) { await wait(1); file.writes += 1; file.pagesDrawn.push(state.pdfAsked.length); for (const part of bytes) file.text += new TextDecoder('latin1').decode(part); },
+    async finish() { file.finished = true; return 'the file'; },
+    async drop() { file.dropped = true; },
+  });
+}
+
+test('a PDF is made page by page: each is written before the one after the next is drawn, in order', async () => {
+  let file = null, answer = null, steps = [];
+  await cleanPiece(5, '', {
+    afterwards: async (cleaner, host, piece, state) => {
+      file = standInFile(state);
+      answer = await cleaner.makePdf(piece, 'color', { reader: 'MobileSheets', into: file, onProgress: (done, total) => steps.push(`${done} of ${total}`) });
+      assert.ok(state.pdfAsked.every((message) => message.staffWidths.length === 5), 'every page is told the sizes of all');
+    },
+  });
+  assert.equal(answer, 'the file'); assert.ok(file.finished && !file.dropped);
+  assert.deepEqual(steps, ['1 of 5', '2 of 5', '3 of 5', '4 of 5', '5 of 5']);
+  assert.equal(file.writes, 7, 'what stands before the pages, five pages, and what stands after');
+  file.pagesDrawn.slice(1, 6).forEach((drawn, index) => assert.ok(drawn <= index + 2, `${drawn} pages were drawn when page ${index + 1} was written`));
+  assert.deepEqual(file.text.match(/page \d/g), ['page 1', 'page 2', 'page 3', 'page 4', 'page 5']);
+  assert.match(file.text, /\/Count 5 .*%%EOF\n$/s);
+});
+
+test('a PDF that is stopped, or that fails, lets go of what was written', async () => {
+  let stopped = null, failed = null, problem = '', stopWords = '';
+  await cleanPiece(4, '', {
+    afterwards: async (cleaner, host, piece, state) => {
+      const stopper = new AbortController();
+      stopped = standInFile(state);
+      await cleaner.makePdf(piece, 'color', { into: stopped, signal: stopper.signal, onProgress: (done) => { if (done === 2) stopper.abort(); } }).catch((error) => { stopWords = error.name; });
+      await host.files.remove(piece.pages[2].cleanKey);
+      failed = standInFile(state);
+      await cleaner.makePdf(piece, 'color', { into: failed }).catch((error) => { problem = error.message; });
+    },
+  });
+  assert.equal(stopWords, 'AbortError'); assert.ok(stopped.dropped && !stopped.finished); assert.equal(stopped.writes, 3, 'two pages were written');
+  assert.match(problem, /missing from this device/); assert.ok(failed.dropped && !failed.finished);
 });
 
 test('a page without printed color has no color file', async () => {

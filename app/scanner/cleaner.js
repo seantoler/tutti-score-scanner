@@ -28,7 +28,7 @@
 // waiting and carries on.
 //
 // What a page holds once cleaned (pieces.js describes the piece):
-//   cleanKey      the cleaned page's pixels (greyscale, one byte each), kept by the host
+//   cleanKey      the cleaned page's pixels (greyscale, one byte each; squeezed where clean.squeezed says so), kept by the host
 //   clean         its measurements: { W, H, X0, Wr, top, bot, ct, cb, how, staves, pre }
 //                 (pre: the flattening model unrolled the page first), and on a page with
 //                 printed color also colorRegions: where its colored places are
@@ -52,7 +52,8 @@
 //                 when the photo can't be cleaned that way.
 
 import { recall, remember } from './remembered.js';
-import { sharedStaffWidth } from './staff-width.js';
+import { sharedStaffWidth, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES } from './staff-width.js';
+import { pdfInPieces } from '../../engine/src/pdf-file.js';
 import { pdfProperties } from './pieces.js';
 
 const ENDED_SHOWS_FOR = 5000; // "3 pages cleaned" stays in the status line about 5 seconds, as in Tutti Studio
@@ -106,10 +107,11 @@ export function createCleaner(host) {
   const threadsNow = () => (gentleness && !HOST_MODEL ? 1 : THREADS);   // (where the host runs the model, the worker's own cores don't matter)
 
   // --- The workers ------------------------------------------------------------------
-  // One worker for each lane. Lane 0's also draws previews and makes PDFs; lane 1's is started only
+  // One worker for each lane. Lane 0's also draws previews and the pages of PDFs; lane 1's is started only
   // when a second photo is waiting. A third one draws what the person is looking at or has just edited while lane 0's has a photo
-  // to clean, so that neither waits for it; it is closed as soon as it is done.
+  // to clean, so that neither waits for it; it is closed as soon as it is done, and once no PDF is being made.
   const ASIDE = 2;
+  let pdfsUnderWay = 0;
   const workers = [null, null, null];
   let jobCount = 0;
   const answers = new Map();     // job → { resolve, reject, onProgress, lane }
@@ -167,7 +169,7 @@ export function createCleaner(host) {
     }, IN_THE_MIDDLE);
   }
 
-  function ask(message, onProgress = () => {}, handOver = [], lane = 0) {
+  function ask(message, onProgress = () => {}, lane = 0) {
     // A photo to clean, on a worker whose model was started for another number of cores (the camera
     // opened or closed since): a fresh worker, when this one is doing nothing else.
     if (message.type === 'clean' && workers[lane] && workerThreads[lane] !== message.threads && !waitingOn(lane)) {
@@ -182,18 +184,24 @@ export function createCleaner(host) {
     const job = jobCount;
     return new Promise((resolve, reject) => {
       answers.set(job, { resolve, reject, onProgress, lane });
-      workers[lane].postMessage({ ...message, job }, handOver);
+      workers[lane].postMessage({ ...message, job });
     });
   }
 
   // The same for something the person is waiting for on the screen.
-  async function askNow(message, handOver) {
+  async function askNow(message) {
     const lane = waitingOn(0) ? ASIDE : 0;
     try {
-      return await ask(message, () => {}, handOver, lane);
+      return await ask(message, () => {}, lane);
     } finally {
-      if (lane === ASIDE && workers[ASIDE] && !waitingOn(ASIDE)) { workers[ASIDE].terminate(); workers[ASIDE] = null; }
+      closeAside();
     }
+  }
+
+  function closeAside() {
+    if (!workers[ASIDE] || waitingOn(ASIDE) || pdfsUnderWay > 0) return;
+    workers[ASIDE].terminate();
+    workers[ASIDE] = null;
   }
 
   // Changing a piece (read it, change its pages, save it) is done by one at a time, so that two pages
@@ -341,7 +349,7 @@ export function createCleaner(host) {
         answer = await ask({ type: 'clean', photo, pages: retaking ? undefined : page.pages, again: again || undefined, otherWidths, onePass: ONE_PASS, threads: threadsNow(), hostModel: HOST_MODEL }, (fraction) => {
           task.fraction = fraction;
           tell({ pieceId, progress: true });
-        }, [], lane);
+        }, lane);
       } catch (error) {
         // A worker broke while two photos were being cleaned: most likely there was not the memory for
         // two. This photo waits again, and from here on photos are cleaned one at a time.
@@ -530,7 +538,7 @@ export function createCleaner(host) {
       const kept = await keptPage(page);
       if (!kept) continue;
       try {
-        const answer = await ask({ type: 'preview', page: kept.data, staffWidths: widths }, () => {}, kept.handOver);
+        const answer = await ask({ type: 'preview', page: kept, staffWidths: widths });
         const previewKey = `preview-${newId()}`;
         await host.files.put(previewKey, answer.preview);
         const saved = await oneAtATime(() => updatePiece(pieceId, (current) => ({
@@ -627,35 +635,70 @@ export function createCleaner(host) {
   }
 
   // A cleaned page as the worker takes it: its measurements, its pixels, and the pixels of its
-  // colored places where it has any. handOver: the buffers to hand over without copying.
+  // colored places where it has any, as the Blobs they are kept in: the worker opens them.
   // null when the page's pixels are missing from this device. (Missing color only costs the
   // color: the page is then drawn gray.)
   async function keptPage(page) {
-    const stored = await host.files.get(page.cleanKey);
-    if (!stored) return null;
-    const pixels = await stored.arrayBuffer();
-    const data = { ...page.clean, pixels }, handOver = [pixels];
+    const pixels = await host.files.get(page.cleanKey);
+    if (!pixels) return null;
+    const data = { ...page.clean, pixels };
     const color = page.colorKey ? await host.files.get(page.colorKey) : null;
-    if (color) { data.colorPixels = await color.arrayBuffer(); handOver.push(data.colorPixels); }
+    if (color) data.colorPixels = color;
     else delete data.colorRegions;
-    return { data, handOver };
+    return data;
   }
 
-  // The piece's PDF as a Blob. Its pages must all be clean. mode: 'color' or 'bw'; reader: the app its details are
-  // written for (pieces.js, PDF_READERS).
-  async function makePdf(piece, mode, { reader, onProgress = () => {} } = {}) {
-    const pages = [];
-    const handOver = [];
-    for (const page of piece.pages || []) {
-      if (!page.clean || !page.cleanKey) continue;
-      const kept = await keptPage(page);
-      if (!kept) throw new Error('A cleaned page is missing from this device.');
-      pages.push(kept.data);
-      handOver.push(...kept.handOver);
+  // The piece's PDF. Its pages must all be clean. mode: 'color' or 'bw'; reader: the app its details are written for
+  // (pieces.js, PDF_READERS). It is made one page at a time, and each page is put away in `into` before the next is drawn, so
+  // a book of 200 pages needs no more memory than one page: a file of the host's (host-contract.js, newPdf), or without one a
+  // Blob. Answers what into.finish() does. onProgress(done, total) after each page; signal stops it between two pages (the
+  // promise is then refused with an AbortError) and what was written is let go.
+  async function makePdf(piece, mode, { reader, into = inABlob(), onProgress = () => {}, signal } = {}) {
+    const pages = (piece.pages || []).filter((page) => page.clean && page.cleanKey);
+    pdfsUnderWay += 1;
+    try {
+      if (pages.length === 0) throw new Error('This piece has no cleaned pages yet.');
+      const staffWidths = pages.map((page) => sizeOf(page.clean));
+      const file = pdfInPieces({ count: pages.length, pageW: PAGE_WIDTH_INCHES, pageH: PAGE_HEIGHT_INCHES, info: { ...pdfProperties(piece, reader), created: new Date() } });
+      await into.write(file.begin());
+      // (while one page is put away the next is drawn already)
+      let next = drawn(pages[0]);
+      next.catch(() => {});
+      for (let index = 0; index < pages.length; index += 1) {
+        const { image } = await next;
+        if (signal && signal.aborted) throw signal.reason;
+        if (index + 1 < pages.length) {
+          next = drawn(pages[index + 1]);
+          next.catch(() => {});   // (what goes wrong is heard where the page is waited for)
+        }
+        await into.write(file.page(image));
+        onProgress(index + 1, pages.length);
+      }
+      await into.write(file.end());
+      return await into.finish();
+
+      async function drawn(page) {
+        const kept = await keptPage(page);
+        if (!kept) throw new Error('A cleaned page is missing from this device.');
+        return askNow({ type: 'pdfPage', page: kept, staffWidths, mode });
+      }
+    } catch (error) {
+      await Promise.resolve(into.drop()).catch(() => {});
+      throw error;
+    } finally {
+      pdfsUnderWay -= 1;
+      closeAside();
     }
-    if (pages.length === 0) throw new Error('This piece has no cleaned pages yet.');
-    const answer = await ask({ type: 'pdf', pages, mode, properties: pdfProperties(piece, reader) }, onProgress, handOver);
-    return answer.pdf;
+  }
+
+  // Keeps a file as it grows as a Blob, which browsers hold outside the page's own memory (Chrome on the disk, when it is large).
+  function inABlob() {
+    const parts = [];
+    return {
+      write(bytes) { parts.push(new Blob(bytes)); },
+      finish() { return new Blob(parts, { type: 'application/pdf' }); },
+      drop() { parts.length = 0; },
+    };
   }
 
   // One cleaned page drawn large for the viewer, as a PNG (1350 × 1800): the PDF's page at half its size, or (whole) with every
@@ -665,7 +708,7 @@ export function createCleaner(host) {
     const kept = await keptPage(page);
     if (!kept) throw new Error('This cleaned page is missing from this device.');
     const widths = (piece.pages || []).filter((other) => other.clean).map((other) => sizeOf(other.clean));
-    const answer = await askNow({ type: 'preview', page: kept.data, staffWidths: widths, shrink: whole ? 1 : 2 }, kept.handOver);
+    const answer = await askNow({ type: 'preview', page: kept, staffWidths: widths, shrink: whole ? 1 : 2 });
     return answer.preview;
   }
 
@@ -680,7 +723,7 @@ export function createCleaner(host) {
     const kept = await keptPage(page);
     if (!kept) throw new Error('This cleaned page is missing from this device.');
     const widths = (piece.pages || []).filter((other) => other.clean).map((other) => sizeOf(other.clean));
-    const answer = await askNow({ type: 'edit', page: kept.data, staffWidths: widths, strokes, quarters }, kept.handOver);
+    const answer = await askNow({ type: 'edit', page: kept, staffWidths: widths, strokes, quarters });
     const { pixels, colorPixels, ...measurements } = answer.data;
     const made = { cleanKey: `clean-${newId()}`, previewKey: `preview-${newId()}` };
     await host.files.put(made.cleanKey, new Blob([pixels]));

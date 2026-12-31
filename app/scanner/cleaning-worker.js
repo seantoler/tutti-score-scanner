@@ -26,15 +26,18 @@
 //         model has answered), usedModel, threads, native (true when the host ran the model), phone (what the host said of the phone then), paces (paces(), before and after the work), and the photo's own
 //         size (photoWidth, photoHeight).
 //         data: the cleaned page and its measurements (see pageData below),
-//         its pixels as an ArrayBuffer handed over without copying; a page with
+//         its pixels squeezed (squeezed: true; about a fourteenth of their size, a page being mostly white) and
+//         handed over without copying as an ArrayBuffer; a page with
 //         printed color (a tinted box, a picture) also has colorRegions and
-//         colorPixels, to be handed back with it for a preview or the PDF;
+//         colorPixels, squeezed too, to be handed back with it for a preview or the PDF. They may come back as Blobs,
+//         and unsqueezed: pages cleaned before Dec 31, 2026 were kept so;
 //         preview: a PNG of the page as it will look in the PDF, small.
 //
 //   { type: 'warm', job, hostModel }   load the flattening model now (nothing to do with hostModel: the host has its own). Answer: { type: 'warmed', job, usedModel }.
-//   { type: 'pdf', job, pages, mode }
-//       pages: every cleaned page's data, in order; mode 'color' or 'bw'.
-//       Answer: { type: 'pdf', job, pdf (a Blob) }, with 'progress' messages on the way.
+//   { type: 'pdfPage', job, page, staffWidths, mode }
+//       page: a cleaned page's data; staffWidths: the sizes of all the piece's cleaned pages; mode 'color' or 'bw'.
+//       → { type: 'pdfPage', job, image }   the page as the PDF holds it (engine/src/pdf-file.js, page). One page at a time, so
+//         that a long book never stands in memory whole; cleaner.js puts the file together.
 //   { type: 'preview', job, page, staffWidths, shrink }
 //       → { type: 'previewed', job, preview }   the page drawn again when the
 //         piece's other pages change the shared staff width, or larger for the
@@ -56,7 +59,7 @@
 // device, with the saved copy of ONNX Runtime Web in app/vendor/. Without
 // the file, or if the model can't start, the engine works alone as before.
 
-import { processImage, compose, composeColor, composeTintsAsPaper, detectLayout, downscale, buildPdf, deflate, toBits600, DPI } from '../../engine/src/score-engine.js';
+import { processImage, compose, composeColor, composeTintsAsPaper, detectLayout, downscale, deflate, toBits600, DPI } from '../../engine/src/score-engine.js';
 import { packRegions, unpackRegions, downscaleColor } from '../../engine/src/color-layer.js';
 import { turnedByQuarters, asWholeSheet } from '../../engine/src/turn-page.js';
 import { modelFlatten, cropPage, MODEL_INPUT } from '../../engine/src/model-flatten.js';
@@ -301,6 +304,25 @@ function pageFrom(data) {
   return page;
 }
 
+// A page's data as it is kept: its pixels squeezed. (9.1 MB a page otherwise: a book of 184 pages took 1.7 GB of the phone.)
+async function squeezed(data) {
+  const kept = { ...data, squeezed: true, pixels: (await deflate(new Uint8Array(data.pixels))).buffer };
+  if (data.colorPixels) kept.colorPixels = (await deflate(new Uint8Array(data.colorPixels))).buffer;
+  return kept;
+}
+
+// A kept page's data with its pixels as they were, whether they come as Blobs or buffers, squeezed or not.
+async function opened(data) {
+  const open = (pixels) => {
+    const kept = pixels instanceof Blob ? pixels : new Blob([pixels]);
+    return data.squeezed ? new Response(kept.stream().pipeThrough(new DecompressionStream('deflate'))).arrayBuffer() : kept.arrayBuffer();
+  };
+  const { squeezed: _wasSqueezed, ...page } = data;
+  page.pixels = await open(data.pixels);
+  if (data.colorPixels) page.colorPixels = await open(data.colorPixels);
+  return page;
+}
+
 // The page as it will look in the PDF, small, as a PNG: in color where the page has printed color.
 async function previewOf(data, staffWidth, shrink = PREVIEW_SHRINK) {
   const page = pageFrom(data);
@@ -401,8 +423,7 @@ async function clean(message) {
       answer.push({ side: page.side, rotation, outline: page.outline, error: page.error });
       continue;
     }
-    const data = pageData(page);
-    const preview = await previewOf(data, staffWidth);
+    const whole = pageData(page), preview = await previewOf(whole, staffWidth), data = await squeezed(whole);
     answer.push({ side: page.side, rotation, outline: page.outline, data, preview, staffWidth });
     handOver.push(data.pixels);
     if (data.colorPixels) handOver.push(data.colorPixels);
@@ -433,53 +454,45 @@ function paces() {
 }
 
 async function redraw(message) {
-  const preview = await previewOf(message.page, sharedStaffWidth(message.staffWidths), message.shrink || PREVIEW_SHRINK);
+  const preview = await previewOf(await opened(message.page), sharedStaffWidth(message.staffWidths), message.shrink || PREVIEW_SHRINK);
   postMessage({ type: 'previewed', job: message.job, preview });
 }
 
 // A cleaned page with marks rubbed out, and turned clockwise by quarters (the viewer's Edit page). Answers as a cleaned page does: its data (pixels and
 // colored places handed over) and a new preview.
 async function edit(message) {
-  let page = pageFrom(message.page);
+  let page = pageFrom(await opened(message.page));
   const [W, H] = sheetPixels(page);
   if (!page.pre) {   // (cleaned without the flattening model: taken as the sheet it stands on)
     page = asWholeSheet(page, { gray: compose(page, W, H, sharedStaffWidth(message.staffWidths)), W, H });
   }
   if (message.strokes.length > 0) page = rubbedOut(page, message.strokes, W, H);
-  const data = pageData(turnedByQuarters(page, message.quarters));
-  const preview = await previewOf(data, sharedStaffWidth(message.staffWidths));
+  const whole = pageData(turnedByQuarters(page, message.quarters));
+  const preview = await previewOf(whole, sharedStaffWidth(message.staffWidths)), data = await squeezed(whole);
   const handOver = [data.pixels];
   if (data.colorPixels) handOver.push(data.colorPixels);
   postMessage({ type: 'edited', job: message.job, data, preview }, handOver);
 }
 
-// The piece's PDF: every page drawn at its full size, the staves the same width on each.
+// One page of the piece's PDF, drawn at its full size, the staves the same width on every page.
 //   mode 'color': 300 dpi with soft shading kept, and printed color where a page has it.
 //   mode 'bw': 600 dpi, pure black and white (no color: a tinted box prints as white paper with its print).
-async function makePdf(message) {
-  const { job, pages, mode, properties } = message;
-  const staffWidth = sharedStaffWidth(pages);
-  const images = [];
-  for (let index = 0; index < pages.length; index += 1) {
-    const page = pageFrom(pages[index]);
-    const [sheetWidth, sheetHeight] = sheetPixels(page), sheet = sheetOfPage(page);
-    const full = compose(page, sheetWidth, sheetHeight, staffWidth);
-    if (mode === 'bw') {
-      // (on a page with printed color, a tint counts as paper here, so a picture on a colored ground
-      // prints as the picture and not as a black patch)
-      const bits = toBits600(composeTintsAsPaper(page, full, sheetWidth, sheetHeight) || full, sheetWidth, sheetHeight);
-      images.push({ data: await deflate(bits.data), w: bits.w, h: bits.h, bpc: 1, ...sheet });
-    } else {
-      const inColor = composeColor(page, full, sheetWidth, sheetHeight);
-      if (inColor) images.push({ data: await deflate(inColor), w: sheetWidth, h: sheetHeight, bpc: 8, rgb: true, ...sheet });
-      else images.push({ data: await deflate(full), w: sheetWidth, h: sheetHeight, bpc: 8, ...sheet });
-    }
-    postMessage({ type: 'progress', job, fraction: (index + 1) / pages.length });
+async function pdfPage(message) {
+  const page = pageFrom(await opened(message.page));
+  const [sheetWidth, sheetHeight] = sheetPixels(page);
+  const full = compose(page, sheetWidth, sheetHeight, sharedStaffWidth(message.staffWidths));
+  const image = { w: sheetWidth, h: sheetHeight, bpc: 8, ...sheetOfPage(page) };
+  if (message.mode === 'bw') {
+    // (on a page with printed color, a tint counts as paper here, so a picture on a colored ground
+    // prints as the picture and not as a black patch)
+    const bits = toBits600(composeTintsAsPaper(page, full, sheetWidth, sheetHeight) || full, sheetWidth, sheetHeight);
+    Object.assign(image, { w: bits.w, h: bits.h, bpc: 1, data: await deflate(bits.data) });
+  } else {
+    const inColor = composeColor(page, full, sheetWidth, sheetHeight);
+    if (inColor) image.rgb = true;
+    image.data = await deflate(inColor || full);
   }
-  // The piece's details go into the file as its document properties (title, composers, …).
-  const info = properties ? { ...properties, created: new Date() } : undefined;
-  const bytes = await buildPdf(images, PAGE_WIDTH_INCHES, PAGE_HEIGHT_INCHES, info);
-  postMessage({ type: 'pdf', job, pdf: new Blob([bytes], { type: 'application/pdf' }) });
+  postMessage({ type: 'pdfPage', job: message.job, image }, [image.data.buffer]);
 }
 
 // Loads the model ahead of the first photo (the app asks as soon as it opens).
@@ -488,7 +501,7 @@ async function warm(message) {
   postMessage({ type: 'warmed', job: message.job, usedModel: ready });
 }
 
-const WORK = { clean, preview: redraw, pdf: makePdf, edit, warm };
+const WORK = { clean, preview: redraw, pdfPage, edit, warm };
 
 // One message at a time, in the order they came.
 let queue = Promise.resolve();
