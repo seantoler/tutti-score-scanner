@@ -5,6 +5,8 @@
 // came from. The next or the previous page: swipe, the ‹ › buttons, or the
 // arrow keys. Each page has its own address (moving between pages replaces
 // it, so Back goes straight to the piece). Done goes back to the piece.
+// On a phone or a tablet held sideways the buttons stand in a column at the right, and an arrow on each side of the page (Doop
+// frames 4h and 4i; scanner.css).
 //
 // The pages lie side by side in a strip that the device itself scrolls, and that always comes to rest on a page
 // (CSS scroll snapping): it follows the finger, glides on and slows down as everything else on that phone or
@@ -28,6 +30,7 @@ import { removePage, splitFromOnePhoto, undoSplit } from '../pieces.js';
 import { uprightPhotos } from '../upright-photos.js';
 import { pinchZoom, MOST } from '../pinch-zoom.js';
 import { zoomSlider } from '../zoom-slider.js';
+import { pageArrows } from '../page-arrows.js';
 import { openEditPage } from './edit-page.js';
 
 // Which tab was chosen, kept while the app is open, so swiping through the photos stays on Photo.
@@ -38,17 +41,6 @@ const AT_REST = 140;           // milliseconds without scrolling after which the
 const SHARP_AFTER = 300;       // milliseconds a page stays before its sharper copy is asked for
 const SAYS_SO_AFTER = 400;     // milliseconds without the photo on screen before the screen says that it is coming
 const COMING = 'Getting the photo…';
-
-function chevron(direction) {
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  svg.classList.add('scanner-viewer-chevron');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', direction === 'back' ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6');
-  svg.append(path);
-  return svg;
-}
 
 export function viewerScreen({ host, address, signal, cleaner }) {
   const pieceId = address.id;
@@ -86,19 +78,10 @@ export function viewerScreen({ host, address, signal, cleaner }) {
 
   const bar = element('div', 'scanner-viewer-bar');
   const done = button('filled', 'Done');
-  done.classList.add('scanner-bar-button');
-  const previous = element('button', 'scanner-viewer-arrow');
-  previous.type = 'button';
-  previous.setAttribute('aria-label', 'Previous page');
-  previous.append(chevron('back'));
-  const next = element('button', 'scanner-viewer-arrow');
-  next.type = 'button';
-  next.setAttribute('aria-label', 'Next page');
-  next.append(chevron('forward'));
-  const count = element('span', 'scanner-viewer-count', '');
-  count.setAttribute('aria-live', 'polite');
+  done.classList.add('scanner-bar-button', 'scanner-viewer-done');
+  const arrows = pageArrows({ turnBy, signal });
   const turning = element('div', 'scanner-viewer-turning');
-  turning.append(previous, count, next);
+  turning.append(arrows.previous, arrows.count, arrows.next);
   const moreButton = element('button', 'button-quiet more-button scanner-viewer-more', '⋯');
   moreButton.type = 'button';
   moreButton.setAttribute('aria-label', 'More for this page');
@@ -262,9 +245,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
   function showNumber() {
     const pages = piece.pages || [];
     const page = pages[number - 1];
-    count.textContent = `Page ${number} of ${pages.length}`;
-    previous.setAttribute('aria-disabled', String(number === 1));
-    next.setAttribute('aria-disabled', String(number === pages.length));
+    arrows.show(number, pages.length);
     document.title = `Page ${number} · ${piece.title} · Tutti Score Scanner`;
     note.textContent = '';
     if (page.retakeKey) note.textContent = 'The new photo is being cleaned. This page is replaced once it’s ready.';
@@ -410,8 +391,6 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     }, { signal });
   }
 
-  previous.addEventListener('click', () => turnBy(-1), { signal });
-  next.addEventListener('click', () => turnBy(1), { signal });
   done.addEventListener('click', () => goTo(`/piece/${encodeURIComponent(pieceId)}`), { signal });
   document.addEventListener('keydown', (event) => {
     if (event.target.closest && event.target.closest('input, textarea, [contenteditable]')) return;

@@ -434,3 +434,15 @@ Sean read through the app's words and approved the new ones in Doop: frames 2c, 
 - **Messages no longer lie over the buttons.** In the Android app the bar on a piece's page stood higher than it should by the height of the phone's own gesture bar.
 - **Android** has the app's own icon and a plain opening screen, instead of Capacitor's.
 - **For Sean to try,** on the Pixel: the camera's buttons are right above the round button now. Does a thumb ever hit one by mistake?
+
+## Editing several pages, and screens held sideways (Dec 31, 2026)
+
+Doop frames 4h, 4i, 6 and 8c to 8f, approved by Sean on Dec 31.
+
+- **Edit page goes from page to page:** ‹ 3 of 12 › between Cancel and Save, on an iPad an arrow on each side of the page. What was done stays on every page, and one Save keeps it all; Cancel, the link at the top and Back ask first ("Discard your changes to 3 pages?"). Pages still waiting to be cleaned are passed over. Only the page on screen has its pictures, so a long book doesn't fill the device's memory (`app/scanner/screens/edit-page.js`, `page-arrows.js`, `page-edits.js`). If a page can't be saved, those before it are kept, and it is shown with what was done to it.
+- **The zoom slider is right above Cancel and Save**, as it is above Done in the viewer. The tools and what belongs to them stand together over it.
+- **Held sideways, the viewer and Edit page have their buttons in a column at the right** and an arrow on each side of the page, on a phone and an iPad alike. On a phone the top bar goes away there: the page is about twice as high as it was on Edit page.
+- **"120 of 184" instead of "Page 120 of 184"** on a phone held upright, so that a long book's numbers fit between the buttons. On the narrowest phones (under 360 pixels) the count on Edit page is in the link at the top.
+- **Edit details has the title too.** Tapping the title on the piece's page still renames it.
+- **The light/dark button stays at the right** on an iPhone's camera held sideways while pages are being cleaned.
+- **For Sean to try:** erase something on one page, turn the next, go back, and Save once. Then Edit page and the viewer on the Pixel and the iPad held sideways, with a wide page too (Primer).

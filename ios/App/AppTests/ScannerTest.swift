@@ -81,6 +81,17 @@ final class ScannerTest: XCTestCase {
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.42)))
         wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: undo)], timeout: 20)
         picture("Edit page, a stroke of the eraser")
+        // (held sideways the buttons stand in a column at the right, all of them on the screen, and nothing is lost)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        picture("Edit page, held sideways")
+        for name in ["Cancel", "Save", "Reset", "Next page", "Previous page"] {
+            XCTAssertTrue(app.frame.contains(page.buttons[name].frame), "\(name) is not all on the screen, held sideways: \(page.buttons[name].frame) in \(app.frame)")
+        }
+        XCTAssertGreaterThan(page.buttons["Save"].frame.midX, app.frame.width * 0.75, "Save doesn't stand at the right, held sideways.")
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        XCTAssertTrue(undo.isEnabled, "Turning the device lost the stroke of the eraser.")
         // (left without Save, it asks first, and Keep editing leaves everything as it stood)
         page.buttons["Cancel"].tap()
         find(page.staticTexts["Discard your changes to this page?"], "the question about unsaved changes")

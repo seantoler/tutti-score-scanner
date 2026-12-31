@@ -49,6 +49,8 @@
   --scanner-edit-tab: 3.5rem;                 /* Edit page's three tabs (Doop frame 8): 56px high... */
   --scanner-edit-icon: 1.125rem;              /* ...with an icon of 18px */
   --scanner-edit-row: 3.75rem;                /* the row over them, with Undo, Redo and Reset (Doop frame 8b): 60px */
+  --scanner-tools-column: 17.5rem;            /* held sideways, the column at the right with the buttons (Doop frames 4h and 8d): 280px... */
+  --scanner-tools-column-tablet: 18.75rem;    /* ...on a tablet 300px (frames 4i and 8f) */
   --scanner-corner-reach: 4rem;               /* a finger takes hold of a corner up to 32px from its middle */
   --scanner-corner-round: 1.75rem;            /* the round on a corner of the page: 28px with its line... */
   --scanner-corner-line: 4px;                 /* ...which is this thick */
@@ -1253,10 +1255,19 @@
   }
 }
 
-/* --- Edit page (Doop frames 8 and 8b) ------------------------------------------------------ */
+/* --- Edit page (Doop frames 8 to 8f) ------------------------------------------------------ */
+/* Cancel, ‹ 3 of 12 › and Save share the last row; the columns between them take what is left. */
 .score-scanner .scanner-edit {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto auto minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr) auto auto auto auto;
+  grid-template-areas:
+    "stage stage stage stage stage stage stage"
+    "tool tool tool tool tool tool tool"
+    "tabs tabs tabs tabs tabs tabs tabs"
+    "zoom zoom zoom zoom zoom zoom zoom"
+    "cancel . back count on . save";
+  align-items: center;
   height: calc(100dvh - var(--top-bar-height) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--space) - var(--space-large));
   min-height: 20rem;
 }
@@ -1264,8 +1275,9 @@
 /* One finger scrolls a page that is large, as in the viewer, but not where it takes hold of a corner, nor with the eraser. Two are
    pinch-zoom.js's. */
 .score-scanner .scanner-edit-stage {
+  grid-area: stage;
+  align-self: stretch;
   position: relative;
-  flex: 1;
   min-height: 0;
   display: flex;
   overflow: hidden;
@@ -1382,10 +1394,15 @@
   pointer-events: none;
 }
 
-/* Under the page: how large it is shown, then what belongs to the tool chosen. */
-.score-scanner .scanner-edit-controls .scanner-zoom {
+/* Under the page: what belongs to the tool chosen, the tools, and how large the page is shown, right above the buttons (Doop frame 8c). */
+.score-scanner .scanner-edit > .scanner-zoom {
+  grid-area: zoom;
   margin-top: 0;
   border-top: 1px solid var(--color-border);
+}
+
+.score-scanner .scanner-edit-steps {
+  display: flex;
 }
 
 .score-scanner .scanner-edit-row {
@@ -1393,6 +1410,8 @@
   align-items: center;
   gap: var(--space-tiny);
   min-height: var(--scanner-edit-row);
+  grid-area: tool;
+  border-top: 1px solid var(--color-border);
 }
 
 .score-scanner .scanner-edit-step {
@@ -1457,24 +1476,36 @@
   background: var(--color-accent);
 }
 
-.score-scanner .scanner-edit-bar {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  align-items: center;
-  gap: var(--space-small);
-  padding: 0;
-}
-
-.score-scanner .scanner-edit-bar > .scanner-bar-button {
+.score-scanner .scanner-edit-cancel {
+  grid-area: cancel;
   justify-self: start;
 }
 
-.score-scanner .scanner-edit-bar > .scanner-bar-button:last-child {
+.score-scanner .scanner-edit-save {
+  grid-area: save;
   justify-self: end;
 }
 
+.score-scanner .scanner-edit :is(.scanner-edit-cancel, .scanner-edit-save, .scanner-viewer-arrow) {
+  margin-top: var(--space-small);
+}
+
+.score-scanner .scanner-arrow-back {
+  grid-area: back;
+}
+
+.score-scanner .scanner-arrow-on {
+  grid-area: on;
+}
+
+.score-scanner .scanner-edit .scanner-viewer-count {
+  grid-area: count;
+  margin: var(--space-small) var(--space-small) 0;
+}
+
 .score-scanner .scanner-edit-tabs {
-  grid-column: 1 / -1;
+  grid-area: tabs;
+  margin-bottom: var(--space-small);
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: var(--space-small);
@@ -1511,37 +1542,64 @@
   cursor: default;
 }
 
-/* On a wide screen the tabs stand between Cancel and Save, so that the page keeps its height. */
+/* A very small phone has no room for the count between the buttons: the link at the top says it (edit-page.js). */
+@media (max-width: 22.4rem) {
+  .score-scanner .scanner-edit .scanner-viewer-count {
+    display: none;
+  }
+}
+
+/* A tablet held upright (Doop frame 8e): an arrow on each side of the page, the slider and the tool's own row side by side, the tabs
+   between Cancel and Save. The page keeps its height so. The link at the top says which page it is. */
 @media (min-width: 48rem) {
-  .score-scanner .scanner-edit-bar {
-    grid-template-columns: 1fr auto 1fr;
+  .score-scanner .scanner-edit {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "back stage stage on"
+      "zoom zoom tool tool"
+      "tabs tabs tabs tabs";
   }
 
-  .score-scanner .scanner-edit-tabs {
-    grid-area: 1 / 2;
-    grid-template-columns: repeat(3, var(--scanner-page-tile));
+  /* (in the tabs' row, at its two ends: a column of their own would take room from the page) */
+  .score-scanner .scanner-edit-cancel {
+    grid-area: tabs / 1 / tabs / span 2;
   }
 
-  .score-scanner .scanner-edit-bar > .scanner-bar-button:nth-child(2) {
-    grid-area: 1 / 1;
+  .score-scanner .scanner-edit-save {
+    grid-area: tabs / 3 / tabs / span 2;
   }
 
-  /* (the slider and the tool's own row side by side) */
-  .score-scanner .scanner-edit-controls {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: var(--space-large);
-    border-top: 1px solid var(--color-border);
+  .score-scanner .scanner-edit-stage {
+    margin: 0;
   }
 
-  .score-scanner .scanner-edit-controls .scanner-zoom {
-    flex: 0 1 var(--scanner-zoom-width);
-    border-top: 0;
+  .score-scanner .scanner-edit .scanner-viewer-count {
+    display: none;
+  }
+
+  .score-scanner .scanner-edit .scanner-viewer-arrow {
+    margin-top: 0;
+  }
+
+  .score-scanner .scanner-arrow-on {
+    justify-self: end;
+  }
+
+  .score-scanner .scanner-edit > .scanner-zoom {
+    height: var(--scanner-edit-row);
+    padding-inline-start: var(--space-large);
+    border-bottom: 0;
   }
 
   .score-scanner .scanner-edit-row {
-    flex: 0 1 var(--scanner-about-width);
+    padding-inline-start: var(--space-large);
+  }
+
+  .score-scanner .scanner-edit-tabs {
+    justify-self: center;
+    grid-template-columns: repeat(3, var(--scanner-page-tile));
+    margin-bottom: 0;
   }
 }
 
@@ -1582,7 +1640,25 @@
 
 .score-scanner .scanner-viewer-count {
   font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+
+@media (max-width: 22.4rem) {
+  .score-scanner .scanner-viewer-turning {
+    gap: var(--space-tiny);
+  }
+}
+
+/* (on a phone held upright "Page" is only read out: "Page 120 of 184" has no room there) */
+@media (max-width: 47.99rem) and (orientation: portrait) {
+  .score-scanner .scanner-viewer-count-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .score-scanner .scanner-viewer-arrow {
@@ -1611,6 +1687,163 @@
   stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* --- The viewer and Edit page held sideways (Doop frames 4h, 4i, 8d and 8f) ----------------------
+   The page has the whole height; the buttons stand in a column at the right, and an arrow on each side of the page. The zoom
+   slider is right above the buttons at the column's foot, as it is with the phone held upright. */
+@media (orientation: landscape) and (min-width: 35rem) {
+  .score-scanner :is(.scanner-viewer, .scanner-edit) {
+    --around: var(--space);
+    position: fixed;
+    inset: calc(var(--top-bar-height) + env(safe-area-inset-top, 0px)) 0 0;
+    height: auto;
+    min-height: 0;
+    padding: 0 max(var(--space-large), env(safe-area-inset-right, 0px)) env(safe-area-inset-bottom, 0px) max(var(--around), env(safe-area-inset-left, 0px));
+    display: grid;
+    align-items: center;
+    column-gap: var(--space-small);
+    row-gap: var(--space);
+    grid-template-columns: auto minmax(0, 1fr) auto calc(var(--scanner-tools-column-tablet) - var(--space-large) - var(--space-small));
+  }
+
+  .score-scanner .scanner-viewer {
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "back stage on count"
+      "back stage on tabs"
+      "back stage on ."
+      "back stage on zoom"
+      "back stage on foot";
+  }
+
+  .score-scanner .scanner-edit {
+    grid-template-rows: auto auto auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "back stage on count"
+      "back stage on tabs"
+      "back stage on tool"
+      "back stage on steps"
+      "back stage on ."
+      "back stage on zoom"
+      "back stage on foot";
+  }
+
+  /* The column's own ground. */
+  .score-scanner :is(.scanner-viewer, .scanner-edit)::before {
+    content: "";
+    grid-area: 1 / 4 / -1 / -1;
+    align-self: stretch;
+    margin: 0 calc(-1 * max(var(--space-large), env(safe-area-inset-right, 0px))) calc(-1 * env(safe-area-inset-bottom, 0px)) calc(-1 * var(--space));
+    border-inline-start: 1px solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  .score-scanner :is(.scanner-viewer, .scanner-edit) > *,
+  .score-scanner .scanner-viewer-bar > *,
+  .score-scanner .scanner-edit-row > * {
+    z-index: 1;                    /* (in front of that ground) */
+  }
+
+  .score-scanner :is(.scanner-viewer-bar, .scanner-viewer-turning, .scanner-edit-row) {
+    display: contents;
+  }
+
+  .score-scanner :is(.scanner-viewer-stage, .scanner-edit-stage) {
+    grid-area: stage;
+    align-self: stretch;
+    margin: 0;
+  }
+
+  .score-scanner .scanner-arrow-on {
+    margin-inline-end: var(--space-large);   /* (the column's ground reaches this far less a little) */
+  }
+
+  .score-scanner .scanner-edit .scanner-viewer-arrow {
+    margin-top: 0;
+  }
+
+  .score-scanner :is(.scanner-viewer, .scanner-edit) .scanner-viewer-count {
+    display: block;
+    grid-area: count;
+    margin: var(--around) 0 0;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .score-scanner .scanner-viewer-tabs {
+    grid-area: tabs;
+    justify-content: center;
+  }
+
+  .score-scanner .scanner-edit-tabs {
+    grid-area: tabs;
+    justify-self: stretch;
+    grid-template-columns: repeat(3, 1fr);
+    margin: 0;
+  }
+
+  .score-scanner :is(.scanner-edit-sizes, .scanner-edit-does) {
+    grid-area: tool;
+    min-height: var(--scanner-zoom-row);
+  }
+
+  .score-scanner .scanner-edit-steps {
+    grid-area: steps;
+    justify-self: start;
+  }
+
+  .score-scanner .scanner-edit-row > .scanner-bar-button {
+    grid-area: steps;
+    justify-self: end;
+  }
+
+  .score-scanner :is(.scanner-viewer, .scanner-edit) .scanner-zoom {
+    grid-area: zoom;
+    height: var(--tap-target);
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .score-scanner :is(.scanner-viewer-done, .scanner-viewer-more, .scanner-edit-cancel, .scanner-edit-save) {
+    grid-area: foot;
+    margin: 0 0 var(--around);
+  }
+
+  .score-scanner .scanner-viewer-bar > .scanner-viewer-more {
+    justify-self: end;
+  }
+}
+
+/* A phone: no top bar, so that the page has all of the little height there is (Cancel, Save and Done lead away). */
+@media (orientation: landscape) and (min-width: 35rem) and (max-height: 30rem) {
+  :root:has(.score-scanner :is(.scanner-viewer, .scanner-edit)) .standalone-top-bar {
+    display: none;
+  }
+
+  .score-scanner :is(.scanner-viewer, .scanner-edit) {
+    top: 0;
+    padding-top: env(safe-area-inset-top, 0px);
+    row-gap: var(--space-small);
+    grid-template-columns: auto minmax(0, 1fr) auto calc(var(--scanner-tools-column) - var(--space-large) - var(--space-small));
+  }
+
+  .score-scanner .scanner-arrow-on {
+    margin-inline-end: var(--space);
+  }
+}
+
+/* (a browser's own bars leave a phone less height still) */
+@media (orientation: landscape) and (min-width: 35rem) and (max-height: 21.5rem) {
+  .score-scanner :is(.scanner-viewer, .scanner-edit) {
+    --around: var(--space-small);
+    row-gap: 0;
+  }
+
+  .score-scanner .scanner-edit-tab {
+    min-height: var(--tap-target);
+  }
 }
 
 /* Export ▾ is as tall as the pill beside it. */
@@ -2413,8 +2646,9 @@
   clip-path: inset(50%);
 }
 
+/* (it keeps its place: without it the Theme button would slide over beside the arrow) */
 :root[data-camera-held] .standalone-top-bar .top-bar-status {
-  display: none;
+  visibility: hidden;
 }
 
 /* As the phone is held the choices stand one above the other in the middle: held to the left Auto, one page, two pages. (Held to
