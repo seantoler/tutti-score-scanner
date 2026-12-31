@@ -88,3 +88,9 @@ test('how fast the phone was going: the sums in the worker and in the app, its c
   assert.match(log({ paces: [80, 95], compiledPaces: [35.2, 36.8] }), /95 ms after it \(compiled: 35 and 37 ms\)\r\n/);
   assert.doesNotMatch(log({}), /small sums/);
 });
+
+test('reading a photo says where its time went, once the app keeps that', () => {
+  const page = { photoKey: 'a', cleanKey: 'c', taken, cleaning: cleaning(9000, { read: 2000, readSteps: { open: 350, turn: 640, full: 1010 } }) };
+  const text = testLog({ piece: { title: 'Piece', pages: [page] }, photos: [{ key: 'a', name: 'Photo 1.jpg', bytes: 2e6 }] });
+  assert.match(text, /reading the photo 2\.0 s \(opening it 0\.3 s, which way up it is 0\.6 s, its full copy 1\.0 s\), flattening model/);
+});

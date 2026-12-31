@@ -19,6 +19,7 @@
  */
 import { components } from './pixel-passes.js';
 import { gridMapAt } from './page-map.js';
+import { brightestSquares } from './compiled-passes.js';
 
 const LEAST_LETTERS = 10;           // marks like letters that make a tint a ground (fingers: 6 at most; grounds: 18 and up)
 const LEAST_GROUND = 0.015;         // a run smaller than this share of the picture is not looked at: a finger, a small picture
@@ -42,11 +43,7 @@ export function writtenRuns(gray, w, h, { grid, cw, ch, step }) {
 
 // How many marks like letters stand in one run of tint, inside the box x0..x1, y0..y1 of the picture; counted no further than needed.
 function lettersOn(gray, w, lab, cw, step, run, x0, y0, x1, y1) {
-  const bw = x1 - x0, bh = y1 - y0, across = Math.ceil(bw / CELL), down = Math.ceil(bh / CELL), brightest = new Uint8Array(across * down);
-  for (let y = 0; y < bh; y++) {
-    const from = (y0 + y) * w + x0, row = Math.floor(y / CELL) * across;
-    for (let x = 0; x < bw; x++) { const o = row + (x >> 3); if (gray[from + x] > brightest[o]) brightest[o] = gray[from + x]; }
-  }
+  const bw = x1 - x0, bh = y1 - y0, across = Math.ceil(bw / CELL), down = Math.ceil(bh / CELL), brightest = brightestSquares(gray, w, [x0, y0, x1, y1], CELL);
   const limit = new Float32Array(across * down);
   for (let y = 0; y < down; y++) for (let x = 0; x < across; x++) {
     let sum = 0, count = 0;

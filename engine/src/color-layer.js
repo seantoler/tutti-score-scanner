@@ -21,7 +21,7 @@
  *
  * Plain JavaScript, no dependencies; safe in a worker. Photos never leave the device.
  */
-import { surfaceSums, reached, LIGHTEST_NEAR, DARKEST_NEAR } from './compiled-passes.js';
+import { surfaceSums, quarterColors, colorsLaidOver, drawTint, closedOver, inkLaidOn } from './compiled-passes.js';
 import { gridMapAt, columnMapAt } from './page-map.js';
 import { coloredStrokes } from './colored-strokes.js';
 import { stripedTints } from './striped-tints.js';
@@ -81,9 +81,11 @@ function coloredPlaces({ photo, toPhoto, toFlat, bad, gray }, { rgb, off, ground
   const { pageW, pageH } = toFlat, count = w * h;
   // each cell against the paper: brightness (paper is 1) and color (how far apart its three shares stand)
   const light = new Float32Array(count), color = new Float32Array(count), candidate = new Uint8Array(count);
+  const papers = new Float64Array(w);
   for (let i = 0; i < count; i++) {
+    if (i % w === 0) paper.row(i / w, papers);
     if (off[i]) continue;
-    const at = paper.at(i % w, (i / w) | 0), r = rgb[i * 3] / (paper.tone[0] * at), g = rgb[i * 3 + 1] / (paper.tone[1] * at), b = rgb[i * 3 + 2] / (paper.tone[2] * at);
+    const at = papers[i % w], r = rgb[i * 3] / (paper.tone[0] * at), g = rgb[i * 3 + 1] / (paper.tone[1] * at), b = rgb[i * 3 + 2] / (paper.tone[2] * at);
     light[i] = (r + g + b) / 3; color[i] = Math.max(r, g, b) - Math.min(r, g, b);
     candidate[i] = (light[i] > MID_TONE[0] && light[i] < MID_TONE[1]) || color[i] > CLEARLY_COLORED ? 1 : 0;
   }
@@ -135,7 +137,12 @@ function coloredPlaces({ photo, toPhoto, toFlat, bad, gray }, { rgb, off, ground
 // ground: 1 on a colored ground with words on it, where onGround says so (null without any).
 export function quarterPage(photo, toPhoto, toFlat, bad, onGround = null) {
   const { rgba, w: photoW, h: photoH } = photo, { pageW, pageH } = toFlat;
-  const w = Math.floor(pageW / CELL), h = Math.floor(pageH / CELL), rgb = new Uint8Array(w * h * 3), off = new Uint8Array(w * h), ground = onGround ? new Uint8Array(w * h) : null, place = new Float32Array(2);
+  const w = Math.floor(pageW / CELL), h = Math.floor(pageH / CELL), off = new Uint8Array(w * h), ground = onGround ? new Uint8Array(w * h) : null, place = new Float32Array(2);
+  const quick = quarterColors(photo, toPhoto, toFlat, bad, w, h), rgb = quick ? quick.rgb : new Uint8Array(w * h * 3);
+  if (quick) {
+    for (let o = 0; o < off.length; o++) if (quick.at[2 * o] < 0) off[o] = 1; else if (ground && onGround(quick.at[2 * o], quick.at[2 * o + 1])) ground[o] = 1;
+    return { rgb, off, w, h, ground };
+  }
   for (let cy = 0; cy < h; cy++) for (let cx = 0; cx < w; cx++) {
     const px = cx * CELL + 2, py = cy * CELL + 2, o = cy * w + cx;
     if (bad[py * pageW + px]) { off[o] = 1; continue; }
@@ -155,7 +162,8 @@ export function quarterPage(photo, toPhoto, toFlat, bad, onGround = null) {
  * its color (the middle value, over the paper's cells, of each of red, green and blue against their mean).
  * A surface this stiff cannot follow a tinted box, however large, which is the point: the box then stands out.
  * followed: 1 for each column whose own shading may be followed (alongTheCurl); left out, all of them.
- * Returns { at(cellX, cellY), tone: [r, g, b] }, or null for a page with almost no paper.
+ * Returns { at(cellX, cellY), row(cellY, into), tone: [r, g, b], terms, smooth }, or null for a page with almost no paper (terms and smooth: what `at` goes by,
+ * the surface's six and each column's own factor).
  */
 export function smoothPaper({ rgb, off, w, h }, followed = null) {
   const count = w * h, mean = new Float32Array(count), histogram = new Uint32Array(256); let shown = 0;
@@ -164,6 +172,8 @@ export function smoothPaper({ rgb, off, w, h }, followed = null) {
   let level = 0; for (let sum = 0; level < 255 && (sum += histogram[level]) < 0.4 * shown; level++);
   let terms = null;
   const surface = (x, y) => { const u = x / w - 0.5, v = y / h - 0.5; return terms[0] + terms[1] * u + terms[2] * v + terms[3] * u * u + terms[4] * u * v + terms[5] * v * v; };
+  // (the same along the whole row y of cells, the same sums in the same order)
+  const surfaceRow = (y, into) => { const v = y / h - 0.5, down = terms[2] * v, last = terms[5] * v * v; for (let x = 0; x < w; x++) { const u = x / w - 0.5; into[x] = terms[0] + terms[1] * u + down + terms[3] * u * u + terms[4] * u * v + last; } };
   for (let round = 0; round < 5; round++) {
     const sums = Array.from({ length: 6 }, () => new Float64Array(7)), row = new Float64Array(6), flatSums = new Float64Array(42); const quick = surfaceSums(mean, off, w, h, terms, level, flatSums); let used = quick || 0;
     if (quick === null) for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { // the plain way: the same sums
@@ -174,38 +184,37 @@ export function smoothPaper({ rgb, off, w, h }, followed = null) {
       used++;
     }
     for (let a = 0; a < 6; a++) { for (let b = 0; b < 6; b++) sums[a][b] = flatSums[Math.min(a, b) * 7 + Math.max(a, b)]; sums[a][6] = flatSums[a * 7 + 6]; }
-    if (used < 200) return terms ? paperWith(terms, alongTheCurl(surface)) : null;
+    if (used < 200) return terms ? paperWith(alongTheCurl(surface)) : null;
     const solved = solve(sums); if (!solved) return null;
     terms = solved;
   }
-  return paperWith(terms, alongTheCurl(surface));
+  return paperWith(alongTheCurl(surface));
   // The shading of a curled page: toward the fold the paper darkens column by column, faster than the smooth
   // surface can bend (p. 48: over two inches beside the fold read as tint). Each column's paper, as the brightness
   // three quarters of the way up its cells against the surface (cells near the paper's own brightness only: ink and
   // pictures are left out; a tinted box, even one a third of the page tall, lies below that mark), smoothed across
   // nine columns, is followed as well.
   function alongTheCurl(at) {
-    const factor = new Float32Array(w).fill(1), ratios = new Float64Array(h);
-    for (let x = 0; x < w; x++) {
-      let count = 0;
-      for (let y = 0; y < h; y++) { const i = y * w + x; if (off[i]) continue; const ratio = mean[i] / at(x, y); if (ratio > COLUMN_PAPER[0] && ratio < COLUMN_PAPER[1]) ratios[count++] = ratio; }
-      if (count >= COLUMN_CELLS && (!followed || followed[x])) factor[x] = ratios.subarray(0, count).sort()[Math.floor(COLUMN_RANK * (count - 1))];
-    }
+    const factor = new Float32Array(w).fill(1), ratios = new Float64Array(w * h), counts = new Int32Array(w), usual = new Float64Array(w);
+    for (let y = 0; y < h; y++) { surfaceRow(y, usual); for (let x = 0; x < w; x++) { const i = y * w + x; if (off[i]) continue; const ratio = mean[i] / usual[x]; if (ratio > COLUMN_PAPER[0] && ratio < COLUMN_PAPER[1]) ratios[x * h + counts[x]++] = ratio; } }
+    for (let x = 0; x < w; x++) if (counts[x] >= COLUMN_CELLS && (!followed || followed[x])) factor[x] = ratios.subarray(x * h, x * h + counts[x]).sort()[Math.floor(COLUMN_RANK * (counts[x] - 1))];
     const smooth = new Float32Array(w), window = [];
     for (let x = 0; x < w; x++) { window.length = 0; for (let k = Math.max(0, x - 4); k <= Math.min(w - 1, x + 4); k++) window.push(factor[k]); window.sort((a, b) => a - b); smooth[x] = window[window.length >> 1]; }
-    return (x, y) => at(x, y) * smooth[Math.max(0, Math.min(w - 1, Math.round(x)))];
+    return { smooth, at: (x, y) => at(x, y) * smooth[Math.max(0, Math.min(w - 1, Math.round(x)))] };
   }
-  function paperWith(_, at) {
+  function paperWith({ smooth, at }) {
     // the paper's color: per channel, the middle value of channel / mean over the paper's cells (in thousandths)
-    const shares = [new Uint32Array(3001), new Uint32Array(3001), new Uint32Array(3001)]; let papers = 0;
+    const shares = [new Uint32Array(3001), new Uint32Array(3001), new Uint32Array(3001)], usual = new Float64Array(w); let papers = 0;
+    const row = (y, into) => { surfaceRow(y, into); for (let x = 0; x < w; x++) into[x] *= smooth[x]; };   // (what `at` says all along a row of cells)
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const i = y * w + x; if (off[i] || mean[i] <= at(x, y) * 0.97) continue;
+      if (x === 0) row(y, usual);
+      const i = y * w + x; if (off[i] || mean[i] <= usual[x] * 0.97) continue;
       for (let c = 0; c < 3; c++) shares[c][Math.min(3000, Math.round(1000 * rgb[i * 3 + c] / mean[i]))]++;
       papers++;
     }
     if (!papers) return null;
     const tone = shares.map(list => { let middle = 0; for (let sum = 0; middle < 3000 && (sum += list[middle]) < papers / 2; middle++); return middle / 1000; });
-    return { at, tone };
+    return { at, row, tone, terms, smooth };
   }
 }
 // The columns that no colored ground crosses: elsewhere too little paper is left to tell a column's own shading by.
@@ -308,38 +317,15 @@ const ranked = (list, share) => { const sorted = Float32Array.from(list).sort();
  */
 function drawRegions(paint, w, h, pageW, pageH, { photo, toPhoto, toFlat, bad, paper, gray, tinted, light, striped }) {
   const grown = grow(paint, w, h, 2), patches = components(grown, w, h), regions = [];
-  const { rgba, w: photoW, h: photoH } = photo, place = new Float32Array(2), wx = new Float32Array(4), wy = new Float32Array(4), sum = new Float32Array(3);
   // how much of the color to lay on, cell by cell: 1 inside, fading to 0 over the two cells that were added
   const cover = new Float32Array(w * h), inner = grow(paint, w, h, 1);
   for (let i = 0; i < cover.length; i++) cover[i] = paint[i] ? 1 : inner[i] ? 0.67 : grown[i] ? 0.33 : 0;
-  const coverAt = (px, py) => { // bilinear between cell middles
-    const cx = Math.min(w - 1.001, Math.max(0, (px - 1.5) / CELL)), cy = Math.min(h - 1.001, Math.max(0, (py - 1.5) / CELL)), ix = cx | 0, iy = cy | 0, tx = cx - ix, ty = cy - iy, i = iy * w + ix;
-    return (cover[i] * (1 - tx) + cover[i + 1] * tx) * (1 - ty) + (cover[i + w] * (1 - tx) + cover[i + w + 1] * tx) * ty;
-  };
   for (let k = 1; k <= patches.count; k++) {
     const [cx0, cy0, cx1, cy1] = patches.boxes[k];
     const x = cx0 * CELL, y = cy0 * CELL, rw = Math.min(pageW, (cx1 + 1) * CELL) - x, rh = Math.min(pageH, (cy1 + 1) * CELL) - y;
     const rgb = new Uint8Array(rw * rh * 3), alpha = new Uint8Array(rw * rh), blackInk = new Uint8Array(rw * rh), darkInk = new Uint8Array(rw * rh);
-    for (let ry = 0; ry < rh; ry++) for (let rx = 0; rx < rw; rx++) {
-      const px = x + rx, py = y + ry, cell = ((py / CELL) | 0) * w + ((px / CELL) | 0), o = ry * rw + rx;
-      if (patches.label[cell] !== k || bad[py * pageW + px]) continue;
-      columnMapAt(toFlat, px, py, place); gridMapAt(toPhoto, place[0], place[1], place);
-      const sx = place[0], sy = place[1];
-      if (sx < 1 || sy < 1 || sx >= photoW - 2 || sy >= photoH - 2) continue;
-      const ix = Math.floor(sx), iy = Math.floor(sy), tx = sx - ix, ty = sy - iy, tx2 = tx * tx, tx3 = tx2 * tx, ty2 = ty * ty, ty3 = ty2 * ty;
-      wx[0] = -0.5 * tx3 + tx2 - 0.5 * tx; wx[1] = 1.5 * tx3 - 2.5 * tx2 + 1; wx[2] = -1.5 * tx3 + 2 * tx2 + 0.5 * tx; wx[3] = 0.5 * tx3 - 0.5 * tx2;
-      wy[0] = -0.5 * ty3 + ty2 - 0.5 * ty; wy[1] = 1.5 * ty3 - 2.5 * ty2 + 1; wy[2] = -1.5 * ty3 + 2 * ty2 + 0.5 * ty; wy[3] = 0.5 * ty3 - 0.5 * ty2;
-      sum[0] = sum[1] = sum[2] = 0;
-      for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const p = ((iy - 1 + j) * photoW + ix - 1 + i) * 4, weight = wy[j] * wx[i]; sum[0] += weight * rgba[p]; sum[1] += weight * rgba[p + 1]; sum[2] += weight * rgba[p + 2]; }
-      const at = paper.at(px / CELL, py / CELL), r = sum[0] / (paper.tone[0] * at), g = sum[1] / (paper.tone[1] * at), b = sum[2] / (paper.tone[2] * at);
-      sum[0] = r; sum[1] = g; sum[2] = b;
-      for (let c = 0; c < 3; c++) { const value = (sum[c] - DARKEST) / (LIGHTEST - DARKEST); rgb[o * 3 + c] = value <= 0 ? 0 : value >= 1 ? 255 : Math.round(255 * value); }
-      alpha[o] = Math.round(255 * coverAt(px, py));
-      // black print in or beside a picture (a drawing's outlines, a word the patch's rim runs over): dark and
-      // without color in the photo, and ink on the black-and-white page
-      if ((r + g + b) / 3 <= MID_TONE[0] && Math.max(r, g, b) - Math.min(r, g, b) <= CLEARLY_COLORED && gray && gray[py * pageW + px] < 128) blackInk[o] = 1;
-      if ((r + g + b) / 3 <= STRIPE_INK && gray && gray[py * pageW + px] < 128) darkInk[o] = 1;
-    }
+    const seen = { photo, toPhoto, toFlat, bad, gray, paper }, cells = { k, label: patches.label, cover, w, h }, box = { x, y, rw, rh }, into = { rgb, alpha, blackInk, darkInk };
+    if (!drawTint(seen, cells, box, [DARKEST, LIGHTEST, MID_TONE[0], CLEARLY_COLORED, STRIPE_INK], into)) seenPlainly(seen, cells, box, into);
     // the patch's tint: its tinted cells whose brightness is the patch's usual one (the cells of the tint itself,
     // not of the print on it)
     const levels = [];
@@ -360,16 +346,8 @@ function drawRegions(paint, w, h, pageW, pageH, { photo, toPhoto, toFlat, bad, p
     }
     const lightTint = !!gray && tintCells > 0 && whiteCells >= 0.9 * tintCells;
     if (lightTint) {
-      const asSeen = rgb.slice(); closeOverStrokes(rgb, rw, rh, STROKE_REACH);
-      for (let ry = 0; ry < rh; ry++) for (let rx = 0; rx < rw; rx++) {
-        const o = ry * rw + rx, ink = gray[(y + ry) * pageW + x + rx]; if (ink === 255) continue;
-        // (a dark shape of a color of its own, a blue triangle on a tan ground, is ink on the black-and-white page as well: too
-        // broad to have been closed over, and colored, it keeps its color)
-        const [r, g, b] = [asSeen[o * 3], asSeen[o * 3 + 1], asSeen[o * 3 + 2]];
-        const lifted = Math.max(rgb[o * 3] - r, rgb[o * 3 + 1] - g, rgb[o * 3 + 2] - b);   // by the closing: a stroke is lifted to its ground, a broad shape by the paper's grain only
-        if (Math.max(r, g, b) - Math.min(r, g, b) > 2 * CLEARLY_COLORED * 255 && lifted <= GRAIN) { for (let c = 0; c < 3; c++) rgb[o * 3 + c] = asSeen[o * 3 + c]; continue; }
-        for (let c = 0; c < 3; c++) rgb[o * 3 + c] = (rgb[o * 3 + c] * ink + 127) / 255;
-      }
+      const asSeen = rgb.slice(), colored = 2 * CLEARLY_COLORED * 255; closeOverStrokes(rgb, rw, rh, STROKE_REACH);
+      if (!inkLaidOn(rgb, asSeen, box, gray, pageW, colored, GRAIN)) inkOnTint(rgb, asSeen, box, gray, pageW, colored);
     } else {
       // a picture: its black print is taken from the black-and-white page, where it is crisp
       for (let ry = 0; ry < rh; ry++) for (let rx = 0; rx < rw; rx++) { const o = ry * rw + rx; if (blackInk[o]) rgb[o * 3] = rgb[o * 3 + 1] = rgb[o * 3 + 2] = gray[(y + ry) * pageW + x + rx]; }
@@ -379,15 +357,57 @@ function drawRegions(paint, w, h, pageW, pageH, { photo, toPhoto, toFlat, bad, p
   return regions;
 }
 
+// The pixels of a colored place (rw x rh from (x, y) on; the cells labelled k), drawn from the photo: their color, how much of it to lay
+// on, and which are black print or dark. The plain way (compiled-passes.js, drawTint, does the same sums quicker).
+function seenPlainly({ photo, toPhoto, toFlat, bad, gray, paper }, { k, label, cover, w, h }, { x, y, rw, rh }, { rgb, alpha, blackInk, darkInk }) {
+  const { rgba, w: photoW, h: photoH } = photo, { pageW } = toFlat, place = new Float32Array(2), wx = new Float32Array(4), wy = new Float32Array(4), sum = new Float32Array(3);
+  const coverAt = (px, py) => { // bilinear between cell middles
+    const cx = Math.min(w - 1.001, Math.max(0, (px - 1.5) / CELL)), cy = Math.min(h - 1.001, Math.max(0, (py - 1.5) / CELL)), ix = cx | 0, iy = cy | 0, tx = cx - ix, ty = cy - iy, i = iy * w + ix;
+    return (cover[i] * (1 - tx) + cover[i + 1] * tx) * (1 - ty) + (cover[i + w] * (1 - tx) + cover[i + w + 1] * tx) * ty;
+  };
+  for (let ry = 0; ry < rh; ry++) for (let rx = 0; rx < rw; rx++) {
+    const px = x + rx, py = y + ry, cell = ((py / CELL) | 0) * w + ((px / CELL) | 0), o = ry * rw + rx;
+    if (label[cell] !== k || bad[py * pageW + px]) continue;
+    columnMapAt(toFlat, px, py, place); gridMapAt(toPhoto, place[0], place[1], place);
+    const sx = place[0], sy = place[1];
+    if (sx < 1 || sy < 1 || sx >= photoW - 2 || sy >= photoH - 2) continue;
+    const ix = Math.floor(sx), iy = Math.floor(sy), tx = sx - ix, ty = sy - iy, tx2 = tx * tx, tx3 = tx2 * tx, ty2 = ty * ty, ty3 = ty2 * ty;
+    wx[0] = -0.5 * tx3 + tx2 - 0.5 * tx; wx[1] = 1.5 * tx3 - 2.5 * tx2 + 1; wx[2] = -1.5 * tx3 + 2 * tx2 + 0.5 * tx; wx[3] = 0.5 * tx3 - 0.5 * tx2;
+    wy[0] = -0.5 * ty3 + ty2 - 0.5 * ty; wy[1] = 1.5 * ty3 - 2.5 * ty2 + 1; wy[2] = -1.5 * ty3 + 2 * ty2 + 0.5 * ty; wy[3] = 0.5 * ty3 - 0.5 * ty2;
+    sum[0] = sum[1] = sum[2] = 0;
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) { const p = ((iy - 1 + j) * photoW + ix - 1 + i) * 4, weight = wy[j] * wx[i]; sum[0] += weight * rgba[p]; sum[1] += weight * rgba[p + 1]; sum[2] += weight * rgba[p + 2]; }
+    const at = paper.at(px / CELL, py / CELL), r = sum[0] / (paper.tone[0] * at), g = sum[1] / (paper.tone[1] * at), b = sum[2] / (paper.tone[2] * at);
+    sum[0] = r; sum[1] = g; sum[2] = b;
+    for (let c = 0; c < 3; c++) { const value = (sum[c] - DARKEST) / (LIGHTEST - DARKEST); rgb[o * 3 + c] = value <= 0 ? 0 : value >= 1 ? 255 : Math.round(255 * value); }
+    alpha[o] = Math.round(255 * coverAt(px, py));
+    // black print in or beside a picture (a drawing's outlines, a word the patch's rim runs over): dark and
+    // without color in the photo, and ink on the black-and-white page
+    if ((r + g + b) / 3 <= MID_TONE[0] && Math.max(r, g, b) - Math.min(r, g, b) <= CLEARLY_COLORED && gray && gray[py * pageW + px] < 128) blackInk[o] = 1;
+    if ((r + g + b) / 3 <= STRIPE_INK && gray && gray[py * pageW + px] < 128) darkInk[o] = 1;
+  }
+}
+
+// The page's own ink laid on a tint whose strokes have been closed over; asSeen: the tint before that. The plain way (compiled-passes.js, inkLaidOn).
+function inkOnTint(rgb, asSeen, { x, y, rw, rh }, gray, pageW, colored) {
+  for (let ry = 0; ry < rh; ry++) for (let rx = 0; rx < rw; rx++) {
+    const o = ry * rw + rx, ink = gray[(y + ry) * pageW + x + rx]; if (ink === 255) continue;
+    // (a dark shape of a color of its own, a blue triangle on a tan ground, is ink on the black-and-white page as well: too
+    // broad to have been closed over, and colored, it keeps its color)
+    const [r, g, b] = [asSeen[o * 3], asSeen[o * 3 + 1], asSeen[o * 3 + 2]];
+    const lifted = Math.max(rgb[o * 3] - r, rgb[o * 3 + 1] - g, rgb[o * 3 + 2] - b);   // by the closing: a stroke is lifted to its ground, a broad shape by the paper's grain only
+    if (Math.max(r, g, b) - Math.min(r, g, b) > colored && lifted <= GRAIN) { for (let c = 0; c < 3; c++) rgb[o * 3 + c] = asSeen[o * 3 + c]; continue; }
+    for (let c = 0; c < 3; c++) rgb[o * 3 + c] = (rgb[o * 3 + c] * ink + 127) / 255;
+  }
+}
+
 // Thin dark strokes closed over, in each of red, green and blue: every pixel takes the lightest value within
 // `reach` pixels, and then the darkest of those within `reach` pixels (so that an edge between tint and paper
 // stays where it is). A stroke up to 2 x reach pixels thick goes; a notehead stays.
 function closeOverStrokes(rgb, w, h, reach) {
+  if (closedOver(rgb, w, h, reach)) return;   // (the same, quicker)
   const plane = new Uint8Array(w * h), other = new Uint8Array(w * h);
   for (let c = 0; c < 3; c++) {
     for (let i = 0; i < w * h; i++) plane[i] = rgb[i * 3 + c];
-    const lightest = reached(plane, w, h, reach, LIGHTEST_NEAR), closed = lightest && reached(lightest, w, h, reach, DARKEST_NEAR);
-    if (closed) { for (let i = 0; i < w * h; i++) rgb[i * 3 + c] = closed[i]; continue; }
     extreme(plane, other, w, h, reach, true); extreme(other, plane, w, h, reach, true, true);
     extreme(plane, other, w, h, reach, false); extreme(other, plane, w, h, reach, false, true);
     for (let i = 0; i < w * h; i++) rgb[i * 3 + c] = plane[i];
@@ -408,6 +428,9 @@ function extreme(from, to, w, h, reach, lightest, down) {
  *   regions   from printedColor
  */
 export function layColorOver(gray, pageW, pageH, regions) {
+  return colorsLaidOver(gray, pageW, pageH, regions) || laidOverPlainly(gray, pageW, pageH, regions);
+}
+function laidOverPlainly(gray, pageW, pageH, regions) {
   const out = new Uint8Array(pageW * pageH * 3);
   for (let i = 0, o = 0; i < gray.length; i++, o += 3) out[o] = out[o + 1] = out[o + 2] = gray[i];
   for (const region of regions) for (let ry = 0; ry < region.h; ry++) for (let rx = 0; rx < region.w; rx++) {

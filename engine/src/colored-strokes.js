@@ -19,6 +19,7 @@
  */
 import { columnMapAt, gridMapAt } from './page-map.js';
 import { components } from './pixel-passes.js';
+import { inkShown } from './compiled-passes.js';
 
 const CELL = 4;             // the paper's brightness is known by cells of 4 x 4 pixels (color-layer.js)
 const INK = 128;            // a mark's pixels: darker than this, of 255, on the finished page (lighter ones would take in the print that shows through from the back)
@@ -45,8 +46,7 @@ const DEEPEST = 0.25;       // the ink's color is read where the mark is darkest
  *   margin    pixels: a mark that comes this close to the sheet's edge is not asked (a hand or the table may reach in there)
  */
 export function coloredStrokes({ photo, toPhoto, toFlat, bad, gray, paper, painted, margin }) {
-  const { pageW, pageH } = toFlat, covered = coveredBy(painted, pageW, pageH), ink = new Uint8Array(pageW * pageH);
-  for (let i = 0; i < ink.length; i++) if (gray[i] < INK && !bad[i]) ink[i] = 1;
+  const { pageW, pageH } = toFlat, covered = coveredBy(painted, pageW, pageH), ink = inkShown(gray, bad, INK);
   const marks = components(ink, pageW, pageH), asked = [], tiny = [];
   for (let mark = 1; mark <= marks.n; mark++) {
     const [x0, y0, x1, y1] = marks.boxes[mark];

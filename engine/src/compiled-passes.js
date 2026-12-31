@@ -44,6 +44,11 @@ const floatsAt = (run, place, count) => new Float32Array(run.memory.buffer, plac
 
 // The least and the most of values[from .. to), numbers only.
 function spanOf(values, from, to) {
+  if (code && !plain && values instanceof Float32Array && to > from) {
+    const some = 16384, room = floatsAt(code, code.numbers_room(), some); let ends = 0;
+    for (let at = from; at < to; at += some) { const count = Math.min(some, to - at); room.set(values.subarray(at, at + count)); ends = code.span(count, at === from ? 1 : 0); }
+    return [...floatsAt(code, ends, 2)];
+  }
   let least = Infinity, most = -Infinity;
   for (let i = from; i < to; i++) { const v = values[i]; if (v < least) least = v; if (v > most) most = v; }
   return [least, most];
@@ -96,6 +101,144 @@ export function drawInGray({ photo, toPhoto, toFlat, flat }) {
     out.set(bytesAt(run, outAt, rows * pageW), y0 * pageW); bad.set(bytesAt(run, badAt, rows * pageW), y0 * pageW); clipOut.set(bytesAt(run, clipAt, rows * pageW), y0 * pageW);
   }
   return { out, bad, clipOut };
+}
+
+/** A colored place of the page, rw x rh pixels from (x, y) on, drawn from the photo: what seenPlainly works out (color-layer.js), into
+ * its own lists { rgb, alpha, blackInk, darkInk }. limits: darkest, lightest, black print's brightness and color, stripe ink's
+ * brightness. True when it was done. */
+export function drawTint({ photo, toPhoto, toFlat, bad, gray, paper }, { k, label, cover, w, h }, { x, y, rw, rh }, limits, { rgb, alpha, blackInk, darkInk }) {
+  const run = start(); if (!run) return false;
+  const { pageW, cols } = toFlat, lattice = toPhoto.cols * toPhoto.rows, cells = w * h, flatH = (toPhoto.rows - 1) * toPhoto.step + 1;
+  for (let y0 = 0; y0 < rh; y0 += BAND) {
+    const rows = Math.min(BAND, rh - y0), from = (y + y0) * cols, places = rows * cols, count = rows * rw, line = (y + y0) * pageW;
+    const [flatRow, flatRows] = rowsFor(...spanOf(toFlat.fy, from, from + places), flatH), [photoRow, photoCount] = photoRows(toPhoto, flatRow, flatRow + flatRows - 1);
+    const [columns, px, py, labels, covers, numbers, smooth, fx, fy, badAt, grayAt, rgbAt, alphaAt, blackAt, darkAt, shades] = room(run, [cols * 4, lattice * 4, lattice * 4, cells * 4, cells * 4, 112, w * 4, places * 4, places * 4, rows * pageW, rows * pageW, count * 3, count, count, count, photoCount * photo.w * 4]);
+    if (y0 === 0) {
+      new Int32Array(run.memory.buffer, columns, cols).set(toFlat.columns); floatsAt(run, px, lattice).set(toPhoto.px); floatsAt(run, py, lattice).set(toPhoto.py);
+      new Int32Array(run.memory.buffer, labels, cells).set(label); floatsAt(run, covers, cells).set(cover); floatsAt(run, smooth, w).set(paper.smooth);
+      new Float64Array(run.memory.buffer, numbers, 14).set([...paper.terms, ...paper.tone, ...limits]);
+    }
+    floatsAt(run, fx, places).set(toFlat.fx.subarray(from, from + places)); floatsAt(run, fy, places).set(toFlat.fy.subarray(from, from + places));
+    bytesAt(run, badAt, rows * pageW).set(bad.subarray(line, line + rows * pageW)); if (gray) bytesAt(run, grayAt, rows * pageW).set(gray.subarray(line, line + rows * pageW));
+    bytesAt(run, shades, photoCount * photo.w * 4).set(photo.rgba.subarray(photoRow * photo.w * 4, (photoRow + photoCount) * photo.w * 4));
+    bytesAt(run, rgbAt, count * 3).fill(0); for (const at of [alphaAt, blackAt, darkAt]) bytesAt(run, at, count).fill(0);
+    for (let n = 0; n < rows; n++) run.tint_row(x, y + y0 + n, rw, k, labels, covers, w, h, badAt + n * pageW, gray ? grayAt + n * pageW : 0, columns, cols, toFlat.step, fx + n * cols * 4, fy + n * cols * 4,
+      px, py, toPhoto.step, toPhoto.cols, toPhoto.rows, shades, photoRow, photo.w, photo.h, numbers, smooth, rgbAt + n * rw * 3, alphaAt + n * rw, blackAt + n * rw, darkAt + n * rw);
+    rgb.set(bytesAt(run, rgbAt, count * 3), y0 * rw * 3);
+    for (const [to, at] of [[alpha, alphaAt], [blackInk, blackAt], [darkInk, darkAt]]) to.set(bytesAt(run, at, count), y0 * rw);
+  }
+  return true;
+}
+
+/** The brightest pixel of every square (size x size, a power of 2) of a box of a picture w pixels wide: a Uint8Array, the squares row by row. */
+export function brightestSquares(gray, w, [x0, y0, x1, y1], size) {
+  const bw = x1 - x0, bh = y1 - y0, across = Math.ceil(bw / size), down = Math.ceil(bh / size), run = start(), most = new Uint8Array(across * down);
+  if (!run) {
+    for (let y = 0; y < bh; y++) {
+      const from = (y0 + y) * w + x0, to = Math.floor(y / size) * across;
+      for (let x = 0; x < bw; x++) { const o = to + Math.floor(x / size), v = gray[from + x]; if (v > most[o]) most[o] = v; }
+    }
+    return most;
+  }
+  const [row, squares] = room(run, [bw, most.length]), rowHere = bytesAt(run, row, bw); bytesAt(run, squares, most.length).fill(0);
+  for (let y = 0; y < bh; y++) { const from = (y0 + y) * w + x0; rowHere.set(gray.subarray(from, from + bw)); run.brightest_along(row, bw, size, squares + Math.floor(y / size) * across); }
+  most.set(bytesAt(run, squares, most.length)); return most;
+}
+/** A picture four times smaller, each pixel the mean of 4 x 4 (sheet-edges.js, findSheetEdges): a Float32Array, or null. */
+export function fourTimesSmaller(gray, w, sw, sh) {
+  const run = start(); if (!run) return null;
+  const small = new Float32Array(sw * sh), [rows, out] = room(run, [w * 4, sw * 4]), here = bytesAt(run, rows, w * 4);
+  for (let y = 0; y < sh; y++) { here.set(gray.subarray(y * 4 * w, (y * 4 + 4) * w)); run.small_row(rows, w, sw, out); small.set(floatsAt(run, out, sw), y * sw); }
+  return small;
+}
+/** 1 where a page is darker than `limit` and shows something (bad: 0). */
+export function inkShown(gray, bad, limit) {
+  const run = start(), out = new Uint8Array(gray.length);
+  if (!run) { for (let i = 0; i < out.length; i++) if (gray[i] < limit && !bad[i]) out[i] = 1; return out; }
+  const some = 1 << 18, [from, marks, to] = room(run, [some, some, some]);
+  for (let i = 0; i < out.length; i += some) {
+    const n = Math.min(some, out.length - i); bytesAt(run, from, n).set(gray.subarray(i, i + n)); bytesAt(run, marks, n).set(bad.subarray(i, i + n));
+    run.ink_shown(from, marks, n, limit, to); out.set(bytesAt(run, to, n), i);
+  }
+  return out;
+}
+/** Every shade of a page over 200 made white, in place. Answers the first row with a shade under 128 and the last ([h, 0] without any). */
+export function whitened(v, w, h) {
+  const run = start(); let first = h, last = 0;
+  const [band] = run ? room(run, [BAND * w]) : [0];
+  for (let y0 = 0; y0 < h; y0 += BAND) {
+    const rows = Math.min(BAND, h - y0), here = v.subarray(y0 * w, (y0 + rows) * w); if (run) bytesAt(run, band, rows * w).set(here);
+    for (let k = 0; k < rows; k++) {
+      let dark = 0;
+      if (run) dark = run.whiten(band + k * w, w);
+      else for (let i = k * w; i < (k + 1) * w; i++) { if (here[i] > 200) here[i] = 255; else if (here[i] < 128) dark = 1; }
+      if (dark) { if (y0 + k < first) first = y0 + k; last = y0 + k; }
+    }
+    if (run) here.set(bytesAt(run, band, rows * w));
+  }
+  return [first, last];
+}
+/** The finished page's colors at a quarter of its size, what quarterPage works out (color-layer.js): { rgb, at }, at being the pixel of the
+ * photo in the middle of each cell (two numbers; -1 where nothing is shown). */
+export function quarterColors({ rgba, w: photoW, h: photoH }, toPhoto, toFlat, bad, w, h) {
+  const run = start(); if (!run) return null;
+  const { pageW, cols } = toFlat, lattice = toPhoto.cols * toPhoto.rows, flatH = (toPhoto.rows - 1) * toPhoto.step + 1, rgb = new Uint8Array(w * h * 3), at = new Int32Array(w * h * 2), some = BAND >> 2;
+  for (let y0 = 0; y0 < h; y0 += some) {
+    const rows = Math.min(some, h - y0), first = (y0 * 4 + 2) * cols, end = ((y0 + rows - 1) * 4 + 3) * cols;
+    const [flatRow, flatRows] = rowsFor(...spanOf(toFlat.fy, first, end), flatH), [photoRow, photoCount] = photoRows(toPhoto, flatRow, flatRow + flatRows - 1);
+    const [columns, px, py, fx, fy, badAt, rgbAt, atAt, shades] = room(run, [cols * 4, lattice * 4, lattice * 4, cols * 4, cols * 4, pageW, w * 3, w * 8, photoCount * photoW * 4]);
+    if (y0 === 0) { new Int32Array(run.memory.buffer, columns, cols).set(toFlat.columns); floatsAt(run, px, lattice).set(toPhoto.px); floatsAt(run, py, lattice).set(toPhoto.py); }
+    bytesAt(run, shades, photoCount * photoW * 4).set(rgba.subarray(photoRow * photoW * 4, (photoRow + photoCount) * photoW * 4));
+    for (let k = 0; k < rows; k++) {
+      const line = (y0 + k) * 4 + 2; bytesAt(run, rgbAt, w * 3).fill(0);
+      floatsAt(run, fx, cols).set(toFlat.fx.subarray(line * cols, (line + 1) * cols)); floatsAt(run, fy, cols).set(toFlat.fy.subarray(line * cols, (line + 1) * cols)); bytesAt(run, badAt, pageW).set(bad.subarray(line * pageW, (line + 1) * pageW));
+      run.cell_row(w, badAt, columns, cols, toFlat.step, fx, fy, px, py, toPhoto.step, toPhoto.cols, toPhoto.rows, shades, photoRow, photoW, photoH, rgbAt, atAt);
+      rgb.set(bytesAt(run, rgbAt, w * 3), (y0 + k) * w * 3); at.set(new Int32Array(run.memory.buffer, atAt, w * 2), (y0 + k) * w * 2);
+    }
+  }
+  return { rgb, at };
+}
+
+/** The gray page with its colored places laid over it: what layColorOver works out (color-layer.js), or null. */
+export function colorsLaidOver(gray, pageW, pageH, regions) {
+  const run = start(); if (!run) return null;
+  const out = new Uint8Array(pageW * pageH * 3), [from, to] = room(run, [BAND * pageW, BAND * pageW * 3]);
+  for (let y = 0; y < pageH; y += BAND) { const count = Math.min(BAND, pageH - y) * pageW; bytesAt(run, from, count).set(gray.subarray(y * pageW, y * pageW + count)); run.in_three(from, count, to); out.set(bytesAt(run, to, count * 3), y * pageW * 3); }
+  for (const { x, y, w, h, rgb, alpha } of regions) {
+    const skip = Math.max(0, -x), wide = Math.min(w, pageW - x) - skip; if (wide <= 0) continue;
+    const [colors, amounts, line] = room(run, [wide * 3, wide, wide * 3]), colorsHere = bytesAt(run, colors, wide * 3), amountsHere = bytesAt(run, amounts, wide), lineHere = bytesAt(run, line, wide * 3);
+    for (let k = Math.max(0, -y); k < Math.min(h, pageH - y); k++) {
+      const at = k * w + skip, on = ((y + k) * pageW + x + skip) * 3;
+      colorsHere.set(rgb.subarray(at * 3, (at + wide) * 3)); amountsHere.set(alpha.subarray(at, at + wide)); lineHere.set(out.subarray(on, on + wide * 3));
+      run.lay_over(colors, amounts, wide, line); out.set(lineHere, on);
+    }
+  }
+  return out;
+}
+
+/** Thin dark strokes closed over in a picture of three colors (w x h), in place: what closeOverStrokes does (color-layer.js). */
+export function closedOver(rgb, w, h, r) {
+  const run = start(); if (!run) return false;
+  const [band, plane, spare] = room(run, [BAND * w * 3, w * h, (h + 2 * r + 1) * w + 2 * r + 32]);
+  const bands = act => { for (let y = 0; y < h; y += BAND) act(y * w, Math.min(BAND, h - y) * w); };
+  for (let c = 0; c < 3; c++) {
+    bands((from, count) => { bytesAt(run, band, count * 3).set(rgb.subarray(from * 3, (from + count) * 3)); run.take_color(band + c, count, plane + from); });
+    run.reach(plane, w, h, r, LIGHTEST_NEAR, spare); run.reach(plane, w, h, r, DARKEST_NEAR, spare);
+    bands((from, count) => { const here = bytesAt(run, band, count * 3); here.set(rgb.subarray(from * 3, (from + count) * 3)); run.put_color(plane + from, count, band + c); rgb.set(here, from * 3); });
+  }
+  return true;
+}
+/** The page's own ink laid on a tint, in place: what inkOnTint does (color-layer.js). gray: the page, whose pixel (x, y) is the tint's first. */
+export function inkLaidOn(rgb, asSeen, { x, y, rw, rh }, gray, pageW, colored, grain) {
+  const run = start(); if (!run) return false;
+  const [to, seen, ink] = room(run, [rw * BAND * 3, rw * BAND * 3, rw * BAND]), inkHere = bytesAt(run, ink, rw * BAND);
+  for (let y0 = 0; y0 < rh; y0 += BAND) {
+    const rows = Math.min(BAND, rh - y0), from = y0 * rw * 3, count = rows * rw, here = bytesAt(run, to, count * 3);
+    here.set(rgb.subarray(from, from + count * 3)); bytesAt(run, seen, count * 3).set(asSeen.subarray(from, from + count * 3));
+    for (let k = 0; k < rows; k++) { const line = (y + y0 + k) * pageW + x; inkHere.set(gray.subarray(line, line + rw), k * rw); }
+    run.ink_on_tint(to, seen, ink, count, colored, grain); rgb.set(here, from);
+  }
+  return true;
 }
 
 /** The flat picture's marks carried into the photo: what photoAsFlat works out (sheet-model.js): { junk, clips }. */

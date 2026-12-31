@@ -125,10 +125,14 @@ function sheetOf(params, start, reach = [-ARC_REACH, ARC_REACH]) {
       out[0] = acrossOf(eye[0] + s * d[0]); out[1] = eye[1] + s * d[1];
       return true;
     },
-    seen(u, v, out) {
+    seen(u, v, out) { this.seenAlong(u)(v, out); },
+    // the same for many places one below the other: (v, out) => ..., the sheet's rise at u worked out once
+    seenAlong(u) {
       const x = xOf(u), z = rise(x);
-      const cx = R[0] * x + R[1] * v + R[2] * z, cy = R[3] * x + R[4] * v + R[5] * z, cz = R[6] * x + R[7] * v + R[8] * z + 1;
-      out[0] = cx / cz; out[1] = cy / cz;
+      return (v, out) => {
+        const cx = R[0] * x + R[1] * v + R[2] * z, cy = R[3] * x + R[4] * v + R[5] * z, cz = R[6] * x + R[7] * v + R[8] * z + 1;
+        out[0] = cx / cz; out[1] = cy / cz;
+      };
     },
   };
 }
@@ -380,9 +384,9 @@ export function sheetPage(fit, { toFlat, toPhoto, edges = null }) {
   const size = (pageW - 1) / (right - left), newH = Math.round((bottom - top) * size) + 1;
   const map = columnMap(pageW, newH), seen = [0, 0], photoAt = [0, 0];
   for (let k = 0; k < map.cols; k++) {
-    const u = left + map.columns[k] / size;
+    const seenAt = fit.sheet.seenAlong(left + map.columns[k] / size);
     for (let row = 0; row < newH; row++) {
-      fit.sheet.seen(u, top + row / size, seen); fit.fromLens(seen[0], seen[1], photoAt);
+      seenAt(top + row / size, seen); fit.fromLens(seen[0], seen[1], photoAt);
       const i = row * map.cols + k; map.fx[i] = photoAt[0]; map.fy[i] = photoAt[1];
     }
   }

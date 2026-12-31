@@ -14,6 +14,8 @@
  *
  * No dependencies; safe in a worker.
  */
+import { brightestSquares } from './compiled-passes.js';
+
 const CELL = 16;          // pixels: the light is measured in squares this size, by their brightest pixel (print is left out by that)
 const SAME_LIGHT = 0.85;  // the dark side is at least this share as bright as the light side: no step
 const DARK_ALONG = 0.25;  // a side is asked only where at least this share of its rows begin in the dark
@@ -24,7 +26,7 @@ const MOST = 0.5;
  * 'right', 'top', 'bottom'); when there are any, spread in from the border again. */
 export function takeOutShade(gray, beyond, dark, w, h) {
   const shaded = [];
-  const cw = Math.ceil(w / CELL), light = lightBySquares(gray, w, h, cw);
+  const cw = Math.ceil(w / CELL), light = brightestSquares(gray, w, [0, 0, w, h], CELL);
   const lightAt = i => Math.max(1, light[Math.floor(Math.floor(i / w) / CELL) * cw + Math.floor((i % w) / CELL)]);
   for (const side of ['left', 'right', 'top', 'bottom']) {
     const across = side === 'left' || side === 'right', rows = across ? h : w, along = across ? w : h, fromEnd = side === 'right' || side === 'bottom';
@@ -46,13 +48,4 @@ export function takeOutShade(gray, beyond, dark, w, h) {
     }
   }
   return shaded;
-}
-// The brightest pixel of every square.
-function lightBySquares(gray, w, h, cw) {
-  const light = new Uint8Array(cw * Math.ceil(h / CELL));
-  for (let y = 0; y < h; y++) {
-    const row = Math.floor(y / CELL) * cw;
-    for (let x = 0; x < w; x++) { const c = row + Math.floor(x / CELL), v = gray[y * w + x]; if (v > light[c]) light[c] = v; }
-  }
-  return light;
 }

@@ -22,6 +22,7 @@
  */
 
 import { gridMapAt } from './page-map.js';
+import { fourTimesSmaller } from './compiled-passes.js';
 
 const SMALL = 4;            // the photo is looked at this many times smaller
 const DARK = 0.62;          // beyond an edge, the brightness falls below this share of the paper's...
@@ -72,11 +73,7 @@ const TABLE_SEEN = 26;      // ...and at least this many places of the patch are
 // known (optional): { side, points }, a fold found already (a sideways book's: open-book.js). It is that side's fold, and no other is looked for.
 // onGround (optional): (x, y) of the photo, whether a colored ground with words on it lies there (written-tints.js): its edge is no fold.
 export function findSheetEdges(gray, w, h, print, known = null, onGround = null) {
-  const sw = Math.floor(w / SMALL), sh = Math.floor(h / SMALL), small = new Float32Array(sw * sh);
-  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
-    let sum = 0; for (let j = 0; j < SMALL; j++) { const o = (y * SMALL + j) * w + x * SMALL; for (let i = 0; i < SMALL; i++) sum += gray[o + i]; }
-    small[y * sw + x] = sum / (SMALL * SMALL);
-  }
+  const sw = Math.floor(w / SMALL), sh = Math.floor(h / SMALL), small = fourTimesSmaller(gray, w, sw, sh) || meansOf(gray, w, sw, sh);
   const box = { x0: Math.max(0, Math.floor(print.x0 / SMALL)), y0: Math.max(0, Math.floor(print.y0 / SMALL)), x1: Math.min(sw - 1, Math.ceil(print.x1 / SMALL)), y1: Math.min(sh - 1, Math.ceil(print.y1 / SMALL)) };
   if (box.x1 - box.x0 < 20 || box.y1 - box.y0 < 20) return { top: null, bottom: null, left: null, right: null };
   // the paper's brightness: a bright share of what lies within the print (paper between the notes)
@@ -356,17 +353,19 @@ export function beyondPaper(toPhoto, flat, edges, photo) {
   // Nearly all of the picture lies well inside the paper. The map runs evenly within each of its cells (step x step
   // pixels), so a cell whose corners all lie inside every edge that passes it is inside all over, and is passed over.
   const { step, cols, rows, px, py } = toPhoto, place = new Float32Array(2);
+  // Whether the cell beginning at the map's place i reaches past a side.
+  const reachesPast = ({ upright, outward, ends }, i) => {
+    const across = upright ? px : py, along = upright ? py : px, last = ends.length - 1, j = i + cols;
+    const farthest = Math.max(across[i] * outward, across[i + 1] * outward, across[j] * outward, across[j + 1] * outward);
+    const from = Math.max(0, Math.min(last, Math.floor(Math.min(along[i], along[i + 1], along[j], along[j + 1])) - 1)), to = Math.max(0, Math.min(last, Math.ceil(Math.max(along[i], along[i + 1], along[j], along[j + 1])) + 1));
+    for (let a = from; a <= to; a++) if (farthest + 0.01 > ends[a] * outward) return true;   // (the hundredth: rounding)
+    return false;
+  };
   for (let r = 0; r < rows - 1; r++) for (let c = 0; c < cols - 1; c++) {
-    const i = r * cols + c, corners = [i, i + 1, i + cols, i + cols + 1];
-    const crossed = sides.filter(({ upright, outward, ends }) => {
-      const across = upright ? px : py, along = upright ? py : px, last = ends.length - 1;
-      let farthest = -Infinity, from = Infinity, to = -Infinity;
-      for (const k of corners) { farthest = Math.max(farthest, across[k] * outward); from = Math.min(from, along[k]); to = Math.max(to, along[k]); }
-      from = Math.max(0, Math.min(last, Math.floor(from) - 1)); to = Math.max(0, Math.min(last, Math.ceil(to) + 1));
-      for (let a = from; a <= to; a++) if (farthest + 0.01 > ends[a] * outward) return true;   // (the hundredth: rounding)
-      return false;
-    });
-    if (!crossed.length) continue;
+    const i = r * cols + c; let past = false;
+    for (const side of sides) if (reachesPast(side, i)) { past = true; break; }
+    if (!past) continue;
+    const crossed = sides.filter(side => reachesPast(side, i));
     // (the last cells along and down also hold what little lies past them)
     const x1 = c === cols - 2 ? flat.w : Math.min(flat.w, (c + 1) * step), y1 = r === rows - 2 ? flat.h : Math.min(flat.h, (r + 1) * step);
     for (let fy = r * step; fy < y1; fy++) for (let fx = c * step; fx < x1; fx++) {
@@ -377,6 +376,16 @@ export function beyondPaper(toPhoto, flat, edges, photo) {
       }
     }
   }
+}
+
+// The picture SMALL times smaller, each pixel the mean of SMALL x SMALL, the plain way (compiled-passes.js, fourTimesSmaller).
+function meansOf(gray, w, sw, sh) {
+  const small = new Float32Array(sw * sh);
+  for (let y = 0; y < sh; y++) for (let x = 0; x < sw; x++) {
+    let sum = 0; for (let j = 0; j < SMALL; j++) { const o = (y * SMALL + j) * w + x * SMALL; for (let i = 0; i < SMALL; i++) sum += gray[o + i]; }
+    small[y * sw + x] = sum / (SMALL * SMALL);
+  }
+  return small;
 }
 
 // Where the paper ends at each row of the photo along a fold (a little beyond the fold's own line) or a leaf's edge (a little inside it).

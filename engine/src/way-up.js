@@ -54,9 +54,7 @@ export function reachingUp(wordLines) {
 const middle = values => values.slice().sort((a, b) => a - b)[values.length >> 1];
 
 function turned(page) {
-  const over = new Uint8Array(page.length);
-  for (let i = 0, last = page.length - 1; i <= last; i++) over[last - i] = page[i];
-  return over;
+  return page.slice().reverse();
 }
 
 function stavesTurned(staves, w, h) {
@@ -70,10 +68,11 @@ function stavesTurned(staves, w, h) {
  * as the RGBA picture the look at the staves takes. */
 function smallCopy(page, pageW, pageH) {
   const step = Math.max(1, Math.round(pageH / TALL)), w = Math.floor(pageW / step), h = Math.floor(pageH / step);
-  const rgba = new Uint8ClampedArray(4 * w * h).fill(255), apart = step > 1 ? step >> 1 : 0;
+  const rgba = new Uint8ClampedArray(4 * w * h), pixels = new Uint32Array(rgba.buffer), apart = step > 1 ? step >> 1 : 0;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const at = y * step * pageW + x * step, to = 4 * (y * w + x);
-    rgba[to] = rgba[to + 1] = rgba[to + 2] = (page[at] + page[at + apart] + page[at + apart * pageW] + page[at + apart * pageW + apart]) / 4;
+    const at = y * step * pageW + x * step, sum = page[at] + page[at + apart] + page[at + apart * pageW] + page[at + apart * pageW + apart];
+    const mean = (sum + 1 + ((sum >> 2) & 1)) >> 2;   // (a quarter of it, rounded, a half to the even number: as such an array does it)
+    pixels[y * w + x] = mean * 0x010101 | 0xff000000;
   }
   return { rgba, w, h };
 }
