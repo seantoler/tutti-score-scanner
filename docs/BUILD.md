@@ -453,6 +453,7 @@ Doop frames 4h, 4i, 6 and 8c to 8f, approved by Sean on Dec 31.
 Doop frames 2, 2d, 2e and 6, approved by Sean on Dec 31.
 
 - **Genres** is a new box in New piece and Edit details, the last one: several names as chips, like Instruments. It suggests 64 kinds of music from the start (`COMMON_GENRES` in `app/scanner/common-choices.js`), those the library already uses first; the whole list can be scrolled through, and any other word can be typed. Genres show on the piece's page, are found by the search, and have a **Genre** button in the Library's filter row. On a wide screen Instruments, Arrangement and Genres share a row.
+- **Suggestions no longer stay behind a slow keyboard.** GitHub's emulated phone showed it: a box low on the form was moved up before the keyboard had come, when there was no room yet. It is now moved again once the keyboard is there (`app/scanner/suggest.js`).
 - **The details in the PDF** are laid out for the two apps (`pdfProperties` in `app/scanner/pieces.js`; `buildPdf` writes them twice, as the PDF's document properties and as XML, because MobileSheets looks for its own names in the XML):
 
 | Piece | In the PDF | forScore | MobileSheets |

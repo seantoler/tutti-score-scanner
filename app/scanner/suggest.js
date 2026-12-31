@@ -118,14 +118,32 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
   // On a phone the keyboard takes the bottom half of the screen: once it is up, the box
   // moves to the top of the window so its list shows under it (Sean, Dec 14, 2026).
   let lifted = false;
+  let lifting = null;
+  function moveUp(after) {
+    clearTimeout(lifting);
+    lifting = setTimeout(() => {
+      if (document.activeElement === input) input.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }, after);
+  }
   function liftBox() {
     if (!touchScreen || lifted) return;
     lifted = true;
-    setTimeout(() => {
-      if (document.activeElement === input) input.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }, 350);
+    moveUp(350);
   }
-  input.addEventListener('blur', () => { lifted = false; }, { signal });
+  input.addEventListener('blur', () => {
+    lifted = false;
+    clearTimeout(lifting);
+  }, { signal });
+  // A slow keyboard can come up after that. The last boxes of a form had no room to move up before it was
+  // there, and their list stayed behind it (Genres, Dec 31, 2026): moved again once the window has shrunk.
+  if (touchScreen && window.visualViewport) {
+    let height = window.visualViewport.height;
+    window.visualViewport.addEventListener('resize', () => {
+      const shrunk = window.visualViewport.height < height;
+      height = window.visualViewport.height;
+      if (shrunk && lifted) moveUp(150);
+    }, { signal });
+  }
 
   function open() {
     liftBox();
