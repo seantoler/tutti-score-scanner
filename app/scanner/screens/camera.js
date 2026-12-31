@@ -9,10 +9,12 @@
 // piece has and how many are still being cleaned. Done goes back to the
 // piece's page.
 //
-// Auto's switch sits beside the tip under the picture (Doop frame 7d), so
-// nothing covers the picture but the outline, the message and the ring.
-// Beside it, where the camera looks for the page itself, two buttons say how
-// many pages a photo shows (Doop frames 7k and 7l; Sean, Dec 27, 2026): one,
+// Auto's switch sits under the picture, over the round button (Doop frames 7l
+// and 7m), so nothing covers the picture but the outline, the message and the
+// ring. (No tip beside it: the corner marks and the messages say it all. Sean,
+// Dec 30, 2026. In the middle, the buttons keep their place whichever way the
+// phone is turned.) Beside it, where the camera looks for the page itself,
+// two buttons say how many pages a photo shows (Sean, Dec 27, 2026): one,
 // or both pages of an open book. For two the device is held sideways and the
 // book's fold lined up with a dashed line down the middle; the photo then
 // always makes two pages (engine/src/chosen-pages.js).
@@ -46,7 +48,7 @@
 // "holding down the page by myself while holding an iPad is nearly impossible"). ⇄ moves the column to the other
 // side; the choice is kept (remembered.js).
 //
-// Retake (Doop frame 7c; #/piece/<id>/camera?retake=<page id>, from the viewer's ⋯): one
+// Retake (Doop frame 7m; #/piece/<id>/camera?retake=<page id>, from the viewer's ⋯): one
 // photo of one page. The lower left shows the page being replaced ("Page 3 / to replace"),
 // Cancel takes Done's place, and once the photo is kept the viewer opens on that page. The
 // new photo replaces the old page only once it is cleaned (cleaner.js, retakeKey).
@@ -108,9 +110,6 @@ function drawn(tag, className) {
   if (className) made.setAttribute('class', className);
   return made;
 }
-
-const ONE_PAGE_TIP = 'Fill the corner marks with the page. Fingers on the edges are fine.';
-const TWO_PAGES_TIP = 'Hold it sideways over the open book, its fold along the dashed line.';
 
 // The four corner marks, each an angle drawn twice: a dark edge under a light line, to show on paper and table alike.
 function cornerMarks() {
@@ -199,7 +198,6 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     oneButton.setAttribute('aria-pressed', twoPages ? 'false' : 'true');
     twoButton.setAttribute('aria-pressed', twoPages ? 'true' : 'false');
     frame.dataset.pages = takesTwo() ? 'two' : 'one';
-    if (!retakeId && camera && camera.watch) tip.textContent = takesTwo() ? TWO_PAGES_TIP : ONE_PAGE_TIP;
   }
   // (a retake is one photo of one page)
   const takesTwo = () => Boolean(twoPages && !retakeId && camera && camera.pages);
@@ -226,9 +224,6 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     showAuto();
     if (camera && camera.auto) camera.auto(autoCapture);
   });
-  const tip = element('p', 'muted scanner-camera-tip', retakeId
-    ? 'The new photo replaces the old one once it is cleaned.'
-    : 'Fit the whole page in the picture. Fingers on the edges are fine.');
   // Which side the round button stands on, on a wide screen.
   let buttonSide = 'right';
   const side = element('div', 'scanner-camera-side');
@@ -249,10 +244,6 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     showSide();
   });
 
-  // Auto sits beside the tip, under the picture, not over it (Sean, Dec 20, 2026: over the picture's
-  // corner it hid part of the page; Doop frame 7d).
-  const tipRow = element('div', 'scanner-camera-tip-row');
-  tipRow.append(tip, choices);
   // --- The bar: the last page, the round button, Done ---------------------------------
   const bar = element('div', 'scanner-camera-bar');
   const last = element('a', 'scanner-camera-last');
@@ -280,7 +271,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     shutter.setAttribute('aria-label', 'Take the new photo');
   }
   bar.append(last, shutter, done);
-  root.append(view, tipRow, side, bar);
+  root.append(view, choices, side, bar);
 
   // While the camera is open, photos are cleaned gently (cleaner.js, gently): one at a time, the model
   // on one core, so the camera keeps the rest of the phone.
@@ -421,11 +412,6 @@ export function cameraScreen({ host, address, signal, cleaner }) {
         const shot = photo.shot || null;
         await keepPhoto(photo, () => ({ at, ready: readyAgain ?? performance.now() - pressed, kept: performance.now() - pressed, byItself, ...shot }), two);
         sayWhatItWaitsFor();
-        if (camera && camera.testBuild && !closed) {
-          const whole = performance.now() - pressed;
-          const inSeconds = (milliseconds) => (milliseconds / 1000).toFixed(2);
-          tip.textContent = `Test build: ready again after ${inSeconds(readyAgain ?? whole)} s, kept after ${inSeconds(whole)} s${shot ? `, ${shot.width} × ${shot.height}` : ''}${shot && shot.looks ? `; outline: ${shot.looks.perSecond.toFixed(0)} looks a second, ${shot.looks.milliseconds.toFixed(0)} ms each${shot.looks.inC ? ' in C' : ''}, ${shot.looks.found ? 'a page' : 'no page'} in view${shot.looks.turned === undefined ? '' : `; screen turned ${90 * shot.looks.turned}°`}` : ''}`;
-        }
       });
       keeping = kept.catch(() => {});
       await kept;
@@ -581,7 +567,7 @@ export function cameraScreen({ host, address, signal, cleaner }) {
     const { page, moved } = fastOutline ? { page: looked, moved: pageMoved(steady.last, looked) > STILL } : steadyLook(steady, looked, STILL);
     if (fastOutline) steady.last = looked;
     if (fastOutline && addressOptions.has('timing') && Date.now() - answersSince >= 1000) {
-      tip.textContent = `Page model: ${answers} looks a second${lastCorners ? `, ${Math.round(lastCorners.ms)} ms each` : ''}`;
+      console.info(`Page model: ${answers} looks a second${lastCorners ? `, ${Math.round(lastCorners.ms)} ms each` : ''}`);
       answers = 0; answersSince = Date.now();
     }
     const changed = pictureChange(lastSmall, small.rgba);

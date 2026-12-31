@@ -7,14 +7,15 @@
 // turns into its clean page as soon as it is done (cleaner.js tells this
 // screen). At the bottom: Export ▾ (greyed until every page is clean) and
 // + Add pages (Take photos or Choose from gallery). Export's menu is Doop
-// frame 3c: Send to an app…, Save to Downloads, Print, then the kind of
-// pages (Color or Black and white), which stays chosen while the app is open.
+// frames 3c, 3i and 3j: the kind of pages (Color or Black and white), which
+// stays chosen while the app is open, then Share PDF…, Download PDF, Download
+// photos and Print. What there is nothing for is gray (Sean, Dec 30, 2026).
 // (Color was called Grayscale until Dec 23, 2026, though it had kept printed color since Dec 19: a page with none comes out gray.)
 //
 // Tapping a page opens it large in the viewer (screens/viewer.js). Putting
 // pages in order happens here, not on a screen of its own (Sean, Dec 11,
 // 2026; Doop frame 3h): Reorder beside "Pages" (Done then takes its place), or holding a page, starts
-// it; then pages are dragged to their places (or moved with the arrow keys)
+// it (gray while pages are being cleaned, and not there for one page); then pages are dragged to their places (or moved with the arrow keys)
 // and Done ends it. Each move is saved as it is made.
 //
 // ⋯ beside the title (Doop frame 3e) holds Delete piece: it asks first, then takes the
@@ -68,15 +69,9 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   const root = element('div', 'scanner-piece');
   const pictureAddresses = new Map(); // file key → picture address, kept while the screen shows
   let piece = null;
-  // In a test build (and with ?timing in the address) a cleaned page's tile says how long its cleaning took.
-  let showsTimes = new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('timing');
-  if (host.about && !showsTimes) {
-    host.about().then(({ testBuild }) => {
-      if (!testBuild || signal.aborted) return;
-      showsTimes = true;
-      if (piece) drawPages();
-    }, () => {});
-  }
+  // With ?timing in the address a cleaned page's tile says how long its cleaning took. (The test log always does.)
+  const options = new URLSearchParams(globalThis.location ? globalThis.location.search : '');
+  const showsTimes = options.has('timing');
 
   // The title is renamed by tapping it (its dotted underline says so): it turns into a box,
   // Enter or tapping away keeps the new name, Escape puts the old one back.
@@ -134,132 +129,124 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   exportMenu.setAttribute('popover', 'auto');
   exportMenu.setAttribute('role', 'menu');
   exportMenu.setAttribute('aria-label', 'Export');
-  // One entry: an icon or a check mark's place, its words, and a quieter note under them.
-  function exportEntry(lead, words, note) {
+  // One entry: an icon or a check mark's place, and its words.
+  function exportEntry(lead, words, role = 'menuitem') {
     const entry = element('button', 'menu-item scanner-export-item');
     entry.type = 'button';
-    const text = element('span', 'scanner-export-words', words);
-    if (note) text.append(element('span', 'scanner-export-note', note));
-    entry.append(lead, text);
+    entry.setAttribute('role', role);
+    entry.append(lead, element('span', 'scanner-export-words', words));
     return entry;
   }
-  const sendEntry = exportEntry(icon('share'), 'Send to an app…', 'forScore, OneDrive, Drive, email');
-  const saveEntry = exportEntry(icon('download'), host.savesTo === 'Files' ? 'Save to Files' : 'Save to Downloads');
-  const printEntry = exportEntry(icon('print'), 'Print');
-  const colorEntry = exportEntry(element('span', 'scanner-export-check'), 'Color', 'Printed color and soft shading kept. Best on a tablet.');
-  const blackEntry = exportEntry(element('span', 'scanner-export-check'), 'Black and white, 600 dpi', 'The crispest print. A larger file.');
-  for (const entry of [sendEntry, saveEntry, printEntry]) entry.setAttribute('role', 'menuitem');
-  for (const entry of [colorEntry, blackEntry]) entry.setAttribute('role', 'menuitemradio');
-  const exportWays = element('ul', 'menu-list');
-  for (const entry of [sendEntry, saveEntry, printEntry]) { const row = element('li'); row.append(entry); exportWays.append(row); }
-  const exportKinds = element('ul', 'menu-list');
-  for (const entry of [colorEntry, blackEntry]) { const row = element('li'); row.append(entry); exportKinds.append(row); }
-  const kindsHeading = element('p', 'scanner-export-heading', 'Pages');
-  exportMenu.append(exportWays, element('hr', 'scanner-export-line'), kindsHeading, exportKinds);
-  // For testing only (add ?originals to the app's address, and always in a native app's test builds, Sean, Dec 14, 2026;
-  // not in the app from a store, Sean, Dec 30, 2026): the photos as they were taken, so a page that came
-  // out badly can be looked into. Not part of the designed menu.
-  const wantsOriginals = typeof host.saveFile === 'function'
-    && (host.inNativeApp || new URLSearchParams(globalThis.location ? globalThis.location.search : '').has('originals'));
-  // (a native app says a moment later whether it is a test build: the entries wait hidden until then)
-  const testRows = [];
-  if (host.inNativeApp && host.about) {
-    host.about().then(({ testBuild }) => { for (const row of testRows) row.hidden = !testBuild; }).catch(() => {});
+  function menuList(...entries) {
+    const list = element('ul', 'menu-list');
+    for (const entry of entries) { const row = element('li'); row.append(entry); list.append(row); }
+    return list;
   }
-  if (wantsOriginals) {
-    const originalsEntry = exportEntry(icon('download'), 'Save the photos', 'For testing: every photo of this piece, to Downloads.');
-    originalsEntry.setAttribute('role', 'menuitem');
-    const row = element('li');
-    row.append(originalsEntry);
-    row.hidden = host.inNativeApp;
-    testRows.push(row);
-    // (where a file is saved through a question of where to put it, one question a photo is too many: the .zip below does)
-    if (host.savesTo !== 'Files') exportWays.append(row);
-    originalsEntry.addEventListener('click', async () => {
-      exportMenu.hidePopover();
-      const keys = [...new Set((piece.pages || []).map((page) => page.photoKey).filter(Boolean))];
-      const title = (piece.title || 'Sheet music').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Sheet music';
-      let saved = 0;
-      try {
-        for (const key of keys) {
-          const photo = await host.files.get(key);
-          if (!photo) continue;
-          await host.saveFile(photo, `${shortFileName(title, 48)} photo ${saved + 1}.jpg`);
-          saved += 1;
-          await new Promise((resolve) => setTimeout(resolve, 600)); // browsers drop downloads fired all at once
-        }
-      } catch (error) {
-        console.error('A photo couldn’t be saved:', error);
-        host.toast({ kind: 'error', text: 'The photos couldn’t be saved to Downloads.' });
+  const toFiles = host.savesTo === 'Files';
+  const colorEntry = exportEntry(element('span', 'scanner-export-check'), 'Color', 'menuitemradio');
+  const blackEntry = exportEntry(element('span', 'scanner-export-check'), 'Black and white', 'menuitemradio');
+  const shareEntry = exportEntry(icon('share'), 'Share PDF…');
+  const saveEntry = exportEntry(icon('download'), toFiles ? 'Save to Files' : 'Download PDF');
+  const photosEntry = exportEntry(icon('image'), toFiles ? 'Save photos…' : 'Download photos');
+  const printEntry = exportEntry(icon('print'), 'Print');
+  exportMenu.append(
+    element('p', 'scanner-export-heading', 'Pages'), menuList(colorEntry, blackEntry),
+    element('hr', 'scanner-export-line'), menuList(shareEntry, saveEntry, photosEntry, printEntry),
+  );
+
+  // The piece's photos, each once: the two pages of an open book share one.
+  const photoKeys = () => [...new Set(((piece && piece.pages) || []).map((page) => page.photoKey).filter(Boolean))];
+  const plainTitle = () => (piece.title || 'Sheet music').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Sheet music';
+
+  photosEntry.addEventListener('click', async () => {
+    if (isGray(photosEntry)) return;
+    exportMenu.hidePopover();
+    try {
+      const photos = [];
+      for (const key of photoKeys()) {
+        const photo = await host.files.get(key);
+        if (photo) photos.push({ blob: photo, name: `${shortFileName(plainTitle(), 48)} photo ${photos.length + 1}.jpg` });
+      }
+      if (await host.savePhotos(photos) !== 'downloaded') return;
+      host.toast({ kind: 'success', text: photos.length === 1 ? '1 photo is in your Downloads folder.' : `${photos.length} photos are in your Downloads folder.` });
+    } catch (error) {
+      console.error('The photos couldn’t be saved:', error);
+      host.toast({ kind: 'error', text: 'The photos couldn’t be saved. There may not be enough room on this device.' });
+    }
+  }, { signal });
+
+  // For testing only (in a native app's test builds, not in the app from a store, Sean, Dec 30, 2026; in a browser with
+  // ?originals in the app's address): the photos, the PDF and a log of the times in one .zip file, so a page that came out badly
+  // can be looked into. Where the app knows the upload page of the person who makes it, the file goes there (his brother had to
+  // email his), and a question says who gets it: everything else in this app stays on the device.
+  const sends = typeof host.sendTestFiles === 'function';
+  const testEntry = exportEntry(icon('upload'), sends ? 'Send test files' : 'Save test files');
+  if (host.inNativeApp || options.has('originals')) {
+    const testPart = element('div');
+    testPart.append(element('hr', 'scanner-export-line'), menuList(testEntry));
+    // (a native app says a moment later whether it is a test build: the entry waits hidden until then)
+    testPart.hidden = Boolean(host.inNativeApp);
+    if (host.inNativeApp && host.about) host.about().then(({ testBuild }) => { testPart.hidden = !testBuild; }).catch(() => {});
+    exportMenu.append(testPart);
+  }
+  testEntry.addEventListener('click', async () => {
+    if (isGray(testEntry)) return;
+    exportMenu.hidePopover();
+    if (sends && !(await host.ask({
+      title: 'Send test files?',
+      text: 'The photos, PDF and test log go to Sean Toler, who makes this app. On the next page, tap the button to choose a file, and the app adds it for you.',
+      action: 'Continue',
+      other: 'Not now',
+    }))) return;
+    // Short names (Sean, Dec 20, 2026: Windows would not unpack a .zip of 190-letter names): the .zip and
+    // its PDF are cut to 60 letters, and the photos inside are simply "Photo 1.jpg", "Photo 2.jpg".
+    const zipName = shortFileName(`${plainTitle()}.zip`);
+    try {
+      const files = [];
+      const photos = [];             // the photos put in, for the log
+      for (const key of photoKeys()) {
+        const photo = await host.files.get(key);
+        if (!photo) continue;
+        const name = `Photo ${files.length + 1}.jpg`;
+        files.push({ name, bytes: new Uint8Array(await photo.arrayBuffer()) });
+        const { cleaning = null, taken = null } = piece.pages.find((page) => page.photoKey === key);
+        photos.push({ key, name, bytes: photo.size, width: cleaning?.photoWidth || taken?.width, height: cleaning?.photoHeight || taken?.height });
+      }
+      // (without a PDF when none of the pages came out clean: such photos are the ones most worth looking into)
+      const pdf = await pdfFor(exportMode).catch((error) => {
+        if (photos.length === 0) throw error;
+        console.error('The photos go without a PDF:', error);
+        return null;
+      });
+      if (pdf) {
+        const pdfName = fileNameFor(piece);
+        files.push({ name: shortFileName(pdfName.toLowerCase().endsWith('.pdf') ? pdfName : `${pdfName}.pdf`), bytes: new Uint8Array(await pdf.arrayBuffer()) });
+      }
+      const about = host.about ? await host.about().catch(() => null) : null;
+      files.push({ name: 'Test log.txt', bytes: new TextEncoder().encode(testLog({ piece, photos, about })) });
+      const zip = new Blob([zipOf(files)], { type: 'application/zip' });
+      if (sends) {
+        await host.sendTestFiles(zip, zipName).catch((error) => {
+          console.error('The upload page couldn’t be opened:', error);
+          host.toast({ kind: 'error', text: 'The upload page couldn’t be opened. Nothing was sent.' });
+        });
         return;
       }
-      host.toast({ kind: 'success', text: saved === 1 ? '1 photo is in your Downloads folder.' : `${saved} photos are in your Downloads folder.` });
-    }, { signal });
-    // Also for testing only (Sean, Dec 18, 2026: getting six photos and a PDF off an iPad one by one
-    // is a hassle): the photos and the PDF in one .zip file, through the Share menu where the device
-    // lets a .zip through it (iPad, iPhone), otherwise to Downloads.
-    // Where the app knows the upload page of the person who makes it, the file goes there instead (Sean, Dec 30, 2026: his
-    // brother had to email his). The question says who gets it: everything else in this app stays on the device.
-    const sends = typeof host.sendTestFiles === 'function';
-    const togetherEntry = sends
-      ? exportEntry(icon('share'), 'Send test files', 'Every photo, the PDF and a log of the times, to the maker of this app.')
-      : exportEntry(icon('download'), 'Save photos and PDF together', 'For testing: one .zip file with every photo, the PDF and a log of the times.');
-    togetherEntry.setAttribute('role', 'menuitem');
-    const togetherRow = element('li');
-    togetherRow.append(togetherEntry);
-    togetherRow.hidden = host.inNativeApp;
-    testRows.push(togetherRow);
-    exportWays.append(togetherRow);
-    togetherEntry.addEventListener('click', async () => {
-      exportMenu.hidePopover();
-      if (sends && !(await host.ask({
-        title: 'Send this piece’s photos and PDF?',
-        text: 'They go to Sean Toler, who makes this app, to help make it better. His upload page opens next. When you choose a file there, the app puts this one in for you. Nothing is sent until you send it on that page.',
-        action: 'Continue',
-      }))) return;
-      const title = (piece.title || 'Sheet music').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim() || 'Sheet music';
-      // Short names (Sean, Dec 20, 2026: Windows would not unpack a .zip of 190-letter names): the .zip and
-      // its PDF are cut to 60 letters, and the photos inside are simply "Photo 1.jpg", "Photo 2.jpg".
-      const zipName = shortFileName(`${title}.zip`);
-      try {
-        const files = [];
-        const photos = [];             // the photos put in, for the log
-        const keys = [...new Set((piece.pages || []).map((page) => page.photoKey).filter(Boolean))];
-        for (const key of keys) {
-          const photo = await host.files.get(key);
-          if (!photo) continue;
-          const name = `Photo ${files.length + 1}.jpg`;
-          files.push({ name, bytes: new Uint8Array(await photo.arrayBuffer()) });
-          const { cleaning = null, taken = null } = piece.pages.find((page) => page.photoKey === key);
-          photos.push({ key, name, bytes: photo.size, width: cleaning?.photoWidth || taken?.width, height: cleaning?.photoHeight || taken?.height });
-        }
-        // (without a PDF when none of the pages came out clean: such photos are the ones most worth looking into)
-        const pdf = await pdfFor(exportMode).catch((error) => {
-          if (photos.length === 0) throw error;
-          console.error('The photos go without a PDF:', error);
-          return null;
-        });
-        if (pdf) {
-          const pdfName = fileNameFor(piece);
-          files.push({ name: shortFileName(pdfName.toLowerCase().endsWith('.pdf') ? pdfName : `${pdfName}.pdf`), bytes: new Uint8Array(await pdf.arrayBuffer()) });
-        }
-        const about = host.about ? await host.about().catch(() => null) : null;
-        files.push({ name: 'Test log.txt', bytes: new TextEncoder().encode(testLog({ piece, photos, about })) });
-        const zip = new Blob([zipOf(files)], { type: 'application/zip' });
-        if (sends) {
-          await host.sendTestFiles(zip, zipName).catch((error) => {
-            console.error('The upload page couldn’t be opened:', error);
-            host.toast({ kind: 'error', text: 'The upload page couldn’t be opened. Nothing was sent.' });
-          });
-          return;
-        }
-        const outcome = await host.saveFile(zip, zipName, 'share');
-        if (outcome === 'downloaded') host.toast({ kind: 'success', text: `“${zipName}” is in your Downloads folder.` });
-      } catch (error) {
-        console.error('The photos and the PDF couldn’t be put in one file:', error);
-        host.toast({ kind: 'error', text: 'The photos and the PDF couldn’t be put in one file. There may not be enough memory free on this device.' });
-      }
-    }, { signal });
+      const outcome = await host.saveFile(zip, zipName);
+      if (outcome === 'downloaded') host.toast({ kind: 'success', text: `“${zipName}” is in your Downloads folder.` });
+    } catch (error) {
+      console.error('The photos and the PDF couldn’t be put in one file:', error);
+      host.toast({ kind: 'error', text: 'The photos and the PDF couldn’t be put in one file. There may not be enough memory free on this device.' });
+    }
+  }, { signal });
+
+  // What there is nothing for is gray (Doop frame 3j): the PDF until a page is clean, the photos until there is one.
+  const isGray = (entry) => entry.getAttribute('aria-disabled') === 'true';
+  function showWhatThereIs() {
+    const noPdf = !((piece && piece.pages) || []).some((page) => page.clean && page.cleanKey), noPhotos = photoKeys().length === 0;
+    for (const entry of [shareEntry, saveEntry, printEntry]) entry.setAttribute('aria-disabled', String(noPdf));
+    for (const entry of [photosEntry, testEntry]) entry.setAttribute('aria-disabled', String(noPhotos));
+    return { pdf: !noPdf };
   }
   function showExportMode() {
     for (const [entry, mode] of [[colorEntry, 'color'], [blackEntry, 'bw']]) {
@@ -406,6 +393,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
         ? 'It is removed from this device. This can’t be undone.'
         : `Its ${count === 1 ? 'page and photo are' : `${count} pages and their photos are`} removed from this device. This can’t be undone.`,
       action: 'Delete piece',
+      other: 'Keep it',
       danger: true,
     });
     if (!sure) return;
@@ -423,7 +411,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   deleteEntry.addEventListener('click', deletePiece, { signal });
 
   async function deletePage(page, number) {
-    const sure = await host.ask({ title: `Delete page ${number}?`, text: 'Its photo and its cleaned page are removed from this device.', action: 'Delete page', danger: true });
+    const sure = await host.ask({ title: `Delete page ${number}?`, text: 'Its photo and its cleaned page are removed from this device.', action: 'Delete page', other: 'Keep it', danger: true });
     if (!sure) return;
     if (!(await removePage(host, pieceId, page))) return;
     host.toast({ kind: 'success', text: `Page ${number} deleted.` });
@@ -676,7 +664,10 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     if (again) again.focus();
   }, { signal });
 
-  reorderButton.addEventListener('click', startReordering, { signal });
+  reorderButton.addEventListener('click', () => {
+    if (canReorder()) startReordering();
+    else host.toast({ kind: 'info', text: 'Pages can be put in order once every page is clean.' });
+  }, { signal });
   reorderDone.addEventListener('click', stopReordering, { signal });
 
   function statusForPiece() {
@@ -694,7 +685,9 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     const status = statusForPiece();
     const pages = piece.pages || [];
     if (reordering && !canReorder()) stopReordering();
-    reorderButton.hidden = reordering || !canReorder();
+    // (one page has no order; while pages are cleaned Reorder is gray, not gone: Doop frame 3)
+    reorderButton.hidden = reordering || pages.length < 2;
+    reorderButton.setAttribute('aria-disabled', String(!canReorder()));
     grid.replaceChildren(...pages.map((page, index) => pageTile(page, index + 1, status)));
     const stillCleaning = pages.some(isWaiting);
     if (stillCleaning) exportButton.setAttribute('aria-disabled', 'true');
@@ -774,8 +767,9 @@ export function pieceScreen({ host, address, signal, cleaner }) {
       host.toast({ kind: 'info', text: 'Export is ready once every page is clean.' });
       return;
     }
+    const { pdf } = showWhatThereIs();
     exportMenu.togglePopover();
-    if (exportMenu.matches(':popover-open')) pdfFor(exportMode).catch(() => {});
+    if (pdf && exportMenu.matches(':popover-open')) pdfFor(exportMode).catch(() => {});
   }, { signal });
 
   let exporting = false;
@@ -796,15 +790,15 @@ export function pieceScreen({ host, address, signal, cleaner }) {
       exporting = false;
     }
   }
-  sendEntry.addEventListener('click', () => exportBy('share'), { signal });
-  saveEntry.addEventListener('click', () => exportBy('save'), { signal });
-  printEntry.addEventListener('click', () => exportBy('print'), { signal });
+  for (const [entry, way] of [[shareEntry, 'share'], [saveEntry, 'save'], [printEntry, 'print']]) {
+    entry.addEventListener('click', () => { if (!isGray(entry)) exportBy(way); }, { signal });
+  }
   // Choosing the kind of pages leaves the menu open, and starts on that PDF.
   for (const [entry, mode] of [[colorEntry, 'color'], [blackEntry, 'bw']]) {
     entry.addEventListener('click', () => {
       exportMode = mode;
       showExportMode();
-      pdfFor(exportMode).catch(() => {});
+      if (showWhatThereIs().pdf) pdfFor(exportMode).catch(() => {});
     }, { signal });
   }
 

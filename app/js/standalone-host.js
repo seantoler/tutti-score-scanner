@@ -19,6 +19,7 @@ import { TEST_FILES_LINK } from './test-files-link.js';
 const DATABASE_NAME = 'tutti-score-scanner';
 const DATABASE_VERSION = 1;
 const MOST_TOASTS = 3; // Tutti shows at most three at once
+const BETWEEN_DOWNLOADS = 600; // milliseconds: browsers drop downloads fired all at once
 
 // --- The browser's database ------------------------------------------------
 
@@ -190,9 +191,12 @@ async function writeToCache(blob, name) {
 }
 
 async function shareFromApp(blob, name) {
-  const uri = await writeToCache(blob, name);
+  return shareUris([await writeToCache(blob, name)], name);
+}
+
+async function shareUris(files, title) {
   try {
-    await nativeShare.share({ title: name, files: [uri], dialogTitle: name });
+    await nativeShare.share({ title, files, dialogTitle: title });
     return 'shared';
   } catch (error) {
     if (/cancel/i.test(String((error && error.message) || error))) return 'cancelled';
@@ -200,7 +204,7 @@ async function shareFromApp(blob, name) {
   }
 }
 
-// Save to Downloads in the Android app: the file goes straight into the phone's Download
+// Download PDF and Download photos in the Android app: the file goes straight into the phone's Download
 // folder (Files › Downloads), with no Share menu. A name already there gets " (2)", " (3)", …
 // as a browser's downloads do. Android 11 and later need no permission for this.
 async function saveToAndroidDownloads(blob, name) {
@@ -376,7 +380,6 @@ async function openNativeCamera() {
       document.documentElement.setAttribute('data-native-camera', '');
       const outline = { color: colorParts(style.stroke), fill: colorParts(style.fill), thickness: parseFloat(style.strokeWidth) || 3 };
       started = callCamera('start', { ...place, colors, outline }).then((facts) => {
-        camera.testBuild = facts.testBuild;
         callCamera('auto', { on: autoOn }).catch(() => {});
         callCamera('pages', { two: bothPages }).catch(() => {});
         return facts;
@@ -423,7 +426,6 @@ async function openNativeCamera() {
     takePhoto,
     focusAt,
     canFocusAt: true,
-    testBuild: false,
     watch(listener) { heard = listener; },
     auto(on) {
       autoOn = on;
@@ -614,23 +616,38 @@ function printPdf(blob) {
   return 'printing';
 }
 
-// Saves any file to the Downloads folder (used for the original photos, when testing). With
-// way 'share', the Share menu is tried first where the browser lets this kind of file through
-// it (Safari on an iPad or iPhone does for a .zip; Chrome on Android does not): from there the
-// file goes to Files, Drive or AirDrop in one step. Returns 'shared', 'cancelled', 'saved' or 'downloaded'.
-async function saveFile(blob, name, way = 'save') {
-  if (inAppleApp) return way === 'share' ? shareFromApp(blob, name) : saveToAppleFiles(blob, name);
+// The piece's photos, each { blob, name }: into the Downloads folder, or in the iPhone and iPad app all at once through Apple's
+// Share menu (Save Images, Save to Files, AirDrop), which would otherwise ask where to put each one.
+async function savePhotos(photos) {
+  if (inAppleApp) {
+    const uris = [];
+    for (const { blob, name } of photos) uris.push(await writeToCache(blob, name));
+    return shareUris(uris, photos.length === 1 ? photos[0].name : 'Photos');
+  }
+  for (const [index, { blob, name }] of photos.entries()) {
+    if (inAndroidApp) await saveToAndroidDownloads(blob, name);
+    else {
+      if (index > 0) await new Promise((resolve) => setTimeout(resolve, BETWEEN_DOWNLOADS));
+      downloadPdf(blob, name);
+    }
+  }
+  return 'downloaded';
+}
+
+// One file for testing: to the Downloads folder, or through the Share menu in the iPhone and iPad app and where a browser lets this
+// kind of file through it (Safari on an iPad or iPhone does for a .zip; Chrome on Android does not): from there the
+// file goes to Files, Drive or AirDrop in one step. Returns 'shared', 'cancelled' or 'downloaded'.
+async function saveFile(blob, name) {
+  if (inAppleApp) return shareFromApp(blob, name);
   if (inAndroidApp) return saveToAndroidDownloads(blob, name);
-  if (way === 'share' && navigator.canShare) {
-    const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
-    if (navigator.canShare({ files: [file] })) {
-      try {
-        await navigator.share({ files: [file], title: name });
-        return 'shared';
-      } catch (error) {
-        if (error && error.name === 'AbortError') return 'cancelled';
-        // (refused after all, for one when gathering the files took too long after the tap: save it instead)
-      }
+  const file = new File([blob], name, { type: blob.type || 'application/octet-stream' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try {
+      await navigator.share({ files: [file], title: name });
+      return 'shared';
+    } catch (error) {
+      if (error && error.name === 'AbortError') return 'cancelled';
+      // (refused after all, for one when gathering the files took too long after the tap: save it instead)
     }
   }
   return downloadPdf(blob, name);
@@ -638,7 +655,7 @@ async function saveFile(blob, name, way = 'save') {
 
 async function exportPdf(blob, fileName, way = 'share') {
   const name = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
-  // In the Android app Save to Downloads writes the file there; Send to an app… and Print
+  // In the Android app Download PDF writes the file there; Share PDF… and Print
   // open Android's Share menu (its printer apps, or Drive's Print, take it from there).
   if (inAndroidApp) return way === 'save' ? saveToAndroidDownloads(blob, name) : shareFromApp(blob, name);
   if (inAppleApp) return { save: saveToAppleFiles, print: printFromAppleApp, share: shareFromApp }[way](blob, name);
@@ -762,7 +779,7 @@ function toast({ kind = 'success', text }) {
 
 // --- The question dialog (Tutti Studio's shared "Are you sure?") -----------
 
-function ask({ title, text, action, danger = false }) {
+function ask({ title, text, action, other, danger = false }) {
   const dialog = document.getElementById('question-dialog');
   const opener = document.activeElement;
   dialog.querySelector('[data-question-title]').textContent = title;
@@ -771,12 +788,13 @@ function ask({ title, text, action, danger = false }) {
   textLine.hidden = !text;
   const actionButton = dialog.querySelector('[data-question-action]');
   actionButton.textContent = action;
-  // The action comes first and Cancel last; a delete's action is red.
+  // The action comes first, and last the button that changes nothing ("Keep it", "Not now"); a delete's action is red.
   actionButton.className = danger ? 'danger-button' : '';
   const cancelButton = dialog.querySelector('[data-question-cancel]');
+  cancelButton.textContent = other;
 
   return new Promise((resolve) => {
-    // A click outside does nothing, as in Tutti; Escape and Cancel close it.
+    // A click outside does nothing, as in Tutti; Escape and the last button close it.
     dialog.addEventListener('close', () => {
       // The keyboard goes back to the button that opened the question.
       if (opener && opener.isConnected) opener.focus();
@@ -784,7 +802,7 @@ function ask({ title, text, action, danger = false }) {
     }, { once: true });
     dialog.returnValue = '';
     dialog.showModal();
-    cancelButton.focus(); // the keyboard starts on Cancel
+    cancelButton.focus(); // the keyboard starts on the last button
   });
 }
 
@@ -997,6 +1015,7 @@ export function makeStandaloneHost() {
     savesTo: inAppleApp ? 'Files' : 'Downloads',
     about,
     exportPdf,
+    savePhotos,
     saveFile,
     ...(inNativeApp && TEST_FILES_LINK ? { sendTestFiles } : {}),
     toast,

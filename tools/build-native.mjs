@@ -38,7 +38,7 @@ if (link) {
   if (!URL.canParse(link) || !['https:', 'data:'].includes(new URL(link).protocol)) throw new Error('TEST_FILES_LINK is not an https address.');
   await writeFile(path.join(out, 'app', 'js', 'test-files-link.js'), `// (written by tools/build-native.mjs)\nexport const TEST_FILES_LINK = ${JSON.stringify(link)};\n`);
 }
-console.log(link ? '“Send test files” has its upload page.' : 'TEST_FILES_LINK isn’t set: the Export menu offers “Save photos and PDF together” instead of “Send test files”.');
+console.log(link ? '“Send test files” has its upload page.' : 'TEST_FILES_LINK isn’t set: the Export menu offers “Save test files” instead of “Send test files”.');
 
 try {
   await access(path.join(out, 'app', 'models', 'flattener-dewarp.onnx'));

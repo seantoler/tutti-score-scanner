@@ -10,7 +10,7 @@ The screens approved on the Doop canvas "Tutti Score Scanner" (page "Phone scree
 | 5.2 | The piece's page: rename by tapping the title (dotted underline), details rows, Edit details link, pages box that scrolls on its own, ⋯ with Delete piece (asks first; Sean, Dec 14, 2026: a warning, not Undo and a Trash) | 3b, 3e, 3f | ⋯ Delete piece done Dec 14 |
 | 6.1 | Viewer: Cleaned and Photo tabs, swipe, pinch to zoom; Done and Edit pages on the left | 4 | |
 | 6.2 | Edit details; Edit pages (reorder, turn, touch up, ⋯ Retake and Delete page with Undo, + Add pages menu, settings, long lists scrolling above them) | 6, 5, 5b, 5c | |
-| 7 | Export ▾: Send to an app…, Save to Downloads (a toast says where), Print, Color or Black and white (the menu stays open) | 3c | Done early (Dec 7, 2026), so pages can be judged as PDFs |
+| 7 | Export ▾: Color or Black and white (the menu stays open), then Share PDF…, Download PDF (a toast says where), Download photos, Print | 3c, 3i, 3j | Done early (Dec 7, 2026), so pages can be judged as PDFs |
 | 7b | Camera that stays open: Take photos opens it, the round button takes photos one after another, the last page and "3 pages · 1 cleaning" at the lower left, Done | 7 | Built (Dec 7, 2026); needs Sean's phone |
 | 7c | Camera: focus (kept in focus by itself, tap to focus with a ring, a photo waits for focus), the page outlined live with messages, Auto capture | 7b (draft: built at Sean's word, to be approved) | Built (Dec 7, 2026); needs Sean's phone |
 | 8 | Settings (storage and removing originals, backup and restore, defaults, two-page order), device tests, GitHub Pages | not drawn yet | |
@@ -421,3 +421,16 @@ The camera's outline, on Android, is worked out by the iPhone and iPad app's C c
 
 - **Done by Sean** (Dec 30, 2026): the secret `TEST_FILES_LINK` on GitHub.
 - **For Sean to try,** on the Pixel and the iPad: send a piece, and see that it arrives. Drime's own page has only been tried by him, in a browser.
+
+## Fewer words, and steadier buttons (Dec 30, 2026)
+
+Sean read through the app's words and approved the new ones in Doop: frames 2c, 2d, 2e, 3 to 3j, 4f, 4g, 7e to 7m and 9.
+
+- **Export:** the kind of pages first, then Share PDF…, Download PDF, Download photos and Print, without lines of explanation. Download photos is now in every version, the website and the store too; on an iPhone or iPad it is Save photos…, through Apple's Share menu. What there is nothing for is gray: the PDF until a page is clean, the photos until there is one. Send test files stays in the test builds only.
+- **Questions:** the second button says what stays (Keep it, Keep editing, Not now), never Cancel. Leaving Edit page with something not saved asks "Discard your changes to this page?", whether by Cancel, the link at the top or Back; Keep editing leaves everything as it stood. (Until now Back kept the changes for later, and said so.)
+- **Camera:** no tip under the picture, and Auto and the page buttons in the middle, so they keep their place whichever way the phone is turned; one above the other in the column on an iPad. The test build's line about the last photo is gone too: the test log has it.
+- **Piece page:** Reorder is gray while pages are cleaned and not there for a single page. The seconds under each page are gone (`?timing` still shows them, and the test log has them).
+- **New piece and Edit details on a wide screen:** two or three boxes to a row, so that everything fits above the buttons on an iPad held sideways.
+- **Messages no longer lie over the buttons.** In the Android app the bar on a piece's page stood higher than it should by the height of the phone's own gesture bar.
+- **Android** has the app's own icon and a plain opening screen, instead of Capacitor's.
+- **For Sean to try,** on the Pixel: the camera's buttons are right above the round button now. Does a thumb ever hit one by mistake?

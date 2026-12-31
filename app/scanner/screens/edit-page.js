@@ -11,9 +11,9 @@
 // corners and marks can be hit exactly.
 //
 // Nothing is changed before Save. Then the cleaned page is rubbed out and turned at once (cleaner.editPage), or, where the
-// corners were moved, waits to be cleaned again and stays as it was until that is done (cleaner.cleanAgain). Cancel keeps
-// nothing. Leaving any other way (a swipe from the screen's edge is Back on Android, and marks often lie at a page's edge) keeps
-// what was done until Edit page is opened for that page again.
+// corners were moved, waits to be cleaned again and stays as it was until that is done (cleaner.cleanAgain). Leaving with
+// something done and not saved, by Cancel, a link or Back (a swipe from the screen's edge is Back on Android, and marks often lie
+// at a page's edge), asks first: Discard, or Keep editing, which leaves everything as it stood (Doop frame 9; Sean, Dec 30, 2026).
 //
 // A page that couldn't be cleaned has no Eraser: its corners are what may help it.
 
@@ -43,9 +43,7 @@ const SIZES = [                  // the eraser, in the screen's pixels across
 const UNITS = 1000;              // the drawings over the picture are this many units wide
 const POINTS_APART = 0.15;       // of the eraser's width: closer points of a stroke say nothing new
 
-// Kept while the app is open: the eraser's size, and what was left without Save or Cancel.
-let across = 28;
-let leftBehind = null;           // { pageId, cleanKey, tool, done }
+let across = 28;                 // the eraser's size, kept while the app is open
 let cameFromViewer = '';         // the address of the page the viewer opened
 
 export function openEditPage(pieceId, number) {
@@ -65,16 +63,17 @@ export function editPageScreen({ host, address, signal, cleaner }) {
   const pieceId = address.id;
   const number = Math.max(1, parseInt(address.subId, 10) || 1);
   const viewerPath = `/piece/${encodeURIComponent(pieceId)}/view/${number}`;
+  const ownAddress = `#/piece/${encodeURIComponent(pieceId)}/edit/${number}`;
   let piece = null;
   let page = null;
   let tool = 'corners';
   // What was done with each tool. Corners and strokes are kept as the page lay when it was opened, whichever way it is turned since.
-  let done = {
+  const done = {
     corners: null,               // [x, y, x, y, ...] as shares of the photo; null until they are known
     rotate: undoSteps(0),        // quarter turns to the right, 0 to 3
     eraser: undoSteps([]),       // strokes on the sheet: engine/src/rub-out.js
   };
-  let finished = false;          // saved or canceled
+  let finished = false;          // saved, canceled or discarded
   const pictures = { clean: null, photo: null };   // as the page was opened: { image, dots (how finely it was drawn) }
   const addresses = [];
 
@@ -458,11 +457,40 @@ export function editPageScreen({ host, address, signal, cleaner }) {
 
   function leave() {
     finished = true;
-    if (cameFromViewer === `#/piece/${encodeURIComponent(pieceId)}/edit/${number}`) {
+    if (cameFromViewer === ownAddress) {
       cameFromViewer = '';
       window.history.back();
     } else goTo(viewerPath, null, { replace: true });
   }
+
+  // Something was done that Save hasn't kept: the question comes first. go() leaves, once the answer is Discard.
+  let asking = false;
+  const hasUnsaved = () => Boolean(page) && !finished && !saving && isChanged();
+  async function askBefore(go) {
+    if (asking) return;
+    asking = true;
+    const sure = await host.ask({ title: 'Discard your changes to this page?', text: 'They haven’t been saved.', action: 'Discard', other: 'Keep editing', danger: true });
+    asking = false;
+    if (!sure || signal.aborted) return;
+    finished = true;
+    go();
+  }
+  // Back: the address is another one already. This page's own is put back, and Discard then goes where Back led.
+  function holds() {
+    if (!hasUnsaved()) return false;
+    letGo(false);
+    window.history.pushState(null, '', ownAddress);
+    askBefore(() => window.history.back());
+    return true;
+  }
+  // A link: "← Page 2", or the line in the top bar that says what is being cleaned.
+  document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[href^="#"]');
+    if (!link || event.defaultPrevented || !hasUnsaved()) return;
+    event.preventDefault();
+    const { hash } = link;
+    askBefore(() => (hash === `#${viewerPath}` ? leave() : goTo(hash.slice(1))));
+  }, { signal });
 
   async function keep() {
     if (!page || saving) return;
@@ -472,8 +500,9 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     if (moved && (strokes.length > 0 || page.erased)) {
       const sure = await host.ask({
         title: 'Clean the page again?',
-        text: 'The page is cleaned again with its new corners, so what was erased comes back. You can erase it again afterwards.',
+        text: 'Anything you erased on this page will come back.',
         action: 'Clean again',
+        other: 'Not now',
       });
       if (!sure || signal.aborted) return;
     }
@@ -497,7 +526,7 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     }
   }
   save.addEventListener('click', keep, { signal });
-  cancel.addEventListener('click', leave, { signal });
+  cancel.addEventListener('click', () => { if (hasUnsaved()) askBefore(leave); else leave(); }, { signal });
 
   host.library.get(pieceId).then((found) => {
     if (signal.aborted) return;
@@ -512,10 +541,8 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     page = its;
     document.title = `Edit page ${number} · ${piece.title} · Tutti Score Scanner`;
     if (!canErase()) tabOf.get('eraser').setAttribute('aria-disabled', 'true');
-    if (leftBehind && leftBehind.pageId === page.id && leftBehind.cleanKey === page.cleanKey) ({ tool, done } = leftBehind);
-    leftBehind = null;
     show();
-    if (!done.corners) findCorners();
+    findCorners();
     if (canErase()) get('clean', 0);
   });
 
@@ -524,12 +551,9 @@ export function editPageScreen({ host, address, signal, cleaner }) {
     title: 'Edit page',
     back: { label: `Page ${number}`, address: `#${viewerPath}` },
     pieceId,
+    holds,
     destroy() {
       sizeWatcher.disconnect();
-      if (page && !finished && !saving && isChanged()) {
-        leftBehind = { pageId: page.id, cleanKey: page.cleanKey, tool, done };
-        host.toast({ kind: 'success', text: 'What you changed isn’t saved yet. Open Edit page again to go on.' });
-      }
       for (const made of addresses) URL.revokeObjectURL(made);
     },
   };

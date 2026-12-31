@@ -27,6 +27,7 @@
   --scanner-detail-row-space: 0.1875rem;      /* above and below a details row: 3px */
   --scanner-detail-label: 6rem;               /* a details row's name column on the piece's page: 96px */
   --scanner-page-remove-circle: 1.625rem;      /* the × on a page: the circle drawn (26px) inside its 44px tap area */
+  --scanner-page-remove-sign: 1rem;            /* the × itself: 16px */
   --scanner-page-remove-reach: 0.5rem;         /* how far that tap area hangs over the page's corner */
   --scanner-bar-button: 2.5rem;                /* the buttons in a bar pinned at the window's foot: 40px (Sean, Nov 30, 2026), Tutti's .button size */
   --scanner-export-menu-width: 17.5rem;        /* Export's menu */
@@ -375,6 +376,42 @@
   display: none;
 }
 
+/* On a wide screen (Doop frames 2d and 2e) the boxes stand two or three to a row: Title and Book in full, Work beside
+   Composers, then Pages in the book, Key and Voice type, then Instruments beside Arrangement. */
+@media (min-width: 40rem) {
+  .score-scanner .scanner-piece-form {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    column-gap: 0.75rem;
+  }
+
+  .scanner-piece-form > .scanner-field {
+    grid-column: span 3;
+  }
+
+  .scanner-piece-form > .scanner-field-full {
+    grid-column: 1 / -1;
+  }
+
+  .scanner-piece-form > .scanner-field-third,
+  .scanner-field-pair > .scanner-field {
+    grid-column: span 2;
+  }
+
+  .scanner-field-pair {
+    display: contents;
+  }
+
+  .scanner-field-pair > .scanner-field {
+    margin-bottom: var(--space);
+  }
+}
+
+/* As tall as the boxes with chips beside them. */
+.score-scanner .scanner-piece-form .scanner-field > input {
+  min-height: var(--tap-target);
+}
+
 /* What the library has that matches: under the box, over what follows it. */
 .scanner-suggestions {
   position: absolute;
@@ -392,9 +429,17 @@
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
 }
 
-/* Under a box in the right half (Key), the list lines up with its right edge. */
-.scanner-field-pair > .scanner-field:last-child .scanner-suggestions {
-  left: auto;
+/* Under a narrow box at the right (Key on a phone, Voice type on a wide screen), the list lines up with its right edge. */
+@media (max-width: 39.99rem) {
+  .scanner-field-pair > .scanner-field:last-child .scanner-suggestions {
+    left: auto;
+  }
+}
+
+@media (min-width: 40rem) {
+  .scanner-field-third .scanner-suggestions {
+    left: auto;
+  }
 }
 
 .scanner-suggestions[hidden] {
@@ -441,7 +486,7 @@
   align-items: center;
   gap: 0.375rem;
   min-height: var(--tap-target);
-  padding: 0.375rem var(--space-small);
+  padding: 0.3125rem var(--space-small);
   border: 1px solid var(--color-control-border);
   border-radius: var(--radius);
   background: var(--color-surface);
@@ -529,13 +574,17 @@
     bottom: calc(var(--tap-target) + var(--space) + var(--space-small) + env(safe-area-inset-bottom, 0px));
   }
 
-  /* (the bars of the viewer and of Edit page are taller) */
+  /* (the bars of the viewer, of Edit page and of the camera, with the buttons over it, are taller) */
   :root:has(.score-scanner .scanner-viewer-bar) .toast-stack:not([data-place="line"]) {
     bottom: calc(2 * var(--tap-target) + var(--space-large) + var(--space) + env(safe-area-inset-bottom, 0px));
   }
 
   :root:has(.score-scanner .scanner-edit-bar) .toast-stack:not([data-place="line"]) {
     bottom: calc(5 * var(--tap-target) + var(--space-large) + env(safe-area-inset-bottom, 0px));
+  }
+
+  :root:has(.score-scanner .scanner-camera-bar) .toast-stack:not([data-place="line"]) {
+    bottom: calc(3 * var(--tap-target) + var(--space-large) + var(--space) + var(--space-small) + env(safe-area-inset-bottom, 0px));
   }
 }
 
@@ -599,7 +648,7 @@
 .score-scanner .scanner-piece {
   display: flex;
   flex-direction: column;
-  min-height: calc(100dvh - var(--top-bar-height) - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--space));
+  min-height: calc(100dvh - var(--top-bar-height) - env(safe-area-inset-top, 0px) - var(--space));
   /* Into the page's bottom padding, so the bar is at the window's foot, as when it is pinned. */
   margin-bottom: calc(-1 * var(--space-large));
 }
@@ -767,7 +816,7 @@
   border: 0;
   background: none;
   color: var(--color-text);
-  font-size: var(--text-body);
+  font-size: var(--scanner-page-remove-sign);
   line-height: 1;
   display: grid;
   place-items: center;
@@ -868,6 +917,11 @@
 .score-scanner .scanner-reorder-button[hidden],
 .score-scanner .scanner-reorder-note[hidden] {
   display: none;
+}
+
+.score-scanner .scanner-reorder-button[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .score-scanner .scanner-reorder-note {
@@ -1574,8 +1628,9 @@
   min-height: var(--scanner-bar-button);
 }
 
-/* Export's menu (Doop frame 3c): opens above the button. Each entry has an icon or a
-   check mark's place, its words, and a quieter note under them. */
+/* Export's menu (Doop frames 3c, 3i and 3j): opens above the button. Each entry has an icon or a
+   check mark's place, and its words (in the viewer's ⋯, Undo the split has a quieter note under them).
+   An entry there is nothing for is gray. */
 .scanner-export-button { anchor-name: --scanner-export; }
 
 @supports (position-area: block-start) {
@@ -1595,6 +1650,11 @@
   align-items: flex-start;
   gap: var(--scanner-export-gap);
   min-height: var(--tap-target);
+}
+
+.score-scanner .scanner-export-item[aria-disabled="true"] {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .score-scanner .scanner-export-item .icon,
@@ -1936,13 +1996,15 @@
   display: none;
 }
 
-/* Auto, and how many pages a photo shows, beside the tip under the picture (Doop frames 7d, 7k and 7l): pictures. The one
-   that is on has the accent's tint. */
+/* Auto, and how many pages a photo shows, under the picture (Doop frames 7k, 7l and 7m): pictures. The one that is on has the
+   accent's tint. In the middle they keep their place whichever way the phone is turned. */
 .score-scanner .scanner-camera-choices {
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: center;
   gap: var(--space-small);
+  padding: var(--space-small) 0;
 }
 
 .score-scanner .scanner-camera-choices:not(:has(> :not([hidden]))),
@@ -2046,25 +2108,6 @@
   color: var(--color-accent-text);
   font-size: var(--text-small);
   text-align: center;
-}
-
-.score-scanner .scanner-camera-tip-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space);
-  padding: var(--space-small) var(--space);
-}
-
-.score-scanner .scanner-camera-tip {
-  flex: 1;
-  margin: 0;
-  font-size: var(--text-small);
-  text-align: center;
-}
-
-/* With Auto beside it, the tip starts at the left. */
-.score-scanner .scanner-camera-tip-row:has(.scanner-camera-auto:not([hidden])) .scanner-camera-tip {
-  text-align: start;
 }
 
 .score-scanner .scanner-camera-bar {
@@ -2177,7 +2220,7 @@
       "view side"
       "view ."
       "view last"
-      "tip done";
+      "view done";
     justify-items: center;
     column-gap: var(--space);
     row-gap: var(--space-small);
@@ -2190,10 +2233,9 @@
       "side view"
       ". view"
       "last view"
-      "done tip";
+      "done view";
   }
 
-  .score-scanner .scanner-camera-tip-row,
   .score-scanner .scanner-camera-bar {
     display: contents;
   }
@@ -2204,16 +2246,25 @@
     align-self: stretch;
   }
 
-  .score-scanner .scanner-camera-tip,
-  .score-scanner .scanner-camera-tip-row:has(.scanner-camera-auto:not([hidden])) .scanner-camera-tip {
-    grid-area: tip;
-    align-self: center;
-    text-align: center;
-  }
-
   .score-scanner .scanner-camera-choices {
     grid-area: switch;
     flex-direction: column-reverse;   /* Auto first */
+    padding: 0;
+  }
+
+  /* In the column the pair stands one above the other, as on a phone held sideways. */
+  .score-scanner .scanner-camera-pages {
+    flex-direction: column;
+  }
+
+  .score-scanner .scanner-camera-pages .scanner-camera-choice:first-child {
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  .score-scanner .scanner-camera-pages .scanner-camera-choice:last-child {
+    margin-block-start: -1px;
+    margin-inline-start: 0;
+    border-radius: 0 0 var(--radius) var(--radius);
   }
 
   .score-scanner .scanner-camera-side {
@@ -2332,7 +2383,7 @@
 
 /* A phone held sideways (Doop frame 7h). In the native apps a phone's screen stays upright while the camera is open, and the
    host says how the phone is held (data-camera-held: its top to the 'left' or the 'right'). Everything keeps its side of the
-   phone and turns to stand upright; the title, the status line and the tip, long lines, are left out. */
+   phone and turns to stand upright; the title and the status line, long lines, are left out. */
 :root[data-camera-held] {
   --scanner-held-turn: 90deg;
 }
@@ -2362,25 +2413,12 @@
   clip-path: inset(50%);
 }
 
-:root[data-camera-held] .standalone-top-bar .top-bar-status,
-:root[data-camera-held] .score-scanner .scanner-camera-tip {
+:root[data-camera-held] .standalone-top-bar .top-bar-status {
   display: none;
 }
 
-/* The choices run down from the picture's upper corner, as the phone is held: Auto, one page, two pages. */
-:root[data-camera-held] .score-scanner .scanner-camera-tip-row {
-  justify-content: flex-end;
-  padding: var(--space-small) 0;
-}
-
-:root[data-camera-held="right"] .score-scanner .scanner-camera-tip-row {
-  justify-content: flex-start;
-}
-
-:root[data-camera-held="right"] .score-scanner .scanner-camera-choices {
-  flex-direction: row-reverse;
-}
-
+/* As the phone is held the choices stand one above the other in the middle: held to the left Auto, one page, two pages. (Held to
+   the right the pair comes first, one page above two.) */
 :root[data-camera-held="left"] .score-scanner .scanner-camera-pages {
   direction: rtl;                   /* (the first button at the right, and its round corners with it) */
 }

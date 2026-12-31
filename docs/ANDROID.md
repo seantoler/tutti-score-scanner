@@ -12,9 +12,10 @@ What is different inside the Android app (`app/js/standalone-host.js`, `inAndroi
   level guide (Doop frame 7e), a live outline round the page, and photos that take themselves
   (Auto, since Dec 25, 2026). (Google's ML Kit scanner was tried first and dropped,
   Dec 14, 2026: its photos were about a third of the resolution.)
-- **Export**: Save to Downloads writes into the phone's Download folder; Send to an app… and
+- **Export**: Download PDF and Download photos write into the phone's Download folder; Share PDF… and
   Print open Android's Share menu (Files, Drive, forScore, MobileSheets or a print app).
-  **Save the photos** (for testing) puts the piece's photos in Downloads.
+- **The icon** is drawn from `app/icons/app-icon.svg` (`res/drawable/icon_sheet.xml` on felt green); while the
+  app opens, Android shows it on the page's own background.
 - The library is the app's own, separate from the one in Chrome.
 
 ## Setting up the PC (once)
@@ -98,8 +99,8 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
 - **Every test build is also used on an emulated Pixel 6** on GitHub (`tools/phone-test.mjs`): the
   keyboard on New piece, and taking photos. Its screens are beside the app on the Releases page
   (`emulated-phone-screens.jpg`). The emulator's camera is a cartoon and slow, so focus, sharpness and
-  speed are judged on the Pixel. The test build says under the picture how long each photo took and how many times a second it
-  looks for the page.
+  speed are judged on the Pixel. The test log (Export › Send test files) says how long each photo took and how many times a second
+  the camera looked for the page.
 - `android/` is the Android project (committed); `native-www/` and
   `android/app/src/main/assets/public/` are copies made by `npm run android` (git-ignored).
 - The Capacitor command line needs Node.js 24 or newer.
@@ -107,14 +108,14 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
 
 ## Send test files (Android, iPhone and iPad; Dec 30, 2026)
 
-**Export › Send test files** gets a piece's photos, its PDF and the test log to Sean without anyone looking for files or writing an email. It takes the place of *Save photos and PDF together* wherever the app knows his upload page.
+**Export › Send test files** gets a piece's photos, its PDF and the test log to Sean without anyone looking for files or writing an email. It takes the place of *Save test files* wherever the app knows his upload page.
 
 1. The app asks first, and says who gets the files.
 2. It puts them in one .zip and opens the upload page (a file request at Drime) over the app.
 3. When the page asks for a file, it is handed the .zip at once (`SendFilesActivity.kt`, `SendFilesPlugin.swift`). The person presses the page's own button; the app itself sends nothing.
 
-- **The address is a secret on GitHub, `TEST_FILES_LINK`.** The code is public, and an address in the open would let anyone fill the folder. `tools/build-native.mjs` writes it into the apps as GitHub builds them. Without it, and on the website, the menu says *Save photos and PDF together*, as before. Whoever has a test build can still reach the page, and the Android ones are on the public Releases page: a password on the file request keeps strangers out, and closing the request in Drime stops everything at once.
-- **Only in test builds** (Sean, Dec 30, 2026): the app from the App Store or Google Play doesn't have the entry, nor the other ones for testing. The app asks itself which it is (`about`, `app/js/standalone-host.js`). A TestFlight version is a test build.
+- **The address is a secret on GitHub, `TEST_FILES_LINK`.** The code is public, and an address in the open would let anyone fill the folder. `tools/build-native.mjs` writes it into the apps as GitHub builds them. Without it, and on the website, the menu says *Save test files*, which saves the same .zip. Whoever has a test build can still reach the page, and the Android ones are on the public Releases page: a password on the file request keeps strangers out, and closing the request in Drime stops everything at once.
+- **Only in test builds** (Sean, Dec 30, 2026): the app from the App Store or Google Play doesn't have the entry, nor *Save test files*. The app asks itself which it is (`about`, `app/js/standalone-host.js`). A TestFlight version is a test build.
 - **To set or change it** (Sean): GitHub › the repository › Settings › Secrets and variables › Actions › New repository secret, named `TEST_FILES_LINK`, with the file request's link in it. It takes effect in the next build.
 - **Not an upload by the app itself:** Drime offers that only with a key to the whole account, and a key inside an app can be taken out of it.
 - **iPhones and iPads before iOS 18.4** can't hand a web page a file: there the .zip goes to the Share menu.

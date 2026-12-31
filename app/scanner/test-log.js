@@ -1,4 +1,4 @@
-// test-log.js — the "Test log.txt" that goes into the .zip of "Save photos and PDF together" (Sean, Dec 22,
+// test-log.js — the "Test log.txt" that goes into the .zip of "Send test files" (Sean, Dec 22,
 // 2026: so nobody has to take pictures of the screen for the times). One part for the app and the device, then
 // one for each photo: when it was taken and how long the camera took, and how long the cleaning took.
 //

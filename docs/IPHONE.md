@@ -8,7 +8,7 @@ It is built by GitHub's Macs, so no Mac of our own is needed. It gets onto an iP
 
 In `app/js/standalone-host.js`, `inAppleApp`:
 
-- **Export**: Send to an app… opens Apple's Share menu, Save to Files asks where in Files the PDF should go (iCloud Drive, On My iPad, OneDrive), and Print opens Apple's print screen. The last two are the app's own Swift (`ios/App/App/HandOverPlugin.swift`).
+- **Export**: Share PDF… opens Apple's Share menu, Save to Files asks where in Files the PDF should go (iCloud Drive, On My iPad, OneDrive), Save photos… opens the Share menu with every photo of the piece (Save Images puts them in Photos), and Print opens Apple's print screen. Save to Files and Print are the app's own Swift (`ios/App/App/HandOverPlugin.swift`).
 - **The camera** is the app's own (`ios/App/App/Camera/`), as on Android: Apple's camera behind the page, the live outline round the page, photos that take themselves (Auto), the two crosses of the level guide, tap to focus, and full photos of up to 17 megapixels. How it works is told below.
 - **Cleaning** runs in the web view, as in Safari. Running the flattening model natively, as on Android, comes later.
 - **The library** is the app's own, apart from the one in Safari. It is still kept in the web view's database; it moves to the device's own files in a later step. Until then, treat the library in a test version as something that could be lost, and export what matters.

@@ -9,7 +9,7 @@
 // What the page can ask:
 //   requestPermissions()         asks the person for the camera: { camera: 'granted' | 'denied' | 'prompt' }
 //   start({ x, y, width, height, colors, outline })  shows the picture in that box (the page's own pixels) and answers
-//                                { width, height (of the photos), testBuild }
+//                                { width, height (of the photos) }
 //   place({ x, y, width, height })  the box moved
 //   shoot()                      takes a photo; answers { id, focusWait } once the picture is taken and the device may move on
 //                                (focusWait: the milliseconds spent waiting for the lens)
@@ -177,7 +177,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
 
     private func opened() -> [String: Any] {
         let size = camera?.photoSize ?? (width: 0, height: 0)
-        return ["width": size.width, "height": size.height, "testBuild": TestBuild.isOne]
+        return ["width": size.width, "height": size.height]
     }
 
     // A look is done: the outline is drawn, and the page is told what is new.
@@ -274,6 +274,10 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func looks(_ call: CAPPluginCall) {
         DispatchQueue.main.async {
             guard let facts = self.facts else { return call.resolve() }
+            #if targetEnvironment(simulator)
+            // (for the tests on a pretend device, ScannerTest.swift, which can't look into the page)
+            self.bridge?.webView?.accessibilityIdentifier = "\(Int(facts.perSecond)) looks a second, \(Int(facts.milliseconds)) ms each, \(facts.found ? "a page" : "no page") in view; screen turned \(90 * (self.box?.turn ?? 0))°"
+            #endif
             call.resolve(["perSecond": facts.perSecond, "milliseconds": facts.milliseconds, "found": facts.found, "turned": self.box?.turn ?? 0, "turning": Double(self.held.turning)])
         }
     }

@@ -8,7 +8,7 @@
 // What the page can ask:
 //   requestPermissions()         asks the person for the camera (every Capacitor plugin has this): { camera: 'granted' | … }
 //   start({ x, y, width, height, colors, outline })  shows the picture in that box (the page's own pixels) and answers
-//                                { width, height (of the photos), testBuild }
+//                                { width, height (of the photos) }
 //   place({ x, y, width, height })  the box moved
 //   shoot()                      takes a photo; answers { id, focusWait } once the picture is taken and the phone
 //                                may move on (focusWait: the milliseconds spent waiting for the lens)
@@ -199,7 +199,6 @@ class ScannerCameraPlugin : Plugin() {
         val size = capture?.resolutionInfo?.resolution
         put("width", size?.width ?: 0)
         put("height", size?.height ?: 0)
-        put("testBuild", context.packageName.endsWith(".test"))
     }
 
     @OptIn(ExperimentalCamera2Interop::class)

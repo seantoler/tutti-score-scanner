@@ -118,8 +118,8 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     row.append(entry);
     return { entry, row };
   }
-  const editEntry = menuEntry('pencil', 'Edit page', 'Rotate it, erase marks, move its corners.');
-  const retakeEntry = menuEntry('camera', 'Retake this page', 'A new photo takes its place.');
+  const editEntry = menuEntry('pencil', 'Edit page');
+  const retakeEntry = menuEntry('camera', 'Retake this page');
   const joinEntry = menuEntry('join', 'Undo the split', ' ');
   const deleteEntry = menuEntry('trash', 'Delete page', '', true);
   const pageMenuList = element('ul', 'menu-list');
@@ -463,7 +463,7 @@ export function viewerScreen({ host, address, signal, cleaner }) {
     pageMenu.hidePopover();
     const page = piece && (piece.pages || [])[number - 1];
     if (!page) return;
-    const sure = await host.ask({ title: `Delete page ${number}?`, text: 'Its photo and its cleaned page are removed from this device.', action: 'Delete page', danger: true });
+    const sure = await host.ask({ title: `Delete page ${number}?`, text: 'Its photo and its cleaned page are removed from this device.', action: 'Delete page', other: 'Keep it', danger: true });
     if (!sure || signal.aborted) return;
     const fresh = await removePage(host, pieceId, page);
     if (!fresh) return;

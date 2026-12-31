@@ -15,7 +15,8 @@
 //   - the viewer: a swipe turns the page and the strip comes to rest on one (the phone's own scrolling, viewer.js);
 //     two fingers make a page larger, one then moves about it without turning it (pinch-zoom.js; these touches go in by the
 //     debugging door, for adb has only one finger); the slider under it does the same (zoom-slider.js);
-//   - Edit page: a finger rubs out a stroke, and moves a corner (edit-page.js);
+//   - Edit page: a finger rubs out a stroke, and moves a corner; Back with something not saved asks first (edit-page.js);
+//   - Download photos puts a piece's photos in the phone's Downloads folder;
 //   - Send test files opens the upload page and hands it the file (SendFilesPlugin.kt);
 //   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
 //     mirror image.
@@ -226,14 +227,18 @@ async function tryTheCamera() {
     if (await until(SHUTTER_READY) && await pressTheShutter(holdFor)) arrived += 1;
   }
   check('three touches on the round button arrive', arrived === 3, `${arrived} of 3`);
-  const three = await until(`/kept after/.test(document.querySelector('.scanner-camera-tip').textContent) && /^3 pages/.test(document.querySelector('.scanner-camera-count').textContent)`, 60000);
+  const three = await until(`/^3 pages/.test(document.querySelector('.scanner-camera-count').textContent)`, 60000);
   check('three photos taken quickly, one with a long press, are three pages', three, await inPage(`document.querySelector('.scanner-camera-count').textContent`));
   takePicture('three-photos');
-  const said = await inPage(`document.querySelector('.scanner-camera-tip').textContent`);
-  console.log(`  ${said}`);
+  // How the looking for the page went, as each page keeps it for the test log (the last photo may still be being written).
+  let looks = null;
+  for (let tries = 0; tries < 30 && !looks; tries += 1) {
+    looks = (await inPage(PHOTOS)).at(-1)?.taken?.looks || null;
+    if (!looks) await wait(1000);
+  }
   // (the emulated camera shows no page; that the looking runs at all, model and frames together, can only be seen here)
-  check('the camera\'s frames are looked at for the page', Number(/outline: (\d+) looks a second/.exec(said)?.[1]) > 0);
-  check('the outline\'s sums are done in C (QuickOutline.java), not by the slower Java', / ms each in C,/.test(said), said);
+  check('the camera\'s frames are looked at for the page', looks?.perSecond > 0, JSON.stringify(looks));
+  check('the outline\'s sums are done in C (QuickOutline.java), not by the slower Java', looks?.inC === true);
   // Auto off is remembered (checked when the camera opens again).
   await inPage(`document.querySelector('.scanner-camera-auto').click()`);
   // One more, and Done at once: as soon as the button has felt the touch.
@@ -417,9 +422,19 @@ async function tryEditPage() {
   await tap('.scanner-edit-step[aria-label="Redo"]');
   await wait(500);
   check('and Redo moves it again', JSON.stringify(await cornerAt()) === JSON.stringify(after));
+  // Leaving with a change not saved asks first; Android's own Back too, as a swipe from the screen's edge is.
+  const question = `document.querySelector('#question-dialog').open && document.querySelector('[data-question-title]').textContent`;
+  adb('shell input keyevent KEYCODE_BACK');
+  check('Back asks before it discards what was done', await until(`${question} === 'Discard your changes to this page?'`), await inPage(question));
+  takePicture('edit-discard');
+  await tap('[data-question-cancel]');
+  await wait(500);
+  check('Keep editing leaves everything as it stood', JSON.stringify(await cornerAt()) === JSON.stringify(after) && await inPage(`location.hash`) === '#/piece/made-up/edit/1', await inPage(`location.hash`));
   await tap('.scanner-edit-bar > button:nth-child(2)');
+  await until(`${question} === 'Discard your changes to this page?'`);
+  await tap('[data-question-action]');
   await until(`Boolean(document.querySelector('.scanner-viewer-strip'))`, 30000);
-  check('Cancel keeps nothing', (await inPage(MADE_UP_NOW)).corners === null);
+  check('Discard keeps nothing', (await inPage(MADE_UP_NOW)).corners === null);
 }
 
 // The flattening model, asked once as the cleaning worker asks it (a made-up picture: a bright page on a dark table), and the
@@ -447,6 +462,21 @@ const FLATTEN = `(async () => {
   }
   return { count: native.length, apart, spread, cores, milliseconds, inWebView: Math.round(performance.now() - began) };
 })()`;
+
+// The Export menu: Download photos puts them in the phone's own Downloads folder, and the message stands clear of the buttons.
+async function tryDownloadingPhotos() {
+  await inPage(`location.hash = '#/piece/made-up'`);
+  await until(`Boolean(document.querySelector('.scanner-page-tile'))`);
+  await wait(1000);
+  await tap('.scanner-export-button');
+  await wait(1000);
+  takePicture('export-menu');
+  await inPage(`[...document.querySelectorAll('.scanner-export-menu .menu-item')].find((entry) => entry.textContent === 'Download photos').click()`);
+  check('Download photos says where they are', await until(`document.querySelector('.toast-success')?.textContent === '1 photo is in your Downloads folder.'`, 30000));
+  check('and there it is', adb('shell ls /sdcard/Download').includes('Made up photo 1.jpg'));
+  check('the message stands clear of the buttons', await inPage(`document.querySelector('.toast-stack').getBoundingClientRect().bottom <= document.querySelector('.scanner-export-button').getBoundingClientRect().top`));
+  takePicture('photos-downloaded');
+}
 
 async function tryTheFlattener() {
   const found = await inPage(FLATTEN);
@@ -513,10 +543,15 @@ await tryTheCamera();
 await tryTheViewer();
 await tryLookingClosely();
 await tryEditPage();
+await tryDownloadingPhotos();
 await tryTheFlattener();
 await trySendingFiles();
 finished = true;
 socket.close();
+// The app's icon, as Android shows it (its page in the Settings app).
+adb(`shell am start -W -a android.settings.APPLICATION_DETAILS_SETTINGS -d package:${APP}`);
+await wait(4000);
+takePicture('icon');
 try { console.log(adb('logcat -d -s ScannerCamera:* AndroidRuntime:E Capacitor/Console:E')); } catch { /* (no log) */ }
 console.log(failed ? `${failed} not right.` : 'All right.');
 process.exit(failed ? 1 : 0);

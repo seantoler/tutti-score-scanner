@@ -16,7 +16,8 @@
     </style>
 
 
+    <!-- While the app opens: its icon (Android puts it there itself) on the page's own background. -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+        <item name="windowSplashScreenBackground">@color/ground</item>
     </style>
 </resources>

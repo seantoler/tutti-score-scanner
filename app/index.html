@@ -55,13 +55,13 @@ downloaded from another site, fonts included.
     <div id="page-toasts" class="toasts" role="status"></div>
   </div>
 
-  <!-- Tutti Studio's shared question dialog ("Are you sure?"): the action first, Cancel last. -->
+  <!-- Tutti Studio's shared question dialog ("Are you sure?"): the action first, and last the button that changes nothing. -->
   <dialog id="question-dialog" class="confirm-dialog question-dialog" aria-labelledby="question-dialog-title" aria-describedby="question-dialog-text">
     <h2 id="question-dialog-title" data-question-title></h2>
     <p id="question-dialog-text" data-question-text></p>
     <form method="dialog" class="form-actions">
       <button type="submit" value="action" data-question-action></button>
-      <button type="submit" value="cancel" class="button-quiet" data-question-cancel>Cancel</button>
+      <button type="submit" value="cancel" class="button-quiet" data-question-cancel>Not now</button>
     </form>
   </dialog>
 </body>

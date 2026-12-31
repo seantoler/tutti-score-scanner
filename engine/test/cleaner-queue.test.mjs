@@ -373,10 +373,10 @@ test('photos added while pages finish cleaning are never lost (audit A1)', async
 test('pages cleaned without the flattening model: said once, not once a page (audit A3)', async () => {
   const { host, piece } = await cleanPiece(3, '', { noModel: true });
   assert.ok(piece.pages.every((page) => page.cleanKey && !page.failed), 'the pages are still cleaned');
-  const said = host.toasts.filter((message) => /flattening model/.test(message.text));
+  const said = host.toasts.filter((message) => /less straight/.test(message.text));
   assert.equal(said.length, 1);
   const { host: usual } = await cleanPiece(2, '');
-  assert.equal(usual.toasts.filter((message) => /flattening model/.test(message.text)).length, 0, 'nothing said when the model was used');
+  assert.equal(usual.toasts.filter((message) => /less straight/.test(message.text)).length, 0, 'nothing said when the model was used');
 });
 
 test('how long each page took is kept with it, for the test log', async () => {

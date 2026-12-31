@@ -1,5 +1,5 @@
 // zip.js — several files put together in one .zip file, for handing a piece's photos and its
-// PDF over in one go when testing (the Export menu's "Save photos and PDF together").
+// PDF over in one go when testing (the Export menu's "Send test files" or "Save test files").
 //
 // The files are stored as they are, not squeezed: photos and PDFs are squeezed already. Plain
 // JavaScript, no dependencies. Nothing here sends anything anywhere: it only builds the bytes.

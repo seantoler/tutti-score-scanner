@@ -37,8 +37,11 @@
 //                        way 'print': the print dialog. A host that can't do the way asked
 //                        does the nearest thing, and its answer says which.
 //   toast({ kind, text })     kind 'success' (fades after 5 s), 'info' or 'error' (stay until ×)
-//   ask({ title, text, action, danger }) → Promise of true (the action) or false (Cancel):
-//                        Tutti's "Are you sure?" question, the action button first, Cancel last
+//   ask({ title, text, action, other, danger }) → Promise of true (the action) or false (the other button):
+//                        Tutti's "Are you sure?" question, the action button first; other is the button that
+//                        changes nothing, last, and says so in its own words ("Keep it", "Not now"), never Cancel
+//   savePhotos(photos)   → Promise of 'downloaded', 'shared' or 'cancelled': a piece's photos as they were taken,
+//                        each { blob, name }, to the Downloads folder, or all at once through the Share menu
 //
 // Optional (a host may leave it out; the module then draws its own):
 //   showBack({ label, address } | null)  the top bar's "← Library" link for the screen shown;
@@ -55,8 +58,6 @@
 //                            copy of what the camera sees now, or its middle at full size (optional),
 //                          focusAt(x, y) → Promise of true if the camera focused there; x, y are
 //                            fractions of the picture (optional), canFocusAt (true where it can),
-//                          testBuild (true in a test build of a native app: the screen then says how long
-//                            each photo took; optional),
 //                          watch(heard) for a camera that looks for the page itself (a native one: it draws the
 //                            outline too; the screen adds the corner marks): heard({ waitsFor }) says what stands
 //                            in the way of a photo each time that changes ('looking', 'taken', 'cut', 'far' (the
@@ -72,21 +73,20 @@
 //                          (refused: with allowIn, the words for where to allow it).
 //                        The host asks the camera to keep itself in focus where it can.
 //                        Without it, Take photos uses pickPhotos({ camera: true }), one photo at a time.
-//   saveFile(blob, fileName, way)  saves any file where the device keeps downloads; with way
-//                        'share' it may offer the Share menu instead where the device can share
-//                        such a file. → Promise of 'downloaded', 'saved', 'shared' or 'cancelled'. Used only
-//                        for handing over a piece's original photos, or its photos and PDF in one
-//                        .zip file, when testing (?originals).
+//   saveFile(blob, fileName)  hands over any file, through the Share menu where the device can share such a file, or to
+//                        the Downloads folder. → Promise of 'downloaded', 'shared' or 'cancelled'. Used only for a
+//                        piece's test files, one .zip file (Save test files; ?originals in the browser).
 //   sendTestFiles(blob, fileName)  opens the upload page of the person who makes the app, with this file ready for it. The person sends
 //                        it there, or doesn't. → Promise of 'given' (the page took the file; whether it arrived, only the
 //                        page can say), 'shared' (the Share menu instead) or 'cancelled'. Only in a test build of a native app that was built with that page's
-//                        address; the Export menu then says Send test files instead of Save photos and PDF together.
-//   savesTo              'Files' where Save asks where in Apple's Files app a file should go (the iPhone and iPad
-//                        app); the Export menu then says Save to Files. Otherwise Save to Downloads.
+//                        address; the Export menu then says Send test files instead of Save test files.
+//   savesTo              'Files' where saving a PDF asks where in Apple's Files app it should go, and photos leave through the
+//                        Share menu (the iPhone and iPad app); the Export menu then says Save to Files and Save photos….
+//                        Otherwise Download PDF and Download photos.
 //   inNativeApp          true in the Android app and in the iPhone and iPad app: the entries for testing show in its test builds (about).
 //   about()              → Promise of { app, device, testBuild }: the app's name and version and the device's,
 //                        in words, for the test log (test-log.js); testBuild is true in a test build of a
-//                        native app, where each page's tile also says how long its cleaning took. Optional.
+//                        native app. Optional.
 //   flattenWith(input)   runs the page-flattening model outside the web view, where a native app can and is much
 //                        quicker at it: input is the model's picture (engine/src/model-flatten.js) as base64 text; → Promise
 //                        of { answers, cores }: its answers for the picture and for its mirror image, one after the other, as
@@ -107,7 +107,7 @@
 const REQUIRED_FUNCTIONS = [
   'library.list', 'library.get', 'library.save', 'library.update', 'library.remove',
   'files.put', 'files.get', 'files.remove',
-  'pickPhotos', 'exportPdf', 'toast', 'ask',
+  'pickPhotos', 'exportPdf', 'savePhotos', 'toast', 'ask',
 ];
 
 // Throws a plain-words error when a host is missing something, so a mistake
