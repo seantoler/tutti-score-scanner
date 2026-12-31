@@ -7,7 +7,7 @@
 //
 // Keyboard: ↓ and ↑ move through the list; Enter picks the lit one, or
 // with none lit keeps the words typed; either way the list closes (in a box
-// that holds several, Composers and Instruments, it comes back with what is
+// that holds several, Composers, Instruments and Genres, it comes back with what is
 // left, for the next one; Enter in the empty box closes it). Escape
 // closes it and keeps the words. Screen readers hear it as a combo box with
 // a list (role="combobox", aria-expanded, aria-activedescendant).
@@ -51,7 +51,7 @@ function withMatchInBold(value, typed) {
 //   heading      "Books in your library"
 //   choices()    [{ value, count? }] to suggest from, called each time the list opens
 //   onPick(value) optional: called with a picked choice, or the words typed when Enter is
-//                pressed (Composers and Instruments add a chip and keep the keyboard for the next one)
+//                pressed (Composers, Instruments and Genres add a chip and keep the keyboard for the next one)
 //   most         how many to show at once (8)
 //   signal       removes the listeners when the screen goes
 export function attachSuggestions({ input, heading, choices, onPick, most = 8, signal }) {
@@ -91,7 +91,7 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
     if (touchScreen) input.blur();
   }
 
-  // Keeps a value: a box with its own onPick (Composers, Instruments) handles it, keeps the
+  // Keeps a value: a box with its own onPick (Composers, Instruments, Genres) handles it, keeps the
   // keyboard, and shows what is left to choose from, ready for the next one (Voice, then Piano:
   // two taps); any other box is finished with.
   function pick(value) {
@@ -118,14 +118,32 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
   // On a phone the keyboard takes the bottom half of the screen: once it is up, the box
   // moves to the top of the window so its list shows under it (Sean, Dec 14, 2026).
   let lifted = false;
+  let lifting = null;
+  function moveUp(after) {
+    clearTimeout(lifting);
+    lifting = setTimeout(() => {
+      if (document.activeElement === input) input.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }, after);
+  }
   function liftBox() {
     if (!touchScreen || lifted) return;
     lifted = true;
-    setTimeout(() => {
-      if (document.activeElement === input) input.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }, 350);
+    moveUp(350);
   }
-  input.addEventListener('blur', () => { lifted = false; }, { signal });
+  input.addEventListener('blur', () => {
+    lifted = false;
+    clearTimeout(lifting);
+  }, { signal });
+  // A slow keyboard can come up after that. The last boxes of a form had no room to move up before it was
+  // there, and their list stayed behind it (Genres, Dec 31, 2026): moved again once the window has shrunk.
+  if (touchScreen && window.visualViewport) {
+    let height = window.visualViewport.height;
+    window.visualViewport.addEventListener('resize', () => {
+      const shrunk = window.visualViewport.height < height;
+      height = window.visualViewport.height;
+      if (shrunk && lifted) moveUp(150);
+    }, { signal });
+  }
 
   function open() {
     liftBox();

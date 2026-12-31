@@ -99,7 +99,7 @@ Sean's first piece from the Android app ("Do You Hear What I Hear", Google's sca
 Changes from Sean's list:
 - **File names**: Title (Key) - Work - Book, the composers in place of Work and Book when a piece has neither (`exportFileName` in pieces.js). Keys: "F major" → F, "F minor" → Fm; a key that isn't a note ("Original key") is left out.
 - **Composers** hold several names, as chips like Instruments (`composers` on a piece; `composer` keeps the same names as one line, "A and B", for searching and older pieces).
-- **The PDF's own details**: title, composers (Author), work (Subject), book, key, voice type, instruments and arrangement (Keywords) are written into each PDF as its document properties. `buildPdf` takes them as an optional fourth argument; without it the file is exactly as before.
+- **The PDF's own details**: title, composers (Author), work (Subject), book, key, voice type, instruments and arrangement (Keywords) are written into each PDF as its document properties. `buildPdf` takes them as an optional fourth argument; without it the file is exactly as before. (What goes where was changed on Dec 31, 2026: see the end of this file.)
 - **Save to Downloads** in the Android app writes into the phone's Download folder (" (2)" when the name is taken) instead of opening the Share menu.
 - **Save the photos** (testing only) shows in the Android app's Export menu, to look into pages that came out badly.
 - **Typing on a phone**: while a box is typed in, the bar pinned at the foot (Take photos, Save) steps aside, and the box moves to the top of the window so its suggestions show under it.
@@ -447,3 +447,29 @@ Doop frames 4h, 4i, 6 and 8c to 8f, approved by Sean on Dec 31.
 - **Edit details has the title too.** Tapping the title on the piece's page still renames it.
 - **The light/dark button stays at the right** on an iPhone's camera held sideways while pages are being cleaned.
 - **For Sean to try:** erase something on one page, turn the next, go back, and Save once. Then Edit page and the viewer on the Pixel and the iPad held sideways, with a wide page too (Primer).
+
+## Genres, and details that forScore and MobileSheets understand (Dec 31, 2026)
+
+Doop frames 2, 2d, 2e and 6, approved by Sean on Dec 31.
+
+- **Genres** is a new box in New piece and Edit details, the last one: several names as chips, like Instruments. It suggests 64 kinds of music from the start (`COMMON_GENRES` in `app/scanner/common-choices.js`), those the library already uses first; the whole list can be scrolled through, and any other word can be typed. Genres show on the piece's page, are found by the search, and have a **Genre** button in the Library's filter row. On a wide screen Instruments, Arrangement and Genres share a row.
+- **Suggestions no longer stay behind a slow keyboard.** GitHub's emulated phone showed it: a box low on the form was moved up before the keyboard had come, when there was no room yet. It is now moved again once the keyboard is there (`app/scanner/suggest.js`).
+- **A page can be tapped while others are being cleaned.** The page grid is no longer redrawn while a finger is on it. On GitHub's pretend iPad a tap on page 1 once did nothing, most likely because the last page came out clean at that moment (`app/scanner/screens/piece.js`).
+- **The details in the PDF** are laid out for the two apps (`pdfProperties` in `app/scanner/pieces.js`; `buildPdf` writes them twice, as the PDF's document properties and as XML, because MobileSheets looks for its own names in the XML):
+
+| Piece | In the PDF | forScore | MobileSheets |
+| --- | --- | --- | --- |
+| Title | Title | Title | Title |
+| Composers | Author | Composers | Composers |
+| Genres | Subject | Genres | Genres |
+| Key | `keysf:` and `keymi:` keywords; Key | Key | Keys |
+| Work | Keywords; Collection | Tags | Keywords; Collections |
+| Book | Keywords; Books | Tags | Keywords; Albums |
+| Pages in the book | Custom | (no box for it) | Custom |
+| Voice type, Instruments, Arrangement | Keywords | Tags | Keywords |
+
+- **What was wrong before:** the work landed in Genres, "Benj Pasek and Justin Paul" was one composer, all the tags were one long tag, and there was no key.
+- **Commas and semicolons are taken out of composers, genres and tags,** because both apps start a new entry there: "Singer's Anthology, Vol. 5" becomes "Singer's Anthology Vol. 5" in the PDF. The piece in the scanner and the file's name keep them.
+- **A key without sharps or flats of its own** ("Original key", "D Dorian") can't be a key in forScore: it becomes a tag there.
+- **Where to turn it on:** forScore, Settings, automatic fetching for new files (or ⋯ › Fetch… on one piece); MobileSheets, Settings › Import Settings › Extract PDF Metadata.
+- **Not known until Sean tries it:** whether MobileSheets takes two composers apart (its maker wrote that it parts names there at a semicolon only, forScore at a comma only; the XML lists them one by one), and whether it shows forScore's `keysf:` keywords among its own.

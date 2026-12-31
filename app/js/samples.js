@@ -7,15 +7,15 @@
 // marked sample: true, so clearing never touches a real piece.
 
 const SAMPLES = [
-  { title: 'Part of Your World', work: 'The Little Mermaid', composer: 'Alan Menken', book: 'Singer\'s Musical Theatre Anthology, Soprano Vol. 5', bookPages: '112–117', key: 'F major', voiceType: 'Soprano', instruments: ['Voice', 'Piano'], pages: 6, daysAgo: 1 },
-  { title: 'Part of Your World', work: 'The Little Mermaid', composer: 'Alan Menken', book: 'The Little Mermaid, vocal score', bookPages: '22–29', key: 'Bb major', voiceType: 'Original key', instruments: ['Voice', 'Piano'], pages: 8, daysAgo: 2 },
-  { title: 'Part of Your World (reprise)', work: 'The Little Mermaid', composer: 'Alan Menken', book: 'The Little Mermaid, vocal score', bookPages: '41–42', key: 'Bb major', voiceType: 'Original key', instruments: ['Voice', 'Piano'], pages: 2, daysAgo: 2 },
-  { title: 'Sonatina in C, Op. 36 No. 1: I. Allegro', work: 'Six Sonatinas, Op. 36', composer: 'Muzio Clementi', book: 'Piano Adventures 3A', key: 'C major', instruments: ['Piano'], pages: 3, daysAgo: 3 },
-  { title: 'In the Mood', composer: 'Joe Garland', book: 'Hal Leonard Sax Quartet Series', key: 'Ab major', instruments: ['Alto sax', 'Tenor sax', 'Baritone sax'], arrangement: 'Sax quartet (SATB)', pages: 5, daysAgo: 5 },
-  { title: 'Till There Was You', work: 'The Music Man', composer: 'Meredith Willson', book: 'The Music Man, vocal selections', key: 'Eb major', instruments: ['Voice', 'Piano'], pages: 4, daysAgo: 8 },
+  { title: 'Part of Your World', work: 'The Little Mermaid', composer: 'Alan Menken', book: 'Singer\'s Musical Theatre Anthology, Soprano Vol. 5', bookPages: '112–117', key: 'F major', voiceType: 'Soprano', instruments: ['Voice', 'Piano'], genres: ['Musical theatre', 'Disney'], pages: 6, daysAgo: 1 },
+  { title: 'Part of Your World', work: 'The Little Mermaid', composer: 'Alan Menken', book: 'The Little Mermaid, vocal score', bookPages: '22–29', key: 'Bb major', voiceType: 'Original key', instruments: ['Voice', 'Piano'], genres: ['Musical theatre', 'Disney'], pages: 8, daysAgo: 2 },
+  { title: 'Part of Your World (reprise)', work: 'The Little Mermaid', composer: 'Alan Menken', book: 'The Little Mermaid, vocal score', bookPages: '41–42', key: 'Bb major', voiceType: 'Original key', instruments: ['Voice', 'Piano'], genres: ['Musical theatre', 'Disney'], pages: 2, daysAgo: 2 },
+  { title: 'Sonatina in C, Op. 36 No. 1: I. Allegro', work: 'Six Sonatinas, Op. 36', composer: 'Muzio Clementi', book: 'Piano Adventures 3A', key: 'C major', instruments: ['Piano'], genres: ['Classical'], pages: 3, daysAgo: 3 },
+  { title: 'In the Mood', composer: 'Joe Garland', book: 'Hal Leonard Sax Quartet Series', key: 'Ab major', instruments: ['Alto sax', 'Tenor sax', 'Baritone sax'], arrangement: 'Sax quartet (SATB)', genres: ['Big band', 'Swing'], pages: 5, daysAgo: 5 },
+  { title: 'Till There Was You', work: 'The Music Man', composer: 'Meredith Willson', book: 'The Music Man, vocal selections', key: 'Eb major', instruments: ['Voice', 'Piano'], genres: ['Musical theatre'], pages: 4, daysAgo: 8 },
   { title: 'Lip slur warm-ups', pages: 1, daysAgo: 9 },
-  { title: 'Caro mio ben', composer: 'Giuseppe Giordani', book: '24 Italian Songs and Arias', key: 'D major', voiceType: 'Medium high voice', instruments: ['Voice', 'Piano'], pages: 2, daysAgo: 12 },
-  { title: 'Étude No. 13', composer: 'J. L. Small', book: '27 Melodious and Rhythmical Exercises', instruments: ['Alto sax'], pages: 2, daysAgo: 20 },
+  { title: 'Caro mio ben', composer: 'Giuseppe Giordani', book: '24 Italian Songs and Arias', key: 'D major', voiceType: 'Medium high voice', instruments: ['Voice', 'Piano'], genres: ['Art song', 'Classical'], pages: 2, daysAgo: 12 },
+  { title: 'Étude No. 13', composer: 'J. L. Small', book: '27 Melodious and Rhythmical Exercises', instruments: ['Alto sax'], genres: ['Études'], pages: 2, daysAgo: 20 },
 ];
 
 function daysAgoDate(days) {

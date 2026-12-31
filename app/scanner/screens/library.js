@@ -3,7 +3,7 @@
 // Designed on the Doop canvas "Tutti Score Scanner", frames 1, 1b and 1c:
 //   Library                                   [+ New piece]
 //   [🔍 Search titles, works, books, composers      ]
-//   [Sort ▾] [Work ▾] [Book ▾] [Instrument ▾]          (Tutti Studio's filter row)
+//   [Sort ▾] [Work ▾] [Book ▾] [Instrument ▾] [Genre ▾]     (Tutti Studio's filter row)
 //   [The Little Mermaid ×] [Voice ×] Clear all          (chips for what is chosen)
 //   3 pieces match
 //   ┌ first page │ Title / Work · Composer / Book / Key · Voice type · Pages ┐
@@ -129,7 +129,7 @@ export function libraryScreen({ host, address, signal, cleaner }) {
     });
     sortMenu.append(sortList);
 
-    // Work ▾, Book ▾, Instrument ▾: tick any number; the menu stays open.
+    // Work ▾, Book ▾, Instrument ▾, Genre ▾: tick any number; the menu stays open.
     for (const { field, label, none } of FILTERS) {
       const menu = makeMenuButton(field, label);
       const choices = choicesFor(pieces, field);

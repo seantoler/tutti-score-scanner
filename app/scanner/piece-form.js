@@ -9,9 +9,10 @@
 //   Voice type
 //   Instruments                    [Voice ×] [Piano ×] Add an instrument
 //   Arrangement                    "Such as Sax quartet or Jazz ensemble"
+//   Genres                         [Musical theatre ×] Add a genre
 // On a wide screen two or three of them share a row (Doop frames 2d and 2e; scanner.css).
 // Only the title is required (the red asterisk). Every box suggests as you
-// type (suggest.js); Composers and Instruments hold several, as small chips
+// type (suggest.js); Composers, Instruments and Genres hold several, as small chips
 // with × (Composers since Sean, Dec 14, 2026: one name each, so each can be
 // suggested and found on its own).
 
@@ -19,7 +20,10 @@ import { element, onTouchScreen } from './dom.js';
 import { attachSuggestions } from './suggest.js';
 import { whenKeyboardGoes } from './keyboard-gone.js';
 import { choicesFor, compareWords, composersOf, namesAsLine } from './pieces.js';
-import { COMMON_KEYS, COMMON_VOICE_TYPES, COMMON_INSTRUMENTS, withCommon } from './common-choices.js';
+import { COMMON_KEYS, COMMON_VOICE_TYPES, COMMON_INSTRUMENTS, COMMON_GENRES, withCommon } from './common-choices.js';
+
+// From this width the boxes share rows (the same width as in scanner.css).
+const WIDE_SCREEN = '(min-width: 40rem)';
 
 let formCount = 0;
 
@@ -35,9 +39,14 @@ function libraryValues(pieces, field) {
   return values;
 }
 
-// wide: its share of a row on a wide screen ('full' or 'third'; otherwise half).
+// A box's own classes. wide: its share of a row on a wide screen: 'full', 'third', or 'third end' for the last
+// third of its row, whose suggestions line up with its right side; otherwise half.
+function fieldClasses(wide) {
+  return ['scanner-field', ...wide.split(' ').filter(Boolean).map((part) => `scanner-field-${part}`)].join(' ');
+}
+
 function field(id, labelText, { required = false, help = '', wide = '' } = {}) {
-  const holder = element('div', wide ? `scanner-field scanner-field-${wide}` : 'scanner-field');
+  const holder = element('div', fieldClasses(wide));
   const label = element('label', '', labelText);
   label.htmlFor = id;
   if (required) {
@@ -64,9 +73,9 @@ function field(id, labelText, { required = false, help = '', wide = '' } = {}) {
   return { holder, input };
 }
 
-// Several names (Composers, Instruments): chips with × inside one box, and a text box to add another.
-function chipsField({ id, labelText, placeholder, heading, startWith, suggestionsFor, signal }) {
-  const holder = element('div', 'scanner-field');
+// Several names (Composers, Instruments, Genres): chips with × inside one box, and a text box to add another.
+function chipsField({ id, labelText, placeholder, heading, startWith, suggestionsFor, most, wide = '', signal }) {
+  const holder = element('div', fieldClasses(wide));
   const label = element('label', '', labelText);
   label.htmlFor = id;
   const box = element('div', 'scanner-chip-box');
@@ -113,6 +122,7 @@ function chipsField({ id, labelText, placeholder, heading, startWith, suggestion
     input,
     heading,
     choices: () => suggestionsFor().filter((choice) => !chosen.includes(choice.value)),
+    most,
     onPick: (value) => {
       add(value);
       // Keep typing: the next instrument goes in the same box.
@@ -167,9 +177,13 @@ export function pieceForm({ piece = {}, pieces = [], signal }) {
   bookPages.input.autocapitalize = 'off';
   bookPages.input.inputMode = 'text';
   const key = field(id('key'), 'Key');
-  const voiceType = field(id('voice-type'), 'Voice type', { wide: 'third' });
-  const arrangement = field(id('arrangement'), 'Arrangement');
-  arrangement.input.placeholder = 'Such as Sax quartet or Jazz ensemble';
+  const voiceType = field(id('voice-type'), 'Voice type', { wide: 'third end' });
+  const arrangement = field(id('arrangement'), 'Arrangement', { wide: 'third' });
+  // A third of a row holds fewer words.
+  const wideScreen = window.matchMedia(WIDE_SCREEN);
+  const showExample = () => { arrangement.input.placeholder = wideScreen.matches ? 'Such as Sax quartet' : 'Such as Sax quartet or Jazz ensemble'; };
+  showExample();
+  wideScreen.addEventListener('change', showExample, { signal });
 
   work.input.value = piece.work || '';
   book.input.value = piece.book || '';
@@ -197,10 +211,22 @@ export function pieceForm({ piece = {}, pieces = [], signal }) {
     heading: 'Instruments',
     startWith: piece.instruments || [],
     suggestionsFor: () => withCommon(choicesFor(pieces, 'instrument'), COMMON_INSTRUMENTS),
+    wide: 'third',
+    signal,
+  });
+  const genres = chipsField({
+    id: id('genres'),
+    labelText: 'Genres',
+    placeholder: 'Add a genre',
+    heading: 'Genres',
+    startWith: piece.genres || [],
+    suggestionsFor: () => withCommon(choicesFor(pieces, 'genre'), COMMON_GENRES),
+    most: Infinity, // the whole list, to look through: few people know beforehand what it calls things
+    wide: 'third end',
     signal,
   });
 
-  form.append(title.holder, work.holder, composers.holder, book.holder, pair, voiceType.holder, instruments.holder, arrangement.holder);
+  form.append(title.holder, work.holder, composers.holder, book.holder, pair, voiceType.holder, instruments.holder, arrangement.holder, genres.holder);
 
   if (onTouchScreen()) {
     // The boxes that suggest nothing (Title, Pages in the book): Done puts the keyboard away, as in the others.
@@ -244,6 +270,7 @@ export function pieceForm({ piece = {}, pieces = [], signal }) {
       voiceType: read(voiceType),
       instruments: instruments.values(),
       arrangement: read(arrangement),
+      genres: genres.values(),
     };
   }
 

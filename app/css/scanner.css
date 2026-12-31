@@ -187,7 +187,7 @@
   display: none;
 }
 
-/* Sort, Work, Book and Instrument fit one row on a phone; where they
+/* Sort, Work, Book, Instrument and Genre fit one row on a phone; where they
    don't (larger text), the row scrolls sideways rather than wrapping. */
 @media (max-width: 30rem) {
   .score-scanner .list-filter-buttons {
@@ -202,6 +202,7 @@
 .scanner-work-button { anchor-name: --scanner-work-button; }
 .scanner-book-button { anchor-name: --scanner-book-button; }
 .scanner-instrument-button { anchor-name: --scanner-instrument-button; }
+.scanner-genre-button { anchor-name: --scanner-genre-button; }
 
 @supports (anchor-name: --a) {
   .score-scanner .chip-menu {
@@ -220,6 +221,7 @@
   .scanner-work-menu { position-anchor: --scanner-work-button; }
   .scanner-book-menu { position-anchor: --scanner-book-button; }
   .scanner-instrument-menu { position-anchor: --scanner-instrument-button; }
+  .scanner-genre-menu { position-anchor: --scanner-genre-button; }
 }
 
 /* A long book's name wraps inside its menu instead of running past its
@@ -379,7 +381,7 @@
 }
 
 /* On a wide screen (Doop frames 2d and 2e) the boxes stand two or three to a row: Title and Book in full, Work beside
-   Composers, then Pages in the book, Key and Voice type, then Instruments beside Arrangement. */
+   Composers, then Pages in the book, Key and Voice type, then Instruments, Arrangement and Genres. */
 @media (min-width: 40rem) {
   .score-scanner .scanner-piece-form {
     display: grid;
@@ -431,7 +433,7 @@
   box-shadow: 0 4px 16px rgb(0 0 0 / 0.2);
 }
 
-/* Under a narrow box at the right (Key on a phone, Voice type on a wide screen), the list lines up with its right edge. */
+/* Under a narrow box at the right (Key on a phone, Voice type and Genres on a wide screen), the list lines up with its right edge. */
 @media (max-width: 39.99rem) {
   .scanner-field-pair > .scanner-field:last-child .scanner-suggestions {
     left: auto;
@@ -439,7 +441,7 @@
 }
 
 @media (min-width: 40rem) {
-  .scanner-field-third .scanner-suggestions {
+  .scanner-field-end .scanner-suggestions {
     left: auto;
   }
 }
