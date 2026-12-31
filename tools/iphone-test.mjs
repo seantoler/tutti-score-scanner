@@ -51,7 +51,7 @@ const log = run('xcrun', 'simctl', 'spawn', device.udid, 'log', 'show', '--last'
 const flattened = log.split('\n').filter((line) => /flattening model|Flattened a page/i.test(line));
 console.log(flattened.slice(-12).join('\n') || 'The flattening model was not run by the device itself.');
 // Why a test failed, once more at the end: the long log above is cut short, and has lost it before (Dec 29, 2026).
-for (const line of said.split('\n')) if (/\.swift:\d+: error: /.test(line)) console.log(line.replace(/^\S*\//, ''));
+for (const line of said.split('\n')) if (/\.swift:\d+: error: /.test(line) || (test.status !== 0 && line.startsWith('MEASURED'))) console.log(line.replace(/^\S*\//, ''));
 const passed = test.status === 0 && flattened.some((line) => line.includes('Flattened a page'));
 console.log(passed ? `✓ ${kind}` : `✗ ${kind}`);
 

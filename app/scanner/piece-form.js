@@ -1,7 +1,7 @@
 // piece-form.js — a piece's detail boxes, used by New piece and Edit details.
 //
 // Doop frames 2 and 6:
-//   Title*                         (New piece only; the piece's page renames by tapping its title)
+//   Title*                         (the piece's page also renames by tapping its title)
 //   Work                           "The musical, opera, sonata or set it comes from."
 //   Composers                      [Noel Regney ×] [Gloria Shayne ×] Add a composer
 //   Book
@@ -142,30 +142,24 @@ function chipsField({ id, labelText, placeholder, heading, startWith, suggestion
 // Builds the boxes into a <form class="stacked-form">.
 //   piece        the values to start with ({} for a new piece)
 //   pieces       the library, for suggestions
-//   withTitle    true on New piece
 // Returns { form, values(), titleInput, showTitleProblem(text) }.
-export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
+export function pieceForm({ piece = {}, pieces = [], signal }) {
   formCount += 1;
   const id = (name) => `scanner-${name}-${formCount}`;
   const form = element('form', 'stacked-form scanner-piece-form');
   form.noValidate = true; // the scanner says what is missing in its own words
 
-  let titleInput = null;
-  let titleProblem = null;
-  if (withTitle) {
-    const title = field(id('title'), 'Title', { required: true, wide: 'full' });
-    titleInput = title.input;
-    titleInput.value = piece.title || '';
-    titleProblem = element('p', 'errorlist scanner-field-problem');
-    titleProblem.id = `${titleInput.id}-problem`;
+  const title = field(id('title'), 'Title', { required: true, wide: 'full' });
+  const titleInput = title.input;
+  titleInput.value = piece.title || '';
+  const titleProblem = element('p', 'errorlist scanner-field-problem');
+  titleProblem.id = `${titleInput.id}-problem`;
+  titleProblem.hidden = true;
+  title.holder.append(titleProblem);
+  titleInput.addEventListener('input', () => {
     titleProblem.hidden = true;
-    title.holder.append(titleProblem);
-    titleInput.addEventListener('input', () => {
-      titleProblem.hidden = true;
-      titleInput.removeAttribute('aria-invalid');
-    }, { signal });
-    form.append(title.holder);
-  }
+    titleInput.removeAttribute('aria-invalid');
+  }, { signal });
 
   const work = field(id('work'), 'Work', { help: 'The musical, opera, sonata or set it comes from.' });
   const book = field(id('book'), 'Book', { wide: 'full' });
@@ -206,12 +200,11 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
     signal,
   });
 
-  form.append(work.holder, composers.holder, book.holder, pair, voiceType.holder, instruments.holder, arrangement.holder);
+  form.append(title.holder, work.holder, composers.holder, book.holder, pair, voiceType.holder, instruments.holder, arrangement.holder);
 
   if (onTouchScreen()) {
     // The boxes that suggest nothing (Title, Pages in the book): Done puts the keyboard away, as in the others.
     for (const plain of [titleInput, bookPages.input]) {
-      if (!plain) continue;
       plain.addEventListener('keydown', (event) => {
         if (event.key !== 'Enter') return;
         event.preventDefault();
@@ -240,7 +233,8 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
 
   function values() {
     const read = (target) => target.input.value.trim();
-    const result = {
+    return {
+      title: read(title),
       work: read(work),
       composers: composers.values(),
       composer: namesAsLine(composers.values()),
@@ -251,8 +245,6 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
       instruments: instruments.values(),
       arrangement: read(arrangement),
     };
-    if (titleInput) result.title = titleInput.value.trim();
-    return result;
   }
 
   function showTitleProblem(text) {

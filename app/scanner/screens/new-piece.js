@@ -122,7 +122,7 @@ export function newPieceScreen({ host, signal, cleaner }) {
   // The library gives the boxes their suggestions.
   host.library.list().catch(() => []).then((pieces) => {
     if (signal.aborted) return;
-    form = pieceForm({ pieces, withTitle: true, signal });
+    form = pieceForm({ pieces, signal });
     // Enter in a box never sends the form: there is nothing to send until the photos.
     form.form.addEventListener('submit', (event) => event.preventDefault(), { signal });
     formHolder.replaceChildren(form.form);

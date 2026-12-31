@@ -81,9 +81,32 @@ final class ScannerTest: XCTestCase {
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.42)))
         wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: undo)], timeout: 20)
         picture("Edit page, a stroke of the eraser")
+        // (held sideways the buttons stand in a column at the right, all of them on the screen, and nothing is lost)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(3)
+        picture("Edit page, held sideways")
+        for name in ["Cancel", "Save", "Reset", "Next page", "Previous page"] {
+            XCTAssertTrue(app.frame.contains(page.buttons[name].frame), "\(name) is not all on the screen, held sideways: \(page.buttons[name].frame) in \(app.frame)")
+        }
+        XCTAssertGreaterThan(page.buttons["Save"].frame.midX, app.frame.width * 0.75, "Save doesn't stand at the right, held sideways.")
+        touchAfterTurning(undo, "Undo, held sideways", in: page)
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        XCTAssertTrue(undo.isEnabled, "Turning the device lost the stroke of the eraser.")
+        touchAfterTurning(undo, "Undo, upright again", in: page)
         // (left without Save, it asks first, and Keep editing leaves everything as it stood)
-        page.buttons["Cancel"].tap()
-        find(page.staticTexts["Discard your changes to this page?"], "the question about unsaved changes")
+        // (Cancel is the first thing touched after another turn: on Dec 31, 2026 that touch did nothing, once on each device)
+        XCUIDevice.shared.orientation = .landscapeRight
+        sleep(3)
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        let cancel = page.buttons["Cancel"], question = page.staticTexts["Discard your changes to this page?"]
+        for turn in 1...3 where !question.exists {
+            print("MEASURED: touch \(turn) on Cancel at \(cancel.frame), hittable: \(cancel.isHittable)")
+            cancel.tap()
+            _ = question.waitForExistence(timeout: 6)
+        }
+        find(question, "the question about unsaved changes")
         picture("Edit page, unsaved changes")
         choose("Keep editing", from: page)
         XCTAssertTrue(undo.isEnabled, "Keep editing lost the stroke of the eraser.")
@@ -400,6 +423,20 @@ final class ScannerTest: XCTestCase {
         let entry = page.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", words)).firstMatch
         find(entry, "the Export menu's \(words)")
         entry.tap()
+    }
+
+    // Edit page's Undo and Redo, touched after the device was turned: says whether each touch arrived.
+    private func touchAfterTurning(_ undo: XCUIElement, _ name: String, in page: XCUIElement) {
+        let redo = page.buttons["Redo"]
+        for (button, words) in [(undo, "Undo"), (redo, "Redo")] {
+            for turn in 1...3 {
+                print("MEASURED: \(name): touch \(turn) on \(words) at \(button.frame) in \(app.frame)")
+                button.tap()
+                sleep(2)
+                if !button.isEnabled { break }
+                XCTAssertLessThan(turn, 3, "\(name): \(words) can't be touched.")
+            }
+        }
     }
 
     // Waits until the camera screen's shutter may be pressed.

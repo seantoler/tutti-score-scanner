@@ -1,7 +1,7 @@
 // screens/edit-details.js — a piece's details, changed (#/piece/<id>/details), Doop frame 6.
 //
-// The same boxes as New piece without the title (the piece's page renames
-// by tapping its title): Work, Composer, Book, Pages in the book, Key, Voice
+// The same boxes as New piece: Title (tapping it on the piece's page
+// renames the piece too), Work, Composers, Book, Pages in the book, Key, Voice
 // type, Instruments, Arrangement, each suggesting as you type. Save keeps
 // the changes and goes back to the piece; Cancel goes back and keeps nothing.
 
@@ -31,12 +31,15 @@ export function editDetailsScreen({ host, address, signal }) {
 
   async function keep() {
     if (!form || saving) return;
+    const details = form.values();
+    if (!details.title) {
+      form.showTitleProblem('Give the piece a title first.');
+      return;
+    }
     saving = true;
     try {
       // The piece as it is now: its pages may have been cleaned while the boxes were filled in.
-      // The boxes hold everything but the title, which stays as it is.
-      const { title: _title, ...details } = form.values();
-      const saved = await host.library.update(pieceId, (current) => ({ ...current, ...details, title: current.title }));
+      const saved = await host.library.update(pieceId, (current) => ({ ...current, ...details }));
       if (!saved) {
         goTo('/library', null, { replace: true });
         return;
@@ -58,7 +61,7 @@ export function editDetailsScreen({ host, address, signal }) {
     }
     document.title = `Edit details · ${piece.title} · Tutti Score Scanner`;
     if (host.showBack) host.showBack({ label: piece.title, address: pieceAddress });
-    form = pieceForm({ piece, pieces, withTitle: false, signal });
+    form = pieceForm({ piece, pieces, signal });
     // Enter in a box saves, as the Save button does.
     form.form.addEventListener('submit', (event) => {
       event.preventDefault();

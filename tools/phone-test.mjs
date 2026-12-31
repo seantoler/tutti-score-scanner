@@ -15,7 +15,8 @@
 //   - the viewer: a swipe turns the page and the strip comes to rest on one (the phone's own scrolling, viewer.js);
 //     two fingers make a page larger, one then moves about it without turning it (pinch-zoom.js; these touches go in by the
 //     debugging door, for adb has only one finger); the slider under it does the same (zoom-slider.js);
-//   - Edit page: a finger rubs out a stroke, and moves a corner; Back with something not saved asks first (edit-page.js);
+//   - Edit page: a finger rubs out a stroke, and moves a corner; the arrows go to another page and one Save keeps both; held sideways the
+//     page has nearly the whole height and every button is on the screen; Back with something not saved asks first (edit-page.js);
 //   - Download photos puts a piece's photos in the phone's Downloads folder;
 //   - Send test files opens the upload page and hands it the file (SendFilesPlugin.kt);
 //   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
@@ -349,7 +350,7 @@ async function tryLookingClosely() {
   check('the other tab shows the whole page', await inPage(`document.querySelector('.scanner-zoom-number').textContent`) === '1×');
 }
 
-// Edit page (app/scanner/screens/edit-page.js), on a made-up page that is clean already: a finger rubs out a stroke and Save keeps it;
+// Edit page (app/scanner/screens/edit-page.js), on two made-up pages that are clean already: a finger rubs out a stroke and Save keeps it;
 // a finger beside a corner moves it, and Cancel keeps nothing.
 const MADE_UP_PAGE = `(async () => {
   const wide = 2700, high = 3600, pixels = new Uint8Array(wide * high).fill(255);
@@ -360,10 +361,11 @@ const MADE_UP_PAGE = `(async () => {
   const picture = await canvas.convertToBlob({ type: 'image/png' });
   const page = { id: 'page', photoKey: 'made-photo', cleanKey: 'made-clean', previewKey: 'made-preview', previewWidth: 2300, side: 'single', part: 0, rotation: 0, outline: [0.1, 0.1, 0.9, 0.1, 0.9, 0.9, 0.1, 0.9],
     clean: { W: wide, H: high, X0: 200, Wr: 2300, top: true, bot: true, ct: 300, cb: 3300, how: 'paper', staves: 0, pre: true, once: true } };
+  const second = { ...page, id: 'second', photoKey: 'made-photo-2', cleanKey: 'made-clean-2', previewKey: 'made-preview-2' };
   const database = await new Promise((resolve) => { const opening = indexedDB.open('tutti-score-scanner'); opening.onsuccess = () => resolve(opening.result); });
   const work = database.transaction(['pieces', 'files'], 'readwrite');
-  work.objectStore('pieces').put({ id: 'made-up', title: 'Made up', pages: [page], addedAt: '2020-01-01T00:00:00.000Z', updatedAt: '2020-01-01T00:00:00.000Z' });
-  for (const [key, blob] of [['made-photo', picture], ['made-clean', new Blob([pixels])], ['made-preview', picture]]) work.objectStore('files').put(blob, key);
+  work.objectStore('pieces').put({ id: 'made-up', title: 'Made up', pages: [page, second], addedAt: '2020-01-01T00:00:00.000Z', updatedAt: '2020-01-01T00:00:00.000Z' });
+  for (const [key, blob] of [['made-photo', picture], ['made-clean', new Blob([pixels])], ['made-preview', picture]]) for (const its of [key, key + '-2']) work.objectStore('files').put(blob, its);
   await new Promise((resolve) => { work.oncomplete = resolve; });
   database.close();
   return true;
@@ -372,9 +374,9 @@ const MADE_UP_PAGE = `(async () => {
 const MADE_UP_NOW = `(async () => {
   const database = await new Promise((resolve) => { const opening = indexedDB.open('tutti-score-scanner'); opening.onsuccess = () => resolve(opening.result); });
   const get = (store, key) => new Promise((resolve) => { const asking = database.transaction(store).objectStore(store).get(key); asking.onsuccess = () => resolve(asking.result); });
-  const [page] = (await get('pieces', 'made-up')).pages, pixels = new Uint8Array(await (await get('files', page.cleanKey)).arrayBuffer());
+  const [page, second] = (await get('pieces', 'made-up')).pages, pixels = new Uint8Array(await (await get('files', page.cleanKey)).arrayBuffer());
   database.close();
-  return { erased: Boolean(page.erased), corners: page.corners || page.again || null, middle: pixels[1820 * 2700 + 1350], above: pixels[620 * 2700 + 1350], beside: pixels[1820 * 2700 + 300] };
+  return { secondTurned: second.rotation, erased: Boolean(page.erased), corners: page.corners || page.again || null, middle: pixels[1820 * 2700 + 1350], above: pixels[620 * 2700 + 1350], beside: pixels[1820 * 2700 + 300] };
 })()`;
 async function tryEditPage() {
   await inPage(MADE_UP_PAGE);
@@ -401,11 +403,38 @@ async function tryEditPage() {
   await wait(1500);
   check('a finger rubs out a stroke', await inPage(`document.querySelectorAll('.scanner-edit-rubbed polyline').length`) === 1);
   takePicture('edit-eraser');
-  await tap('.scanner-edit-bar > button:last-child');
+  // The second page, turned; back on the first its stroke is still there.
+  const strokes = `document.querySelectorAll('.scanner-edit-rubbed polyline').length`;
+  await tap('.scanner-arrow-on');
+  check('the arrow goes to the next page, as it is', await until(`location.hash === '#/piece/made-up/edit/2' && Boolean(document.querySelector('.scanner-edit-paper:not([hidden])')) && ${strokes} === 0`, 30000));
+  await tap('.scanner-edit-tab:nth-child(2)');
+  await wait(500);
+  await tap('.scanner-arrow-back');
+  check('what was done to the first page is still there', await until(`location.hash === '#/piece/made-up/edit/1' && ${strokes} === 1`, 30000));
+  // Held sideways.
+  adb('shell settings put system accelerometer_rotation 0');
+  adb('shell settings put system user_rotation 1');
+  await until('innerWidth > innerHeight');
+  await wait(1500);
+  const sideways = await inPage(`(() => {
+    const box = document.querySelector('.scanner-edit-paper').getBoundingClientRect();
+    const outside = [...document.querySelectorAll('.scanner-edit button:not(.scanner-edit-corner)')].filter((button) => {
+      const its = button.getBoundingClientRect();
+      return its.width > 0 && (its.left < 0 || its.top < 0 || its.right > innerWidth + 1 || its.bottom > innerHeight + 1);
+    }).map((button) => button.className);
+    return { window: [innerWidth, innerHeight], page: Math.round(100 * box.height / innerHeight), outside };
+  })()`);
+  check('held sideways, the page has most of the height and every button is on the screen', sideways.window[0] > sideways.window[1] && sideways.page > 75 && sideways.outside.length === 0, JSON.stringify(sideways));
+  takePicture('edit-sideways');
+  adb('shell settings put system user_rotation 0');
+  await until('innerHeight > innerWidth');
+  await wait(1500);
+  check('turning the phone loses nothing', await inPage(strokes) === 1);
+  await tap('.scanner-edit-save');
   await until(`Boolean(document.querySelector('.scanner-viewer-strip'))`, 60000);
   await wait(1000);
   const rubbed = await inPage(MADE_UP_NOW);
-  check('Save keeps the page without it, and the rest as it was', rubbed.erased && rubbed.middle === 255 && rubbed.above === 20 && rubbed.beside === 20, JSON.stringify(rubbed));
+  check('one Save keeps the first page without it, the rest as it was, and the second turned', rubbed.secondTurned === 90 && rubbed.erased && rubbed.middle === 255 && rubbed.above === 20 && rubbed.beside === 20, JSON.stringify(rubbed));
   await openIt();
   const cornerAt = () => inPage(`[...document.querySelectorAll('.scanner-edit-corner')].map((corner) => { const box = corner.getBoundingClientRect(); return [Math.round(box.x + box.width / 2), Math.round(box.y + box.height / 2)]; })`);
   const before = await cornerAt();
@@ -430,7 +459,7 @@ async function tryEditPage() {
   await tap('[data-question-cancel]');
   await wait(500);
   check('Keep editing leaves everything as it stood', JSON.stringify(await cornerAt()) === JSON.stringify(after) && await inPage(`location.hash`) === '#/piece/made-up/edit/1', await inPage(`location.hash`));
-  await tap('.scanner-edit-bar > button:nth-child(2)');
+  await tap('.scanner-edit-cancel');
   await until(`${question} === 'Discard your changes to this page?'`);
   await tap('[data-question-action]');
   await until(`Boolean(document.querySelector('.scanner-viewer-strip'))`, 30000);
@@ -472,7 +501,7 @@ async function tryDownloadingPhotos() {
   await wait(1000);
   takePicture('export-menu');
   await inPage(`[...document.querySelectorAll('.scanner-export-menu .menu-item')].find((entry) => entry.textContent === 'Download photos').click()`);
-  check('Download photos says where they are', await until(`document.querySelector('.toast-success')?.textContent === '1 photo is in your Downloads folder.'`, 30000));
+  check('Download photos says where they are', await until(`document.querySelector('.toast-success')?.textContent === '2 photos are in your Downloads folder.'`, 30000));
   check('and there it is', adb('shell ls /sdcard/Download').includes('Made up photo 1.jpg'));
   check('the message stands clear of the buttons', await inPage(`document.querySelector('.toast-stack').getBoundingClientRect().bottom <= document.querySelector('.scanner-export-button').getBoundingClientRect().top`));
   takePicture('photos-downloaded');
