@@ -16,6 +16,7 @@
 //     voiceType,     "Soprano"
 //     instruments,   ["Voice", "Piano"]
 //     arrangement,   "Sax quartet (SATB)"
+//     genres,        ["Musical theatre", "Christmas"]
 //     pages,         [{ id, photoKey, cleanKey, previewKey, turn, ... }] in order; keys name
 //                    files kept by the host (cleaner.js says what a cleaned page holds)
 //     addedAt, updatedAt   ISO dates
@@ -38,15 +39,17 @@ export const FILTERS = [
   { field: 'work', label: 'Work', none: 'No works yet.' },
   { field: 'book', label: 'Book', none: 'No books yet.' },
   { field: 'instrument', label: 'Instrument', none: 'No instruments yet.' },
+  { field: 'genre', label: 'Genre', none: 'No genres yet.' },
 ];
 
 function clean(text) {
   return (text || '').trim();
 }
 
-// A piece's values for one filter (a piece can have several instruments).
+// A piece's values for one filter (a piece can have several instruments and genres).
 function valuesOf(piece, field) {
   if (field === 'instrument') return (piece.instruments || []).map(clean).filter(Boolean);
+  if (field === 'genre') return (piece.genres || []).map(clean).filter(Boolean);
   const value = clean(piece[field]);
   return value ? [value] : [];
 }
@@ -76,13 +79,13 @@ function plain(text) {
 }
 
 // Does a piece match the search box? Every word typed must appear in its
-// title, work, composer, book, arrangement, key, voice type or instruments.
+// title, work, composer, book, arrangement, key, voice type, instruments or genres.
 export function matchesSearch(piece, search) {
   const words = plain(search).split(/\s+/).filter(Boolean);
   if (words.length === 0) return true;
   const haystack = plain([
     piece.title, piece.work, ...composersOf(piece), piece.book, piece.arrangement,
-    piece.key, piece.voiceType, ...(piece.instruments || []),
+    piece.key, piece.voiceType, ...(piece.instruments || []), ...(piece.genres || []),
   ].join(' '));
   return words.every((word) => haystack.includes(word));
 }
@@ -183,22 +186,71 @@ export function exportFileName(piece, extension = 'pdf') {
   return `${parts.join(' - ')}.${extension}`;
 }
 
-// The details written into the PDF itself, as its document properties (Sean, Dec 14,
-// 2026): apps that show a PDF's properties list them, as a music player shows an MP3's tags.
-//   Title: the title. Author: the composers. Subject: the work.
-//   Keywords: book and its pages, key, voice type, instruments, arrangement.
+// A key as MIDI numbers it, which is how forScore reads it from a PDF: how many sharps (or flats, below
+// zero), and whether it is minor. "F major" → { sharps: -1, minor: 0 }. null for anything that isn't a
+// key with a key signature of its own ("Original key", "D Dorian", "G# major").
+const SHARPS_IN_MAJOR = { C: 0, G: 1, D: 2, A: 3, E: 4, B: 5, F: -1 };
+export function keySignature(key) {
+  const name = keyForFileName(key);
+  if (!name) return null;
+  const minor = name.endsWith('m') ? 1 : 0;
+  const mark = name[1] === '#' ? 7 : name[1] === 'b' ? -7 : 0;
+  const sharps = SHARPS_IN_MAJOR[name[0]] + mark - (minor ? 3 : 0);
+  return Math.abs(sharps) <= 7 ? { sharps, minor } : null;
+}
+
+// One value of a list inside a PDF. forScore starts a new value at every comma, and MobileSheets at a comma
+// or a semicolon, so neither may stand inside one: "Singer's Anthology, Vol. 5" → "Singer's Anthology Vol. 5".
+function listValue(text) {
+  return clean(text).replace(/[,;]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// The values of a list, each once, however it is capitalized.
+function listValues(texts) {
+  const kept = new Map();
+  for (const value of texts.map(listValue)) {
+    if (value && !kept.has(value.toLowerCase())) kept.set(value.toLowerCase(), value);
+  }
+  return Array.from(kept.values());
+}
+
+// The details written into the PDF itself, as its document properties, laid out so that forScore and
+// MobileSheets fill in their own boxes from them (Sean, Dec 31, 2026):
+//
+//   Piece               in the PDF             forScore      MobileSheets
+//   Title               Title                  Title         Title
+//   Composers           Author                 Composers     Composers
+//   Genres              Subject                Genres        Genres
+//   Key                 keysf:/keymi:, Key     Key           Keys
+//   Work                Keywords, Collection   Tags          Keywords, Collections
+//   Book                Keywords, Books        Tags          Keywords, Albums
+//   Pages in the book   Custom                 (no box)      Custom
+//   Voice type, Instruments, Arrangement
+//                       Keywords               Tags          Keywords
+//
+// Each list is an array; buildPdf writes it as the PDF wants it. forScore's special keywords for the key
+// stand apart (codes), so that they need not show among the tags of an app that doesn't know them. A key
+// that forScore has no number for ("Original key") is a tag instead, so that it isn't lost.
 export function pdfProperties(piece) {
-  const book = clean(piece.book);
+  const signature = keySignature(piece.key);
+  const shortKey = keyForFileName(piece.key);
   const bookPages = clean(piece.bookPages);
-  const keywords = [
-    book && bookPages ? `${book}, pp. ${bookPages}` : book || (bookPages ? `pp. ${bookPages}` : ''),
-    piece.key, piece.voiceType, ...(piece.instruments || []), piece.arrangement,
-  ].map(clean).filter(Boolean);
   return {
     title: clean(piece.title),
-    author: namesAsLine(composersOf(piece)),
-    subject: clean(piece.work),
-    keywords: keywords.join('; '),
+    authors: listValues(composersOf(piece)),
+    subjects: listValues(piece.genres || []),
+    keywords: listValues([
+      piece.work, piece.book, piece.voiceType, ...(piece.instruments || []), piece.arrangement,
+      signature ? '' : piece.key,
+    ]),
+    codes: signature ? [`keysf:${signature.sharps}`, `keymi:${signature.minor}`] : [],
+    // Names of MobileSheets' own.
+    custom: {
+      Key: shortKey || listValue(piece.key),
+      Collection: listValue(piece.work),
+      Books: listValue(piece.book),
+      Custom: bookPages ? listValue(`pp. ${bookPages}`) : '',
+    },
     creator: 'Tutti Score Scanner',
   };
 }

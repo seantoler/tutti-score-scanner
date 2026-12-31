@@ -53,6 +53,7 @@ function detailRows(piece) {
   const key = clean(piece.key);
   const voiceType = clean(piece.voiceType);
   const instruments = (piece.instruments || []).map(clean).filter(Boolean).join(', ');
+  const genres = (piece.genres || []).map(clean).filter(Boolean);
   const rows = [
     ['Work', clean(piece.work)],
     [composersOf(piece).length > 1 ? 'Composers' : 'Composer', namesAsLine(composersOf(piece))],
@@ -60,6 +61,7 @@ function detailRows(piece) {
     key ? ['Key', voiceType ? `${key} · ${voiceType}` : key] : ['Voice type', voiceType],
     ['Instruments', instruments],
     ['Arrangement', clean(piece.arrangement)],
+    [genres.length > 1 ? 'Genres' : 'Genre', genres.join(', ')],
   ];
   return rows.filter(([, words]) => words);
 }

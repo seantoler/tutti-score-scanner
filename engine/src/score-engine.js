@@ -1404,17 +1404,46 @@ function pdfText(text) {
 }
 
 // The PDF's document properties, as other apps show them (title, author, subject, keywords).
-// info: { title, author, subject, keywords, creator, created (Date) }; empty ones are left out.
+// info: { title, authors, subjects, keywords, codes, custom, creator, created (Date) }; empty ones are left out.
+//   authors, subjects, keywords   lists of text; no text may hold a comma, which parts them in the file
+//   codes     special keywords meant for programs ("keysf:-1"): with the keywords here, left out of pdfXmp
+//   custom    { Name: text }: properties with names of their own (letters only)
 function pdfInfo(info) {
   const rows = [];
   const add = (name, value) => { if (value) rows.push(`/${name} ${pdfText(value)}`); };
-  add('Title', info.title); add('Author', info.author); add('Subject', info.subject);
-  add('Keywords', info.keywords); add('Creator', info.creator);
+  const list = (values) => (values || []).join(', ');
+  add('Title', info.title); add('Author', list(info.authors)); add('Subject', list(info.subjects));
+  add('Keywords', list([...(info.keywords || []), ...(info.codes || [])])); add('Creator', info.creator);
+  for (const [name, value] of Object.entries(info.custom || {})) add(name, value);
   if (info.created instanceof Date && !isNaN(info.created)) {
     const d = info.created, two = (n) => String(n).padStart(2, '0');
     rows.push(`/CreationDate (D:${d.getUTCFullYear()}${two(d.getUTCMonth() + 1)}${two(d.getUTCDate())}${two(d.getUTCHours())}${two(d.getUTCMinutes())}${two(d.getUTCSeconds())}Z)`);
   }
   return `<< ${rows.join(' ')} >>`;
+}
+
+// The same properties a second time, as the block of XML (an "XMP packet") that newer apps read before the ones
+// above, or instead of them: MobileSheets finds the custom ones here, under Adobe's name for them, pdfx.
+function pdfXmp(info) {
+  // (XML allows no control characters; a space is the first that is not one)
+  const text = (value) => Array.from(String(value)).filter((letter) => letter >= ' ').join('').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const rows = [];
+  const add = (tag, value) => { if (value) rows.push(`<${tag}>${text(value)}</${tag}>`); };
+  const inOneLanguage = (tag, value) => { if (value) rows.push(`<${tag}><rdf:Alt><rdf:li xml:lang="x-default">${text(value)}</rdf:li></rdf:Alt></${tag}>`); };
+  const list = (tag, kind, values) => { if (values && values.length) rows.push(`<${tag}><rdf:${kind}>${values.map((value) => `<rdf:li>${text(value)}</rdf:li>`).join('')}</rdf:${kind}></${tag}>`); };
+  inOneLanguage('dc:title', info.title);
+  list('dc:creator', 'Seq', info.authors);
+  inOneLanguage('dc:description', (info.subjects || []).join(', '));   // (what a PDF calls its Subject)
+  list('dc:subject', 'Bag', info.keywords);
+  add('pdf:Keywords', (info.keywords || []).join(', '));
+  add('xmp:CreatorTool', info.creator);
+  if (info.created instanceof Date && !isNaN(info.created)) add('xmp:CreateDate', info.created.toISOString().replace(/\.\d+Z$/, 'Z'));
+  for (const [name, value] of Object.entries(info.custom || {})) add(`pdfx:${name}`, value);
+  return `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?>
+<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:pdf="http://ns.adobe.com/pdf/1.3/" xmlns:pdfx="http://ns.adobe.com/pdfx/1.3/" xmlns:xmp="http://ns.adobe.com/xap/1.0/">
+${rows.join('\n')}
+</rdf:Description></rdf:RDF></x:xmpmeta>
+<?xpacket end="r"?>`;
 }
 
 async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (deflated), w, h, bpc, rgb (true: three bytes a pixel), pageW, pageH (this page's own size in inches, where it isn't the usual one)}]; info optional (pdfInfo)
@@ -1425,7 +1454,10 @@ async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (def
   put('%PDF-1.4\n%\xC2\xB5\xC2\xB6\n');
   const n = images.length, kids = [];
   for (let i = 0; i < n; i++) kids.push(`${3 + i * 3} 0 R`);
-  obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+  // Without info the file is exactly as before; with it, two more objects after the pages: the properties, named
+  // in the trailer, and the same as XML, named in the catalog.
+  const infoAt = 3 + n * 3, xmpAt = infoAt + 1;
+  obj(1, `<< /Type /Catalog /Pages 2 0 R${info ? ` /Metadata ${xmpAt} 0 R` : ''} >>`);
   obj(2, `<< /Type /Pages /Count ${n} /Kids [${kids.join(' ')}] >>`);
   for (let i = 0; i < n; i++) {
     const p = 3 + i * 3, im = images[i], pw = (im.pageW || pageWin) * 72, ph = (im.pageH || pageHin) * 72;
@@ -1434,9 +1466,12 @@ async function buildPdf(images, pageWin, pageHin, info) { // images: [{data (def
     obj(p + 1, `<< /Length ${content.length} >>`, content);
     obj(p + 2, `<< /Type /XObject /Subtype /Image /Width ${im.w} /Height ${im.h} /ColorSpace ${im.rgb ? '/DeviceRGB' : '/DeviceGray'} /BitsPerComponent ${im.bpc} /Filter /FlateDecode /Length ${im.data.length} >>`, im.data);
   }
-  // Without info the file is exactly as before; with it, one more object, named in the trailer.
-  let total = 3 + n * 3, infoRef = '';
-  if (info) { obj(total, pdfInfo(info)); infoRef = ` /Info ${total} 0 R`; total += 1; }
+  if (info) {
+    const xmp = enc.encode(pdfXmp(info));
+    obj(infoAt, pdfInfo(info));
+    obj(xmpAt, `<< /Type /Metadata /Subtype /XML /Length ${xmp.length} >>`, xmp);
+  }
+  const total = info ? xmpAt + 1 : infoAt, infoRef = info ? ` /Info ${infoAt} 0 R` : '';
   const xref = len;
   let x = `xref\n0 ${total}\n0000000000 65535 f \n`;
   for (let i = 1; i < total; i++) x += String(offs[i]).padStart(10, '0') + ' 00000 n \n';

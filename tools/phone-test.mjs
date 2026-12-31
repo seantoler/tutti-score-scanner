@@ -8,7 +8,7 @@
 //
 // Checked:
 //   - New piece: the keyboard comes up and stays, takes what is typed, and the buttons come back once it goes
-//     (Dec 22, 2026: it closed at once inside the Android app and nowhere else);
+//     (Dec 22, 2026: it closed at once inside the Android app and nowhere else); the list of genres shows above it;
 //   - the camera (ScannerCameraPlugin.kt): it opens; photos taken as fast as the button allows are all kept, in
 //     order, upright; one taken just before Done is kept too; the page is looked for in its frames (the page-corner
 //     model runs); the camera opens again afterwards;
@@ -129,6 +129,17 @@ async function tryTheKeyboard() {
   adb('shell input keyevent KEYCODE_BACK');
   await wait(1500);
   check('the keyboard put away brings the buttons back', !keyboardShown() && await inPage(`getComputedStyle(document.querySelector('.scanner-bottom-bar')).display !== 'none'`));
+
+  // Genres is the last box and has the longest list: with the keyboard up, its first names must still show between the two.
+  await inPage(`document.querySelector('input[id^="scanner-genres"]').scrollIntoView({ block: 'center' })`);
+  await wait(500);
+  await tap('input[id^="scanner-genres"]');
+  await wait(4000);
+  const genresSeen = await inPage(`(() => { const seen = window.visualViewport; return Array.from(document.querySelectorAll('.scanner-suggestions:not([hidden]) [role="option"]')).filter((row) => { const box = row.getBoundingClientRect(); return box.top >= seen.offsetTop && box.bottom <= seen.offsetTop + seen.height; }).length; })()`);
+  check('the Genres box shows its list above the keyboard', keyboardShown() && genresSeen >= 3, `${genresSeen} names in sight`);
+  takePicture('genres');
+  adb('shell input keyevent KEYCODE_BACK');
+  await wait(1500);
 }
 
 const SHUTTER_READY = `(() => { const shutter = document.querySelector('.scanner-shutter'); return Boolean(shutter && !shutter.hasAttribute('aria-disabled')); })()`;

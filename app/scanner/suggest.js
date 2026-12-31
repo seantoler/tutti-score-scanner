@@ -7,7 +7,7 @@
 //
 // Keyboard: ↓ and ↑ move through the list; Enter picks the lit one, or
 // with none lit keeps the words typed; either way the list closes (in a box
-// that holds several, Composers and Instruments, it comes back with what is
+// that holds several, Composers, Instruments and Genres, it comes back with what is
 // left, for the next one; Enter in the empty box closes it). Escape
 // closes it and keeps the words. Screen readers hear it as a combo box with
 // a list (role="combobox", aria-expanded, aria-activedescendant).
@@ -51,7 +51,7 @@ function withMatchInBold(value, typed) {
 //   heading      "Books in your library"
 //   choices()    [{ value, count? }] to suggest from, called each time the list opens
 //   onPick(value) optional: called with a picked choice, or the words typed when Enter is
-//                pressed (Composers and Instruments add a chip and keep the keyboard for the next one)
+//                pressed (Composers, Instruments and Genres add a chip and keep the keyboard for the next one)
 //   most         how many to show at once (8)
 //   signal       removes the listeners when the screen goes
 export function attachSuggestions({ input, heading, choices, onPick, most = 8, signal }) {
@@ -91,7 +91,7 @@ export function attachSuggestions({ input, heading, choices, onPick, most = 8, s
     if (touchScreen) input.blur();
   }
 
-  // Keeps a value: a box with its own onPick (Composers, Instruments) handles it, keeps the
+  // Keeps a value: a box with its own onPick (Composers, Instruments, Genres) handles it, keeps the
   // keyboard, and shows what is left to choose from, ready for the next one (Voice, then Piano:
   // two taps); any other box is finished with.
   function pick(value) {
