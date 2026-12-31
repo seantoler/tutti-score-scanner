@@ -21,6 +21,8 @@
 //            host's top bar (host.showBack) or, without one, at the screen's top
 //   update   optional: takes a new address for the same screen without
 //            redrawing it (the Library keeps an open menu open); returns true if it did
+//   holds    optional: asked before another screen is shown; true when this one has put its own
+//            address back and stays (Edit page, while it asks about changes that aren't saved)
 //   destroy  optional: lets go of what the screen holds (picture addresses)
 // signal is aborted when the screen goes, which removes its listeners.
 // cleaner is the module's one cleaning queue (cleaner.js): screens add
@@ -118,6 +120,7 @@ export function mountScanner(root, host) {
     // let it update itself, so nothing it has open is closed.
     if (shown && maker === shownMaker && shown.update && shown.update(address)) return;
 
+    if (shown && shown.holds && shown.holds()) return;
     if (shown && shown.destroy) shown.destroy();
     if (screenListeners) screenListeners.abort();
     screenListeners = new AbortController();

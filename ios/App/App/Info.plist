@@ -26,6 +26,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>To take photos of your sheet music. They stay on this device.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>To save photos of your sheet music to Photos, when you choose to.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What differs on a phone set to dark (see values/colors.xml). -->
+<resources>
+    <color name="ground">#211F1C</color>
+</resources>

@@ -5,7 +5,6 @@
         android:allowBackup="true"
         android:icon="@mipmap/ic_launcher"
         android:label="${appLabel}"
-        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:requestLegacyExternalStorage="true"
         android:theme="@style/AppTheme">
@@ -49,6 +48,6 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- The camera; never the microphone. -->
     <uses-permission android:name="android.permission.CAMERA" />
-    <!-- Save to Downloads: Android 10 and older ask for this; 11 and later need nothing. -->
+    <!-- Download PDF and Download photos: Android 10 and older ask for this; 11 and later need nothing. -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 </manifest>

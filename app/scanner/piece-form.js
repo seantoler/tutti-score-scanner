@@ -9,6 +9,7 @@
 //   Voice type
 //   Instruments                    [Voice ×] [Piano ×] Add an instrument
 //   Arrangement                    "Such as Sax quartet or Jazz ensemble"
+// On a wide screen two or three of them share a row (Doop frames 2d and 2e; scanner.css).
 // Only the title is required (the red asterisk). Every box suggests as you
 // type (suggest.js); Composers and Instruments hold several, as small chips
 // with × (Composers since Sean, Dec 14, 2026: one name each, so each can be
@@ -34,8 +35,9 @@ function libraryValues(pieces, field) {
   return values;
 }
 
-function field(id, labelText, { required = false, help = '' } = {}) {
-  const holder = element('div', 'scanner-field');
+// wide: its share of a row on a wide screen ('full' or 'third'; otherwise half).
+function field(id, labelText, { required = false, help = '', wide = '' } = {}) {
+  const holder = element('div', wide ? `scanner-field scanner-field-${wide}` : 'scanner-field');
   const label = element('label', '', labelText);
   label.htmlFor = id;
   if (required) {
@@ -151,7 +153,7 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
   let titleInput = null;
   let titleProblem = null;
   if (withTitle) {
-    const title = field(id('title'), 'Title', { required: true });
+    const title = field(id('title'), 'Title', { required: true, wide: 'full' });
     titleInput = title.input;
     titleInput.value = piece.title || '';
     titleProblem = element('p', 'errorlist scanner-field-problem');
@@ -166,12 +168,12 @@ export function pieceForm({ piece = {}, pieces = [], withTitle, signal }) {
   }
 
   const work = field(id('work'), 'Work', { help: 'The musical, opera, sonata or set it comes from.' });
-  const book = field(id('book'), 'Book');
+  const book = field(id('book'), 'Book', { wide: 'full' });
   const bookPages = field(id('book-pages'), 'Pages in the book');
   bookPages.input.autocapitalize = 'off';
   bookPages.input.inputMode = 'text';
   const key = field(id('key'), 'Key');
-  const voiceType = field(id('voice-type'), 'Voice type');
+  const voiceType = field(id('voice-type'), 'Voice type', { wide: 'third' });
   const arrangement = field(id('arrangement'), 'Arrangement');
   arrangement.input.placeholder = 'Such as Sax quartet or Jazz ensemble';
 

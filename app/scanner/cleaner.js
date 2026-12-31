@@ -499,7 +499,7 @@ export function createCleaner(host) {
     // A page cleaned without the flattening model (it couldn't be loaded) comes out less straight: said once.
     if (answer && answer.timing && !answer.timing.usedModel && !toldNoModel) {
       toldNoModel = true;
-      host.toast({ kind: 'error', text: 'The flattening model couldn’t be loaded, so this page is less straight than usual. It will be tried again with the next photo; closing and reopening the app may help.' });
+      host.toast({ kind: 'error', text: 'This page may be less straight than usual. Reopening the app may help.' });
     }
     const failedHere = replacements.filter((made) => made.failed);
     if (failedHere.length > 0) {

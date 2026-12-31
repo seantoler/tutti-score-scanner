@@ -19,7 +19,7 @@ const PHOTO_TIPS = [
   'Take the pages in order.',
   'Hold the phone flat, above the page.',
   'Two pages in one photo are split for you.',
-  'Clips, fingers and colored marks are erased.',
+  'Clips and fingers at the edges are erased.',
   'Keep the app open until the pages are done.',
   'Photos stay on this device.',
 ];

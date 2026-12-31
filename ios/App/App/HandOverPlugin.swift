@@ -1,7 +1,7 @@
 // HandOverPlugin.swift: hands a finished file over to the iPhone or iPad (Dec 24, 2026).
 //
 // "Save to Files" and "Print" in the app's Export menu open Apple's own screens for it. A web view has neither
-// (Send to an app… uses Capacitor's Share plugin, as on Android). The file itself is in the app's cache; it goes nowhere
+// (Share PDF… uses Capacitor's Share plugin, as on Android). The file itself is in the app's cache; it goes nowhere
 // but where the person sends it.
 
 import Capacitor

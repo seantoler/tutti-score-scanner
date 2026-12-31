@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The app's colors outside its page (Tutti's tokens, app/css/tutti-design.css). -->
+<resources>
+    <!-- Behind the icon: felt green (accent, light theme), as in app/icons/app-icon.svg. -->
+    <color name="icon_background">#22552F</color>
+    <!-- Behind everything while the app opens: the page's own background, so nothing flashes (values-night: the dark theme's). -->
+    <color name="ground">#EFEADC</color>
+</resources>

@@ -5,7 +5,7 @@
 // (PretendCamera.swift); the camera itself is tried by hand.
 //
 // Checked: the app opens; the keyboard types a title; a photo comes in from the photo library; its page is cleaned on the
-// device; and the Export menu's Send to an app, Save to Files and Print each open Apple's own screen, and Send test files hands
+// device; and the Export menu's Share PDF, Save to Files, Save photos and Print each open Apple's own screen, and Send test files hands
 // an upload page the piece's .zip. On the camera screen:
 // the picture shows; the page in it is found and followed; with Auto on it takes its photo by itself, once and no more; photos
 // taken quickly are all kept; it closes and opens again. Of an open book, both pages are taken at once and come out as two.
@@ -81,6 +81,12 @@ final class ScannerTest: XCTestCase {
         page.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.4)).press(forDuration: 0.1, thenDragTo: page.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.42)))
         wait(for: [expectation(for: NSPredicate(format: "isEnabled == true"), evaluatedWith: undo)], timeout: 20)
         picture("Edit page, a stroke of the eraser")
+        // (left without Save, it asks first, and Keep editing leaves everything as it stood)
+        page.buttons["Cancel"].tap()
+        find(page.staticTexts["Discard your changes to this page?"], "the question about unsaved changes")
+        picture("Edit page, unsaved changes")
+        choose("Keep editing", from: page)
+        XCTAssertTrue(undo.isEnabled, "Keep editing lost the stroke of the eraser.")
         page.buttons["Save"].tap()
         choose("More for this page", from: page)
         choose("Edit page", from: page)
@@ -106,7 +112,7 @@ final class ScannerTest: XCTestCase {
         // --- Out again, through Apple's own screens ---------------------------------------------
         export.tap()
         picture("Export menu")
-        choose("Send to an app", from: page)
+        choose("Share PDF", from: page)
         let share = app.otherElements["ActivityListView"]
         find(share, "Apple's Share menu", within: 60)
         picture("Share menu")
@@ -119,6 +125,12 @@ final class ScannerTest: XCTestCase {
         picture("Save to Files")
         save.tap()
         find(page.staticTexts.matching(NSPredicate(format: "label CONTAINS 'saved.'")).firstMatch, "the word that it was saved")
+
+        export.tap()
+        choose("Save photos", from: page)
+        find(share, "Apple's Share menu with the photo", within: 60)
+        picture("Save photos")
+        close()
 
         // --- Send test files (SendFilesPlugin.swift), to a made-up upload page (ios-build.yml) ---------------------
         export.tap()
@@ -170,10 +182,8 @@ final class ScannerTest: XCTestCase {
         }
         let kept = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH '4 pages'")).firstMatch
         find(kept, "the count of 4 pages", within: 120)
-        let said = page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Test build: ready again'")).firstMatch
-        find(said, "the line about the last photo", within: 60)
-        print("MEASURED: \(said.label)")
-        XCTAssertTrue(said.label.contains("a page in view"), "The page in the picture was not found.")
+        let said = lookedFor(in: page)
+        XCTAssertTrue(said.contains("a page in view"), "The page in the picture was not found.")
         picture("Camera, 4 photos")
 
         page.buttons["Done"].tap()
@@ -320,14 +330,19 @@ final class ScannerTest: XCTestCase {
         XCTAssertTrue(page.buttons["Take a photo"].waitForNonExistence(timeout: 60), "Done didn't close the camera.")
     }
 
-    // How the camera says the screen stood at the last photo (a test build's line under the picture), once that many are kept.
+    // How the looking for the page went at the last photo (ScannerCameraPlugin.swift, looks: only on a pretend device, and nowhere
+    // on the screen).
+    private func lookedFor(in page: XCUIElement) -> String {
+        let said = NSPredicate(format: "identifier CONTAINS 'screen turned'")
+        wait(for: [expectation(for: said, evaluatedWith: page)], timeout: 60)
+        print("MEASURED: \(page.identifier)")
+        return page.identifier
+    }
+
+    // How the camera says the screen stood at the last photo, once that many are kept.
     private func turned(in page: XCUIElement, after photos: Int) -> Int {
         find(page.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", photos == 1 ? "1 page" : "\(photos) pages")).firstMatch, "the count of \(photos)", within: 60)
-        let line = page.staticTexts.matching(NSPredicate(format: "label CONTAINS 'screen turned'")).firstMatch
-        find(line, "the line about the last photo", within: 60)
-        sleep(2)
-        let words = line.label
-        print("MEASURED: \(words)")
+        let words = lookedFor(in: page)
         guard let start = words.range(of: "screen turned ")?.upperBound, let end = words[start...].firstIndex(of: "°") else { return -1 }
         return Int(words[start..<end]) ?? -1
     }
