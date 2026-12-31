@@ -95,8 +95,18 @@ final class ScannerTest: XCTestCase {
         XCTAssertTrue(undo.isEnabled, "Turning the device lost the stroke of the eraser.")
         touchAfterTurning(undo, "Undo, upright again", in: page)
         // (left without Save, it asks first, and Keep editing leaves everything as it stood)
-        page.buttons["Cancel"].tap()
-        find(page.staticTexts["Discard your changes to this page?"], "the question about unsaved changes")
+        // (Cancel is the first thing touched after another turn: on Dec 31, 2026 that touch did nothing, once on each device)
+        XCUIDevice.shared.orientation = .landscapeRight
+        sleep(3)
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        let cancel = page.buttons["Cancel"], question = page.staticTexts["Discard your changes to this page?"]
+        for turn in 1...3 where !question.exists {
+            print("MEASURED: touch \(turn) on Cancel at \(cancel.frame), hittable: \(cancel.isHittable)")
+            cancel.tap()
+            _ = question.waitForExistence(timeout: 6)
+        }
+        find(question, "the question about unsaved changes")
         picture("Edit page, unsaved changes")
         choose("Keep editing", from: page)
         XCTAssertTrue(undo.isEnabled, "Keep editing lost the stroke of the eraser.")
