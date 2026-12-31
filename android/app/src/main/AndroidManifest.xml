@@ -25,6 +25,14 @@
 
         </activity>
 
+        <!-- "Send test files": the upload page, over the app (the same things changing never start it again, which would lose an upload) -->
+        <activity
+            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
+            android:name=".SendFilesActivity"
+            android:label="@string/send_files_title"
+            android:theme="@style/AppTheme.NoActionBar"
+            android:exported="false" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

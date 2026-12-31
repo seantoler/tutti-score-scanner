@@ -41,6 +41,8 @@ The web page's camera screen is the same as on Android and asks the same things 
 
 **To try by hand on a real device:** does the outline keep to the page, also held sideways? Do the crosses meet when the device lies flat above the page? Does a tap focus there? Are photos the right way up, taken upright, sideways and flat? On an iPhone, do the camera's buttons turn with the phone, also flat above a page? After a photo, a test version says under the picture how quickly it was ready and how many looks a second the outline manages.
 
+**Send test files** in the Export menu works as on Android: docs/ANDROID.md, "Send test files". The address it sends to is the GitHub secret `TEST_FILES_LINK`.
+
 ## Setting up TestFlight (Sean, once)
 
 Everything here is done in a web browser, on any computer. **Never paste the key into a chat**: it goes straight from Apple to GitHub's secrets.

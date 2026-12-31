@@ -14,6 +14,8 @@
 // The Android app and the iPhone and iPad app use this host too, with a few answers of
 // their own ("Inside the native apps", below); Tutti Studio will have its own (docs/MODULE.md).
 
+import { TEST_FILES_LINK } from './test-files-link.js';
+
 const DATABASE_NAME = 'tutti-score-scanner';
 const DATABASE_VERSION = 1;
 const MOST_TOASTS = 3; // Tutti shows at most three at once
@@ -226,6 +228,19 @@ async function saveToAppleFiles(blob, name) {
 async function printFromAppleApp(blob, name) {
   const { printed } = await callPlugin('HandOver', 'print', { uri: await writeToCache(blob, name) });
   return printed ? 'printing' : 'cancelled';
+}
+
+// "Send test files": Sean's upload page opens over the app, and is handed this file when it asks for one (SendFilesPlugin, on both
+// kinds of device). The person looks at the page and presses its button: the app itself sends nothing. An iPhone or iPad
+// too old for that (before iOS 18.4) gets the Share menu.
+async function sendTestFiles(blob, name) {
+  try {
+    const { given } = await callPlugin('SendFiles', 'open', { uri: await writeToCache(blob, name), address: TEST_FILES_LINK });
+    return given ? 'given' : 'cancelled';
+  } catch (error) {
+    if (error && error.code === 'OLD') return shareFromApp(blob, name);
+    throw error;
+  }
 }
 
 // The app and the device in words, for the test log (host-contract.js). The device's own line about itself is
@@ -983,6 +998,7 @@ export function makeStandaloneHost() {
     about,
     exportPdf,
     saveFile,
+    ...(inNativeApp && TEST_FILES_LINK ? { sendTestFiles } : {}),
     toast,
     ask,
   };
