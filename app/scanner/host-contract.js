@@ -83,6 +83,8 @@
 //   savesTo              'Files' where saving a PDF asks where in Apple's Files app it should go, and photos leave through the
 //                        Share menu (the iPhone and iPad app); the Export menu then says Save to Files and Save photos….
 //                        Otherwise Download PDF and Download photos.
+//   pdfReader            'forScore' or 'MobileSheets': the app the details in a PDF are written for until the person chooses
+//                        (Export menu, Details for); forScore when left out.
 //   inNativeApp          true in the Android app and in the iPhone and iPad app: the entries for testing show in its test builds (about).
 //   about()              → Promise of { app, device, testBuild }: the app's name and version and the device's,
 //                        in words, for the test log (test-log.js); testBuild is true in a test build of a

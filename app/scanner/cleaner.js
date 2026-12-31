@@ -641,8 +641,9 @@ export function createCleaner(host) {
     return { data, handOver };
   }
 
-  // The piece's PDF as a Blob. Its pages must all be clean. mode: 'color' or 'bw'.
-  async function makePdf(piece, mode, onProgress = () => {}) {
+  // The piece's PDF as a Blob. Its pages must all be clean. mode: 'color' or 'bw'; reader: the app its details are
+  // written for (pieces.js, PDF_READERS).
+  async function makePdf(piece, mode, { reader, onProgress = () => {} } = {}) {
     const pages = [];
     const handOver = [];
     for (const page of piece.pages || []) {
@@ -653,7 +654,7 @@ export function createCleaner(host) {
       handOver.push(...kept.handOver);
     }
     if (pages.length === 0) throw new Error('This piece has no cleaned pages yet.');
-    const answer = await ask({ type: 'pdf', pages, mode, properties: pdfProperties(piece) }, onProgress, handOver);
+    const answer = await ask({ type: 'pdf', pages, mode, properties: pdfProperties(piece, reader) }, onProgress, handOver);
     return answer.pdf;
   }
 

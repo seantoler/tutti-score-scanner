@@ -472,4 +472,18 @@ Doop frames 2, 2d, 2e and 6, approved by Sean on Dec 31.
 - **Commas and semicolons are taken out of composers, genres and tags,** because both apps start a new entry there: "Singer's Anthology, Vol. 5" becomes "Singer's Anthology Vol. 5" in the PDF. The piece in the scanner and the file's name keep them.
 - **A key without sharps or flats of its own** ("Original key", "D Dorian") can't be a key in forScore: it becomes a tag there.
 - **Where to turn it on:** forScore, Settings, automatic fetching for new files (or ⋯ › Fetch… on one piece); MobileSheets, Settings › Import Settings › Extract PDF Metadata.
-- **Not known until Sean tries it:** whether MobileSheets takes two composers apart (its maker wrote that it parts names there at a semicolon only, forScore at a comma only; the XML lists them one by one), and whether it shows forScore's `keysf:` keywords among its own.
+- **Tried by Sean the same day** in both apps, with a real piece and two test files: see the next part.
+
+## Details for forScore or MobileSheets (Dec 31, 2026)
+
+Doop frame 3k, approved by Sean on Dec 31. His tests (forScore and MobileSheets on the iPad, MobileSheets on Windows) showed everything in its place but two things that one PDF can't do for both apps:
+
+- **Several composers:** forScore starts a new one at a comma only, MobileSheets at a semicolon only. (MobileSheets also reads a field called Composer, but adds it to the usual one, so a piece would show three.)
+- **The key:** forScore needs two special keywords for it (`keysf:-2`, `keymi:0`), and MobileSheets shows them among its keywords.
+
+So the Export menu asks which app the details are for, under **Details for**. The choice is kept (`app/scanner/remembered.js`); until one is made it is forScore on Apple's devices, where alone that app exists, and MobileSheets elsewhere (the host's `pdfReader`). `pdfProperties(piece, reader)` in `app/scanner/pieces.js` writes them. Everything else in the PDF is the same either way.
+
+- On a phone held sideways the menu shows the choices and the ways out side by side: one above the other, Share PDF… and what follows lay past the menu's edge.
+- A title changed on the piece's page now also reaches a PDF that was already made.
+- The iPhone and iPad test waits for Apple's Files screen to stand still before it taps Save.
+- **For Sean to try:** a piece with two composers, exported for MobileSheets, on the iPad (his test files were opened on Windows).

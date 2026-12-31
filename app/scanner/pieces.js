@@ -228,22 +228,29 @@ function listValues(texts) {
 //   Voice type, Instruments, Arrangement
 //                       Keywords               Tags          Keywords
 //
-// Each list is an array; buildPdf writes it as the PDF wants it. forScore's special keywords for the key
-// stand apart (codes), so that they need not show among the tags of an app that doesn't know them. A key
-// that forScore has no number for ("Original key") is a tag instead, so that it isn't lost.
-export function pdfProperties(piece) {
+// Each list is an array; buildPdf writes it as the PDF wants it. A key that forScore has no number for
+// ("Original key") is a tag instead, so that it isn't lost.
+//
+// Two things can't be right for both (Sean's tests, Dec 31, 2026), so the PDF is written for one of them,
+// reader: forScore starts a new composer at a comma only, MobileSheets at a semicolon only; and forScore needs
+// its two special keywords for the key (codes), which MobileSheets shows among its keywords.
+export const PDF_READERS = ['forScore', 'MobileSheets'];
+export function pdfProperties(piece, reader = 'forScore') {
+  const forScore = reader !== 'MobileSheets';
   const signature = keySignature(piece.key);
   const shortKey = keyForFileName(piece.key);
   const bookPages = clean(piece.bookPages);
   return {
     title: clean(piece.title),
-    authors: listValues(composersOf(piece)),
+    // (for MobileSheets no space after the semicolon: it would stand before the second name)
+    authors: forScore ? listValues(composersOf(piece)) : composersOf(piece).map((name) => name.replace(/;+/g, ' ').replace(/\s+/g, ' ').trim()),
+    ...(forScore ? {} : { betweenAuthors: ';' }),
     subjects: listValues(piece.genres || []),
     keywords: listValues([
       piece.work, piece.book, piece.voiceType, ...(piece.instruments || []), piece.arrangement,
       signature ? '' : piece.key,
     ]),
-    codes: signature ? [`keysf:${signature.sharps}`, `keymi:${signature.minor}`] : [],
+    codes: forScore && signature ? [`keysf:${signature.sharps}`, `keymi:${signature.minor}`] : [],
     // Names of MobileSheets' own.
     custom: {
       Key: shortKey || listValue(piece.key),

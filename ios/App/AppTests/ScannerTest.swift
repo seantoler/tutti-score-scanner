@@ -145,9 +145,16 @@ final class ScannerTest: XCTestCase {
         choose("Save to Files", from: page)
         let save = app.buttons["Save"]
         find(save, "the Files screen's Save button", within: 60)
+        // (Apple's screen is still sliding in when its button can first be found, and a tap then is lost: Dec 31, 2026)
+        sleep(3)
         picture("Save to Files")
         save.tap()
-        find(page.staticTexts.matching(NSPredicate(format: "label CONTAINS 'saved.'")).firstMatch, "the word that it was saved")
+        let saved = page.staticTexts.matching(NSPredicate(format: "label CONTAINS 'saved.'")).firstMatch
+        if !saved.waitForExistence(timeout: 10) && save.exists {
+            print("MEASURED: the tap on the Files screen's Save was lost; tapping again")
+            save.tap()
+        }
+        find(saved, "the word that it was saved")
 
         export.tap()
         choose("Save photos", from: page)

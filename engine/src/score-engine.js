@@ -1406,13 +1406,14 @@ function pdfText(text) {
 // The PDF's document properties, as other apps show them (title, author, subject, keywords).
 // info: { title, authors, subjects, keywords, codes, custom, creator, created (Date) }; empty ones are left out.
 //   authors, subjects, keywords   lists of text; no text may hold a comma, which parts them in the file
+//   betweenAuthors   what parts the authors in the file, where it isn't a comma and a space
 //   codes     special keywords meant for programs ("keysf:-1"): with the keywords here, left out of pdfXmp
 //   custom    { Name: text }: properties with names of their own (letters only)
 function pdfInfo(info) {
   const rows = [];
   const add = (name, value) => { if (value) rows.push(`/${name} ${pdfText(value)}`); };
   const list = (values) => (values || []).join(', ');
-  add('Title', info.title); add('Author', list(info.authors)); add('Subject', list(info.subjects));
+  add('Title', info.title); add('Author', (info.authors || []).join(info.betweenAuthors || ', ')); add('Subject', list(info.subjects));
   add('Keywords', list([...(info.keywords || []), ...(info.codes || [])])); add('Creator', info.creator);
   for (const [name, value] of Object.entries(info.custom || {})) add(name, value);
   if (info.created instanceof Date && !isNaN(info.created)) {
