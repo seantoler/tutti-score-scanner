@@ -78,6 +78,24 @@ final class HandOverPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     }
 }
 
+/// Keeps the screen on while the app works on something long, such as the PDF of a whole book: an iPhone or iPad that goes
+/// to sleep stops the app. (As StayAwakePlugin.kt on Android.)
+@objc(StayAwakePlugin)
+final class StayAwakePlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "StayAwakePlugin"
+    let jsName = "StayAwake"
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise)]
+
+    /// on: true keeps the screen on, false lets it go to sleep again.
+    @objc func set(_ call: CAPPluginCall) {
+        let keepOn = call.getBool("on", false)
+        DispatchQueue.main.async {
+            UIApplication.shared.isIdleTimerDisabled = keepOn
+            call.resolve()
+        }
+    }
+}
+
 /// Whether this is a test build: one from Xcode or from TestFlight, not from the App Store.
 enum TestBuild {
     static var isOne: Bool {

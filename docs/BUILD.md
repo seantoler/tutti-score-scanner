@@ -497,5 +497,13 @@ Sean wants to export a whole book (his Children's Edition has over 180 pages). U
 - **Cleaned pages are kept squeezed:** a page mostly white takes 0.5 to 0.9 MB instead of 9 to 10, one full of color 4 instead of 29. A book of 184 pages takes about 125 MB of the device instead of 1.7 GB, the photos apart. Pages cleaned before are read as they are; cleaning one again squeezes it.
 - **Only the PDF that is wanted is made:** it still begins as soon as the menu opens, but closing the menu, choosing another kind or leaving the piece's page stops it. Once Share or Download is tapped it goes on whatever screen is open.
 - **Measured** in docs/TEST-RESULTS.md. The emulated Android phone exports a book of 120 pages on every push.
-- **Still to come:** how far the PDF is, shown in the top bar with a way to stop it (Doop frame 3l).
 - **Send test files** still puts all of a piece's photos into one file in memory: not for a whole book.
+
+## How far a long PDF is (Dec 31, 2026)
+
+Doop frame 3l, approved by Sean on Dec 31.
+
+- **The top bar says "Making PDF 40 of 184"** once a PDF has taken a second (`app/scanner/pdf-work.js`); a short piece is done before that. Tapped on the piece's own page it opens the card with the bar, the reminder to keep the app open, and **Stop**. Export is gray meanwhile.
+- **It goes on whatever screen is open,** and the line with it: on another screen a tap on it leads back to the piece.
+- **The screen stays on while a PDF is made** (the host's `stayAwake`: `StayAwakePlugin.kt`, `StayAwakePlugin` in `HandOverPlugin.swift`, the wake lock in a browser). A phone that goes to sleep slows or stops the app. Cleaning does not keep the screen on.
+- **The line no longer redraws itself at every step:** only its words change. A tap could otherwise be lost on an iPad, as with the page grid above.

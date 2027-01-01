@@ -1985,7 +1985,7 @@
   color: var(--color-text);
 }
 
-/* The status line ("Cleaning 2 of 3") sits just left of the Theme button,
+/* The status line ("Cleaning 2 of 3", "Making PDF 40 of 184") sits just left of the Theme button,
    as Tutti's sits just left of New lesson. */
 .standalone-top-bar .top-bar-status {
   margin-left: auto;
@@ -2033,6 +2033,21 @@
 .standalone-work-note {
   margin: var(--space-small) 0 0;
   color: var(--color-text-muted);
+}
+
+/* Stop, for a PDF being made (Doop frame 3l): at the card's right, its words on the line the bar ends at. */
+.standalone-work-stop {
+  display: block;
+  min-height: var(--tap-target);
+  margin: 0 calc(-1 * var(--space-small)) calc(-1 * var(--space-small)) auto;
+  padding: 0 var(--space-small);
+  font-size: var(--text-control);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.standalone-work-stop[hidden] {
+  display: none;
 }
 
 /* --- Phones that draw the app under the status bar (the Android app) ---------------

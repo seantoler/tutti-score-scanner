@@ -13,6 +13,7 @@ final class ScannerViewController: CAPBridgeViewController {
     // The app's own native parts. (Capacitor finds the ones from its packages by itself.)
     override func capacitorDidLoad() {
         bridge?.registerPluginInstance(HandOverPlugin())
+        bridge?.registerPluginInstance(StayAwakePlugin())
         bridge?.registerPluginInstance(ScannerCameraPlugin())
         bridge?.registerPluginInstance(FlattenerPlugin())
         bridge?.registerPluginInstance(SendFilesPlugin())

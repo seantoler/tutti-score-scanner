@@ -71,7 +71,7 @@ function detailRows(piece) {
   return rows.filter(([, words]) => words);
 }
 
-export function pieceScreen({ host, address, signal, cleaner }) {
+export function pieceScreen({ host, address, signal, cleaner, pdfWork }) {
   const pieceId = address.id;
   const root = element('div', 'scanner-piece');
   const pictureAddresses = new Map(); // file key → picture address, kept while the screen shows
@@ -717,10 +717,15 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     reorderButton.hidden = reordering || pages.length < 2;
     reorderButton.setAttribute('aria-disabled', String(!canReorder()));
     grid.replaceChildren(...pages.map((page, index) => pageTile(page, index + 1, status)));
-    const stillCleaning = pages.some(isWaiting);
-    if (stillCleaning) exportButton.setAttribute('aria-disabled', 'true');
+    drawExportButton();
+  }
+
+  // Export is gray while pages are cleaned (Doop frame 3) and while the piece's PDF is made (3l).
+  function drawExportButton() {
+    if (((piece && piece.pages) || []).some(isWaiting) || pdfWork.isMaking(pieceId)) exportButton.setAttribute('aria-disabled', 'true');
     else exportButton.removeAttribute('aria-disabled');
   }
+  signal.addEventListener('abort', pdfWork.subscribe(drawExportButton));
 
   async function reload() {
     const found = await host.library.get(pieceId);
@@ -780,7 +785,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   // The PDF is made as soon as the menu opens, so it is usually ready by the time a way
   // out is tapped (a phone only lets the Share menu open shortly after a tap). Only the one that is wanted now: another kind
   // chosen, or the menu closed without a way out, stops it.
-  let making = null;           // { key, file (a Promise), done, stop() }
+  let making = null;           // { key, file (a Promise), pages (made so far), done, stop(), step (told of each page) }
   function pdfFor(mode) {
     const reader = readerNow(), name = fileNameFor(piece);
     // (the details too: a title changed on this screen belongs in the PDF)
@@ -788,10 +793,13 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     if (making && making.key === key) return making.file;
     stopMaking();
     const stopper = new AbortController();
-    const mine = { key, done: false, stop: () => stopper.abort() };
+    const mine = { key, pages: 0, done: false, stop: () => stopper.abort(), step: null };
     mine.file = (async () => {
       const into = host.newPdf ? await host.newPdf(name) : undefined;
-      return cleaner.makePdf(piece, mode, { reader, into, signal: stopper.signal });
+      return cleaner.makePdf(piece, mode, {
+        reader, into, signal: stopper.signal,
+        onProgress: (pages) => { mine.pages = pages; if (mine.step) mine.step(pages); },
+      });
     })();
     mine.file.then(() => { mine.done = true; }, () => { if (making === mine) making = null; });
     making = mine;
@@ -805,7 +813,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
 
   exportButton.addEventListener('click', () => {
     if (exportButton.getAttribute('aria-disabled') === 'true') {
-      host.toast({ kind: 'info', text: 'Export is ready once every page is clean.' });
+      host.toast({ kind: 'info', text: pdfWork.isMaking(pieceId) ? 'Export is ready again once this PDF is made.' : 'Export is ready once every page is clean.' });
       return;
     }
     const { pdf } = showWhatThereIs();
@@ -815,6 +823,19 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   exportMenu.addEventListener('toggle', (event) => { if (event.newState === 'closed' && !exporting) stopMaking(); }, { signal });
   signal.addEventListener('abort', () => { if (!exporting) stopMaking(); });
 
+  // Says in the top bar how far the PDF being made is, until it is made.
+  async function spokenOf(file) {
+    const mine = making;
+    if (mine.done) return file;
+    const work = pdfWork.start({ pieceId, title: piece.title, done: mine.pages, total: piece.pages.filter((page) => page.cleanKey).length, stop: mine.stop });
+    mine.step = work.step;
+    try {
+      return await file;
+    } finally {
+      work.end();
+    }
+  }
+
   let exporting = false;
   async function exportBy(way) {
     if (exporting) { exportMenu.hidePopover(); return; }
@@ -822,11 +843,12 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     exportMenu.hidePopover();
     const name = fileNameFor(piece);
     try {
-      const pdf = await pdfFor(exportMode);
+      const pdf = await spokenOf(pdfFor(exportMode));
       const outcome = await host.exportPdf(pdf, name, way);
       if (outcome === 'downloaded') host.toast({ kind: 'success', text: `“${name}” is in your Downloads folder.` });
       else if (outcome === 'saved') host.toast({ kind: 'success', text: `“${name}” saved.` });
     } catch (error) {
+      if (error && error.name === 'AbortError') return;   // (Stop was pressed)
       console.error('The PDF couldn’t be made:', error);
       host.toast({ kind: 'error', text: 'The PDF couldn’t be made. There may not be enough memory free on this device.' });
     } finally {

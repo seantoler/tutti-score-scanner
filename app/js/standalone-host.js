@@ -882,13 +882,15 @@ function showBack(back) {
 // when it has ended, "+1" when two pieces are being cleaned, the piece's
 // title sliding shut on its own page. Tapping it goes to the piece; on the
 // piece's own page it opens a small panel instead: "Cleaning page 2 of 3",
-// a progress bar and the reminder to keep the app open (Doop frame 3g).
+// a progress bar and the reminder to keep the app open (Doop frame 3g),
+// and for a PDF being made a Stop button (frame 3l).
 
 const CHECK_ICON = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
 const PHONE_WIDTH = window.matchMedia('(max-width: 39.99rem)');
 
 let workPanel = null;
 let leavingTimer = null;
+let lineShows = '';   // which entries the line is drawn for, their words aside
 
 function workSign(kind) {
   const sign = document.createElement('span');
@@ -961,7 +963,15 @@ function makeWorkPanel() {
   bar.append(fill);
   const note = document.createElement('p');
   note.className = 'standalone-work-note';
-  panel.append(heading, bar, note);
+  const stop = document.createElement('button');
+  stop.type = 'button';
+  stop.className = 'button-link standalone-work-stop';
+  stop.textContent = 'Stop';
+  stop.addEventListener('click', () => {
+    panel.hidePopover();
+    if (stopWork) stopWork();
+  });
+  panel.append(heading, bar, note, stop);
   panel.addEventListener('toggle', (event) => {
     const link = document.querySelector('[data-top-bar-status] [aria-controls="scanner-work-panel"]');
     if (link) link.setAttribute('aria-expanded', String(event.newState === 'open'));
@@ -969,6 +979,8 @@ function makeWorkPanel() {
   document.body.append(panel);
   return panel;
 }
+
+let stopWork = null;   // what the panel's Stop does now
 
 function fillWorkPanel(panel) {
   if (!panel) return;
@@ -981,10 +993,12 @@ function fillWorkPanel(panel) {
   // The bar's length is a value that changes while the page runs.
   bar.style.setProperty('--standalone-work-done', String(panel.fraction));
   workPanel.querySelector('.standalone-work-note').textContent = panel.note;
+  stopWork = panel.stop || null;
+  workPanel.querySelector('.standalone-work-stop').hidden = !stopWork;
 }
 
 // entries: [{ id, kind: 'running' | 'ended', words, who, address, here, panel? }]
-// panel: { heading, fraction (0 to 1), note }, shown only on the piece's own page.
+// panel: { heading, fraction (0 to 1), note, stop? }, shown only on the piece's own page.
 function showWork(entries) {
   const line = document.querySelector('[data-top-bar-status]');
   if (!line) return;
@@ -996,6 +1010,7 @@ function showWork(entries) {
     if (workPanel.matches(':popover-open')) workPanel.hidePopover();
     if (!line.querySelector('.bar-work')) return;
     line.setAttribute('data-leaving', '');
+    lineShows = '';
     const fadeTime = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--message-leave-time')) || 300;
     leavingTimer = setTimeout(() => {
       line.replaceChildren();
@@ -1005,6 +1020,27 @@ function showWork(entries) {
   }
   line.removeAttribute('data-leaving');
 
+  // Only the words have moved on: they are changed where they stand. The line drawn anew under a finger would lose its
+  // tap (an iPad drops the tap of what is gone by the time the finger lifts), and a PDF moves on several times a second.
+  const first = entries[0];
+  const shows = JSON.stringify([PHONE_WIDTH.matches, entries.map((entry) => [entry.id, entry.kind, entry.who, entry.address, entry.here, Boolean(entry.panel)])]);
+  if (shows === lineShows && line.querySelector('.bar-work')) {
+    const places = [line.querySelector('.bar-work-words'), ...line.querySelectorAll('.bar-work-menu .bar-work-words')];
+    [first, ...(entries.length > 1 ? entries : [])].forEach((entry, index) => { places[index].textContent = entry.words; });
+  } else {
+    drawLine(line, entries);
+    lineShows = shows;
+  }
+
+  // The panel follows the entry for the piece on screen, and closes once it is done.
+  if (first.here && first.panel) {
+    fillWorkPanel(first.panel);
+  } else if (workPanel.matches(':popover-open')) {
+    workPanel.hidePopover();
+  }
+}
+
+function drawLine(line, entries) {
   const first = entries[0];
   const hadFocus = line.contains(document.activeElement);
   const menuWasOpen = Boolean(line.querySelector('.bar-work-menu:popover-open'));
@@ -1021,7 +1057,7 @@ function showWork(entries) {
     menu.id = 'bar-work-menu';
     menu.className = 'chip-menu bar-work-menu';
     menu.setAttribute('popover', 'auto');
-    menu.setAttribute('aria-label', 'Pieces being cleaned');
+    menu.setAttribute('aria-label', 'Pieces being worked on');
     const list = document.createElement('ul');
     list.className = 'menu-list';
     for (const entry of entries) {
@@ -1038,13 +1074,16 @@ function showWork(entries) {
   line.replaceChildren(...parts);
   if (menuWasOpen) line.querySelector('.bar-work-menu')?.showPopover();
   if (hadFocus) line.querySelector('.bar-work-link')?.focus();
+}
 
-  // The panel follows the entry for the piece on screen, and closes once it is done.
-  if (first.here && first.panel) {
-    fillWorkPanel(first.panel);
-  } else if (workPanel.matches(':popover-open')) {
-    workPanel.hidePopover();
-  }
+// Keeps the screen on while a long PDF is made: the phone's own side does it in the native apps (StayAwakePlugin), the
+// browser's wake lock elsewhere, where there is one. (A browser lets go of it when the app is left; it is not asked for again.)
+let wakeLock = null;
+async function stayAwake(on) {
+  if (inNativeApp) return callPlugin('StayAwake', 'set', { on });
+  if (on) wakeLock = navigator.wakeLock ? navigator.wakeLock.request('screen') : null;
+  const lock = await wakeLock;
+  if (!on && lock) await lock.release();
 }
 
 export function makeStandaloneHost() {
@@ -1052,6 +1091,7 @@ export function makeStandaloneHost() {
     name: 'standalone',
     showBack,
     showWork,
+    stayAwake,
     library,
     files,
     pickPhotos,
