@@ -233,7 +233,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
         photos.push({ key, name, bytes: photo.size, width: cleaning?.photoWidth || taken?.width, height: cleaning?.photoHeight || taken?.height });
       }
       // (without a PDF when none of the pages came out clean: such photos are the ones most worth looking into)
-      const pdf = await pdfFor(exportMode).catch((error) => {
+      const pdf = await cleaner.makePdf(piece, exportMode, { reader: readerNow() }).catch((error) => {
         if (photos.length === 0) throw error;
         console.error('The photos go without a PDF:', error);
         return null;
@@ -778,18 +778,29 @@ export function pieceScreen({ host, address, signal, cleaner }) {
 
   // --- Export -------------------------------------------------------------------------
   // The PDF is made as soon as the menu opens, so it is usually ready by the time a way
-  // out is tapped (a phone only lets the Share menu open shortly after a tap).
-  const madePdfs = new Map();
+  // out is tapped (a phone only lets the Share menu open shortly after a tap). Only the one that is wanted now: another kind
+  // chosen, or the menu closed without a way out, stops it.
+  let making = null;           // { key, file (a Promise), done, stop() }
   function pdfFor(mode) {
-    const reader = readerNow();
+    const reader = readerNow(), name = fileNameFor(piece);
     // (the details too: a title changed on this screen belongs in the PDF)
-    const key = JSON.stringify([mode, (piece.pages || []).map((page) => page.cleanKey), pdfProperties(piece, reader)]);
-    if (!madePdfs.has(key)) {
-      const making = cleaner.makePdf(piece, mode, { reader });
-      making.catch(() => madePdfs.delete(key));
-      madePdfs.set(key, making);
-    }
-    return madePdfs.get(key);
+    const key = JSON.stringify([mode, name, (piece.pages || []).map((page) => page.cleanKey), pdfProperties(piece, reader)]);
+    if (making && making.key === key) return making.file;
+    stopMaking();
+    const stopper = new AbortController();
+    const mine = { key, done: false, stop: () => stopper.abort() };
+    mine.file = (async () => {
+      const into = host.newPdf ? await host.newPdf(name) : undefined;
+      return cleaner.makePdf(piece, mode, { reader, into, signal: stopper.signal });
+    })();
+    mine.file.then(() => { mine.done = true; }, () => { if (making === mine) making = null; });
+    making = mine;
+    return mine.file;
+  }
+  function stopMaking() {
+    if (!making || making.done) return;
+    making.stop();
+    making = null;
   }
 
   exportButton.addEventListener('click', () => {
@@ -799,14 +810,16 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     }
     const { pdf } = showWhatThereIs();
     exportMenu.togglePopover();
-    if (pdf && exportMenu.matches(':popover-open')) pdfFor(exportMode).catch(() => {});
+    if (pdf && !exporting && exportMenu.matches(':popover-open')) pdfFor(exportMode).catch(() => {});
   }, { signal });
+  exportMenu.addEventListener('toggle', (event) => { if (event.newState === 'closed' && !exporting) stopMaking(); }, { signal });
+  signal.addEventListener('abort', () => { if (!exporting) stopMaking(); });
 
   let exporting = false;
   async function exportBy(way) {
-    exportMenu.hidePopover();
-    if (exporting) return;
+    if (exporting) { exportMenu.hidePopover(); return; }
     exporting = true;
+    exportMenu.hidePopover();
     const name = fileNameFor(piece);
     try {
       const pdf = await pdfFor(exportMode);
@@ -826,7 +839,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   // Choosing the kind of pages, or the app the details are for, leaves the menu open, and starts on that PDF.
   function chosen() {
     showExportChoices();
-    if (showWhatThereIs().pdf) pdfFor(exportMode).catch(() => {});
+    if (showWhatThereIs().pdf && !exporting) pdfFor(exportMode).catch(() => {});
   }
   for (const [entry, mode] of [[colorEntry, 'color'], [blackEntry, 'bw']]) {
     entry.addEventListener('click', () => { exportMode = mode; chosen(); }, { signal });

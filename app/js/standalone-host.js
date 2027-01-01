@@ -173,6 +173,10 @@ function callPlugin(plugin, method, options = {}) {
 
 const nativeFiles = inNativeApp ? {
   writeFile: (options) => callPlugin('Filesystem', 'writeFile', options),
+  appendFile: (options) => callPlugin('Filesystem', 'appendFile', options),
+  copy: (options) => callPlugin('Filesystem', 'copy', options),
+  readdir: (options) => callPlugin('Filesystem', 'readdir', options),
+  rmdir: (options) => callPlugin('Filesystem', 'rmdir', options),
   stat: (options) => callPlugin('Filesystem', 'stat', options),
 } : null;
 const nativeShare = inNativeApp ? { share: (options) => callPlugin('Share', 'share', options) } : null;
@@ -194,8 +198,36 @@ async function writeToCache(blob, name) {
   return written.uri;
 }
 
-async function shareFromApp(blob, name) {
-  return shareUris([await writeToCache(blob, name)], name);
+// A PDF written into a file of the app's cache as it is made, so that it never stands in memory whole (host-contract.js, newPdf).
+// Each has a folder of its own, named by the time, because the file's name is the one the person sees. The folders of
+// earlier exports are taken away once they are an hour old: by then the app that got the file has its own copy.
+const EXPORTS = 'exports', EXPORT_KEPT_FOR = 3600000;
+const isWritten = (file) => typeof file.uri === 'string';   // (a file from newPdf, not a Blob)
+
+async function newPdf(fileName) {
+  await clearOldExports().catch((error) => console.error('Old exports couldn’t be cleared:', error));
+  const folder = `${EXPORTS}/${Date.now()}`, path = `${folder}/${withPdfEnding(fileName)}`, directory = 'CACHE';
+  let uri = null;
+  return {
+    async write(bytes) {
+      const data = await asBase64(new Blob(bytes));
+      if (uri) await nativeFiles.appendFile({ path, data, directory });
+      else ({ uri } = await nativeFiles.writeFile({ path, data, directory, recursive: true }));
+    },
+    finish: async () => ({ uri, path }),
+    async drop() { if (uri) await nativeFiles.rmdir({ path: folder, directory, recursive: true }); },
+  };
+}
+
+async function clearOldExports() {
+  const found = await nativeFiles.readdir({ path: EXPORTS, directory: 'CACHE' }).catch(() => ({ files: [] }));   // (no folder yet)
+  for (const { name } of found.files) {
+    if (Date.now() - Number(name) > EXPORT_KEPT_FOR) await nativeFiles.rmdir({ path: `${EXPORTS}/${name}`, directory: 'CACHE', recursive: true });
+  }
+}
+
+async function shareFromApp(file, name) {
+  return shareUris([isWritten(file) ? file.uri : await writeToCache(file, name)], name);
 }
 
 async function shareUris(files, title) {
@@ -211,8 +243,8 @@ async function shareUris(files, title) {
 // Download PDF and Download photos in the Android app: the file goes straight into the phone's Download
 // folder (Files › Downloads), with no Share menu. A name already there gets " (2)", " (3)", …
 // as a browser's downloads do. Android 11 and later need no permission for this.
-async function saveToAndroidDownloads(blob, name) {
-  const data = await asBase64(blob);
+async function saveToAndroidDownloads(file, name) {
+  const data = isWritten(file) ? null : await asBase64(file);
   const dot = name.lastIndexOf('.');
   const stem = dot > 0 ? name.slice(0, dot) : name;
   const extension = dot > 0 ? name.slice(dot) : '';
@@ -221,20 +253,21 @@ async function saveToAndroidDownloads(blob, name) {
     const path = `Download/${tryName}`;
     const taken = await nativeFiles.stat({ path, directory: 'EXTERNAL_STORAGE' }).then(() => true, () => false);
     if (taken) continue;
-    await nativeFiles.writeFile({ path, data, directory: 'EXTERNAL_STORAGE', recursive: true });
+    if (isWritten(file)) await nativeFiles.copy({ from: file.path, directory: 'CACHE', to: path, toDirectory: 'EXTERNAL_STORAGE' });
+    else await nativeFiles.writeFile({ path, data, directory: 'EXTERNAL_STORAGE', recursive: true });
     return 'downloaded';
   }
   throw new Error('Too many files with this name in Downloads.');
 }
 
 // The iPhone and iPad app's Save to Files and Print: Apple's own screens for each (HandOverPlugin.swift).
-async function saveToAppleFiles(blob, name) {
-  const { saved } = await callPlugin('HandOver', 'save', { uri: await writeToCache(blob, name) });
+async function saveToAppleFiles({ uri }) {
+  const { saved } = await callPlugin('HandOver', 'save', { uri });
   return saved ? 'saved' : 'cancelled';
 }
 
-async function printFromAppleApp(blob, name) {
-  const { printed } = await callPlugin('HandOver', 'print', { uri: await writeToCache(blob, name) });
+async function printFromAppleApp({ uri }) {
+  const { printed } = await callPlugin('HandOver', 'print', { uri });
   return printed ? 'printing' : 'cancelled';
 }
 
@@ -657,12 +690,21 @@ async function saveFile(blob, name) {
   return downloadPdf(blob, name);
 }
 
-async function exportPdf(blob, fileName, way = 'share') {
-  const name = fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+function withPdfEnding(fileName) {
+  return fileName.toLowerCase().endsWith('.pdf') ? fileName : `${fileName}.pdf`;
+}
+
+// file: a Blob, or in a native app what newPdf made.
+async function exportPdf(file, fileName, way = 'share') {
+  const name = withPdfEnding(fileName);
   // In the Android app Download PDF writes the file there; Share PDF… and Print
   // open Android's Share menu (its printer apps, or Drive's Print, take it from there).
-  if (inAndroidApp) return way === 'save' ? saveToAndroidDownloads(blob, name) : shareFromApp(blob, name);
-  if (inAppleApp) return { save: saveToAppleFiles, print: printFromAppleApp, share: shareFromApp }[way](blob, name);
+  if (inAndroidApp) return way === 'save' ? saveToAndroidDownloads(file, name) : shareFromApp(file, name);
+  if (inAppleApp) return { save: saveToAppleFiles, print: printFromAppleApp, share: shareFromApp }[way](file, name);
+  return exportFromBrowser(file, name, way);
+}
+
+async function exportFromBrowser(blob, name, way) {
   if (way === 'print') return printPdf(blob);
   if (way === 'save') return downloadPdf(blob, name);
 
@@ -1014,7 +1056,7 @@ export function makeStandaloneHost() {
     files,
     pickPhotos,
     openCamera: inNativeApp ? openNativeCamera : openCamera,
-    ...(inNativeApp ? { flattenWith: flattenOnDevice } : {}),
+    ...(inNativeApp ? { flattenWith: flattenOnDevice, newPdf } : {}),
     inNativeApp,
     savesTo: inAppleApp ? 'Files' : 'Downloads',
     pdfReader: onAppleDevice ? 'forScore' : 'MobileSheets',

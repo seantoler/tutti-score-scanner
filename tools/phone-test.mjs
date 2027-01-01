@@ -18,6 +18,7 @@
 //   - Edit page: a finger rubs out a stroke, and moves a corner; the arrows go to another page and one Save keeps both; held sideways the
 //     page has nearly the whole height and every button is on the screen; Back with something not saved asks first (edit-page.js);
 //   - Download photos puts a piece's photos in the phone's Downloads folder;
+//   - Download PDF of a book of 120 pages: the file is written page by page (newPdf in app/js/standalone-host.js) and is whole;
 //   - Send test files opens the upload page and hands it the file (SendFilesPlugin.kt);
 //   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
 //     mirror image.
@@ -385,7 +386,8 @@ const MADE_UP_PAGE = `(async () => {
 const MADE_UP_NOW = `(async () => {
   const database = await new Promise((resolve) => { const opening = indexedDB.open('tutti-score-scanner'); opening.onsuccess = () => resolve(opening.result); });
   const get = (store, key) => new Promise((resolve) => { const asking = database.transaction(store).objectStore(store).get(key); asking.onsuccess = () => resolve(asking.result); });
-  const [page, second] = (await get('pieces', 'made-up')).pages, pixels = new Uint8Array(await (await get('files', page.cleanKey)).arrayBuffer());
+  const [page, second] = (await get('pieces', 'made-up')).pages, kept = await get('files', page.cleanKey);
+  const pixels = new Uint8Array(await new Response(page.clean.squeezed ? kept.stream().pipeThrough(new DecompressionStream('deflate')) : kept).arrayBuffer());
   database.close();
   return { secondTurned: second.rotation, erased: Boolean(page.erased), corners: page.corners || page.again || null, middle: pixels[1820 * 2700 + 1350], above: pixels[620 * 2700 + 1350], beside: pixels[1820 * 2700 + 300] };
 })()`;
@@ -520,6 +522,35 @@ async function tryDownloadingPhotos() {
   takePicture('photos-downloaded');
 }
 
+// A book of 120 pages (the two made-up ones, over and over), out as a PDF into the Downloads folder.
+const LONG_BOOK = `(async () => {
+  const database = await new Promise((resolve) => { const opening = indexedDB.open('tutti-score-scanner'); opening.onsuccess = () => resolve(opening.result); });
+  const work = database.transaction('pieces', 'readwrite'), pieces = work.objectStore('pieces'), asking = pieces.get('made-up');
+  asking.onsuccess = () => pieces.put({ ...asking.result, id: 'made-up-long', title: 'Made up long', pages: Array.from({ length: 120 }, (_, index) => ({ ...asking.result.pages[index % 2], id: 'long-' + index })) });
+  await new Promise((resolve) => { work.oncomplete = resolve; });
+  database.close();
+  return true;
+})()`;
+async function tryALongBook() {
+  await inPage(LONG_BOOK);
+  await inPage(`location.hash = '#/piece/made-up-long'`);
+  await until(`document.querySelectorAll('.scanner-page-tile').length === 120`);
+  await wait(1000);
+  await tap('.scanner-export-button');
+  await wait(1000);
+  const began = Date.now();
+  await inPage(`[...document.querySelectorAll('.scanner-export-menu .menu-item')].find((entry) => entry.textContent === 'Download PDF').click()`);
+  // (a message fades, so what it said is kept; the one about the photos may still be there)
+  await until(`Boolean(window.longBookSaid = [...document.querySelectorAll('.toast-success, .toast-error')].map((toast) => toast.textContent).find((words) => /Made up long|couldn’t/.test(words)))`, 600000);
+  const words = await inPage(`window.longBookSaid`);
+  check('a book of 120 pages is made into a PDF', words === '“Made up long.pdf” is in your Downloads folder.', `${words} after ${Math.round((Date.now() - began) / 1000)} s`);
+  const file = "'/sdcard/Download/Made up long.pdf'";
+  const size = Number(adb(`shell "stat -c %s ${file}"`)), ending = adb(`shell "tail -c 40 ${file}"`), beginning = adb(`shell "head -c 4000 ${file} | strings"`);
+  const table = Number(ending.match(/startxref\s+(\d+)\s+%%EOF/)?.[1]);
+  const atTable = table ? adb(`shell "tail -c +${table + 1} ${file} | head -c 20 | strings"`) : '';
+  check('and it is whole: its pages counted, and its table where the file says', beginning.includes('/Count 120 ') && atTable.startsWith('xref'), `${(size / 1e6).toFixed(1)} MB; table at ${table}`);
+}
+
 async function tryTheFlattener() {
   const found = await inPage(FLATTEN);
   // (1 is half the picture's width: 0.001 of that is a quarter of a pixel of the model's small picture)
@@ -560,7 +591,8 @@ async function trySendingFiles() {
   socket = app;
   // Close asks first, for an upload may still be going. (Its buttons are Android's own, and in capitals: found by their words.)
   const press = async (words) => {
-    adb('shell uiautomator dump /sdcard/screen.xml');
+    // (now and then Android ends this tool of its own, with its work done, and says that it failed: Dec 31, 2026)
+    adb('shell "uiautomator dump /sdcard/screen.xml || true"');
     const places = [...adb('shell cat /sdcard/screen.xml').matchAll(/<node [^>]*>/g)].map(([node]) => node).filter((node) => node.toLowerCase().includes(`text="${words.toLowerCase()}"`));
     const [, left, top, right, bottom] = /bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/.exec(places.at(-1) || '') || [];
     if (left !== undefined) adb(`shell input tap ${(Number(left) + Number(right)) / 2} ${(Number(top) + Number(bottom)) / 2}`);
@@ -586,6 +618,7 @@ await tryTheViewer();
 await tryLookingClosely();
 await tryEditPage();
 await tryDownloadingPhotos();
+await tryALongBook();
 await tryTheFlattener();
 await trySendingFiles();
 finished = true;

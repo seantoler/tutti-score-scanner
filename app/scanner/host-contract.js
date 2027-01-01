@@ -73,6 +73,10 @@
 //                          (refused: with allowIn, the words for where to allow it).
 //                        The host asks the camera to keep itself in focus where it can.
 //                        Without it, Take photos uses pickPhotos({ camera: true }), one photo at a time.
+//   newPdf(fileName)     → Promise of a file for a PDF to be written into as it is made: { write(list of Uint8Arrays), finish() →
+//                        Promise of the file, to be given to exportPdf as it is, drop() lets go of it }. write and drop may
+//                        answer Promises. Optional (the native apps): without it a PDF is made as a Blob. With it a book of
+//                        any length needs no more memory than one page.
 //   saveFile(blob, fileName)  hands over any file, through the Share menu where the device can share such a file, or to
 //                        the Downloads folder. → Promise of 'downloaded', 'shared' or 'cancelled'. Used only for a
 //                        piece's test files, one .zip file (Save test files; ?originals in the browser).

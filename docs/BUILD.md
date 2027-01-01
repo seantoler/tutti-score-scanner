@@ -487,3 +487,15 @@ So the Export menu asks which app the details are for, under **Details for**. Th
 - A title changed on the piece's page now also reaches a PDF that was already made.
 - The iPhone and iPad test waits for Apple's Files screen to stand still before it taps Save.
 - **For Sean to try:** a piece with two composers, exported for MobileSheets, on the iPad (his test files were opened on Windows).
+
+## Books of 200 pages (Dec 31, 2026)
+
+Sean wants to export a whole book (his Children's Edition has over 180 pages). Until now every page of the PDF stood in memory at once, and in the native apps the finished file went over to the phone's side as one long text: 184 pages needed 2.3 GB on a computer, more than a phone gives an app.
+
+- **The PDF is made one page at a time** (`makePdf` in `app/scanner/cleaner.js`; the file's bytes come from `engine/src/pdf-file.js`, which can now hand them out in pieces). Each page is put away before the one after the next is drawn. The files are the same as before, byte for byte.
+- **In the native apps it is written straight into a file** (the host's `newPdf`), and Share, Save to Files, Print and Download PDF take that file. Old ones are cleared after an hour.
+- **Cleaned pages are kept squeezed:** a page mostly white takes 0.5 to 0.9 MB instead of 9 to 10, one full of color 4 instead of 29. A book of 184 pages takes about 125 MB of the device instead of 1.7 GB, the photos apart. Pages cleaned before are read as they are; cleaning one again squeezes it.
+- **Only the PDF that is wanted is made:** it still begins as soon as the menu opens, but closing the menu, choosing another kind or leaving the piece's page stops it. Once Share or Download is tapped it goes on whatever screen is open.
+- **Measured** in docs/TEST-RESULTS.md. The emulated Android phone exports a book of 120 pages on every push.
+- **Still to come:** how far the PDF is, shown in the top bar with a way to stop it (Doop frame 3l).
+- **Send test files** still puts all of a piece's photos into one file in memory: not for a whole book.
