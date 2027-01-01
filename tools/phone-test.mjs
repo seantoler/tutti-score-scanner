@@ -550,7 +550,8 @@ async function tryALongBook() {
   const words = await inPage(`window.longBookSaid`);
   check('a book of 120 pages is made into a PDF', words === '“Made up long.pdf” is in your Downloads folder.', `${words} after ${Math.round((Date.now() - began) / 1000)} s`);
   await wait(1000);
-  check('once it is made the screen may go to sleep again, and the line is gone', !staysOn() && await inPage(`!document.querySelector('[data-top-bar-status] .bar-work')`));
+  // (photos from before may still be being cleaned, and the line then speaks of them)
+  check('once it is made the screen may go to sleep again, and the line says no more of it', !staysOn() && await inPage(`!document.querySelector('[data-top-bar-status]').textContent.includes('Making PDF')`), await inPage(`document.querySelector('[data-top-bar-status]').textContent`));
   const file = "'/sdcard/Download/Made up long.pdf'";
   const size = Number(adb(`shell "stat -c %s ${file}"`)), ending = adb(`shell "tail -c 40 ${file}"`), beginning = adb(`shell "head -c 4000 ${file} | strings"`);
   const table = Number(ending.match(/startxref\s+(\d+)\s+%%EOF/)?.[1]);
