@@ -19,7 +19,7 @@
 //     page has nearly the whole height and every button is on the screen; Back with something not saved asks first (edit-page.js);
 //   - Download photos puts a piece's photos in the phone's Downloads folder;
 //   - Download PDF of a book of 120 pages: the file is written page by page (newPdf in app/js/standalone-host.js) and is whole;
-//     meanwhile the top bar says how far it is and the screen stays on (StayAwakePlugin.kt);
+//     meanwhile the top bar says how far it is and the screen stays on, until all work is done (StayAwakePlugin.kt);
 //   - Send test files opens the upload page and hands it the file (SendFilesPlugin.kt);
 //   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
 //     mirror image.
@@ -546,7 +546,6 @@ async function tryALongBook() {
   const flags = () => adb('shell dumpsys window windows').split(/(?=Window #)/).filter((part) => part.slice(0, 200).includes(`${APP}/`)).map((part) => part.match(/^.*fl=.*$/m)?.[0].trim() || 'no flags').join(' | ');
   await inPage(LONG_BOOK);
   await inPage(`location.hash = '#/piece/made-up-long'`);
-  const flagsBefore = flags();
   await until(`document.querySelectorAll('.scanner-page-tile').length === 120`);
   await wait(1000);
   await tap('.scanner-export-button');
@@ -554,7 +553,6 @@ async function tryALongBook() {
   const began = Date.now();
   await inPage(`[...document.querySelectorAll('.scanner-export-menu .menu-item')].find((entry) => entry.textContent === 'Download PDF').click()`);
   const staysOn = () => flags().includes('KEEP_SCREEN_ON');
-  check('before that the screen may go to sleep', !flagsBefore.includes('KEEP_SCREEN_ON'), flagsBefore);
   check('the top bar says how far it is', await until(`/Making PDF \\d+ of 120/.test(document.querySelector('[data-top-bar-status]')?.textContent)`, 60000), await inPage(`document.querySelector('[data-top-bar-status]')?.textContent`));
   check('and the screen is kept on meanwhile (StayAwakePlugin.kt)', staysOn());
   takePicture('making-a-pdf');
@@ -563,8 +561,11 @@ async function tryALongBook() {
   const words = await inPage(`window.longBookSaid`);
   check('a book of 120 pages is made into a PDF', words === '“Made up long.pdf” is in your Downloads folder.', `${words} after ${Math.round((Date.now() - began) / 1000)} s`);
   await wait(1000);
-  // (photos from before may still be being cleaned, and the line then speaks of them)
-  check('once it is made the screen may go to sleep again, and the line says no more of it', !staysOn() && await inPage(`!document.querySelector('[data-top-bar-status]').textContent.includes('Making PDF')`), `${await inPage(`document.querySelector('[data-top-bar-status]').textContent`)}; ${flags()}`);
+  check('once it is made the line says no more of it', await inPage(`!document.querySelector('[data-top-bar-status]').textContent.includes('Making PDF')`));
+  // (photos from before may still be being cleaned, and the screen stays on for those too)
+  const allDone = await until(`!document.querySelector('[data-top-bar-status] .bar-work-running')`, 400000);
+  await wait(1000);
+  check('with nothing left to do the screen may go to sleep again', allDone && !staysOn(), flags());
   const file = "'/sdcard/Download/Made up long.pdf'";
   const size = Number(adb(`shell "stat -c %s ${file}"`)), ending = adb(`shell "tail -c 40 ${file}"`), beginning = adb(`shell "head -c 4000 ${file} | strings"`);
   const table = Number(ending.match(/startxref\s+(\d+)\s+%%EOF/)?.[1]);

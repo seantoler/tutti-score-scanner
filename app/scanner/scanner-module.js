@@ -106,14 +106,24 @@ export function mountScanner(root, host) {
   let shownMaker = null;
 
   const cleaner = createCleaner(host);
-  const pdfWork = createPdfWork(host);
+  const pdfWork = createPdfWork();
   // (a PDF first: someone is waiting for it)
   function showWork() {
     const pieceId = shown && shown.pieceId;
     if (host.showWork) host.showWork([...pdfWork.entries(pieceId), ...workEntries(cleaner.status(), pieceId)]);
   }
-  cleaner.subscribe(showWork);
-  pdfWork.subscribe(showWork);
+  // The device's screen stays on while there is work to wait for: a phone that goes to sleep slows the app down or stops it.
+  let awake = false;
+  function keepAwake() {
+    const busy = pdfWork.isBusy() || cleaner.status().some((item) => item.kind === 'running');
+    if (busy === awake || !host.stayAwake) return;
+    awake = busy;
+    host.stayAwake(busy).catch((error) => console.error('The screen can’t be kept on:', error));
+  }
+  for (const work of [cleaner, pdfWork]) {
+    work.subscribe(showWork);
+    work.subscribe(keepAwake);
+  }
 
   root.classList.add('score-scanner');
   root.dataset.scannerHost = host.name || 'unnamed';
@@ -154,6 +164,7 @@ export function mountScanner(root, host) {
       if (host.showBack) host.showBack(null);
       cleaner.stop();
       if (host.showWork) host.showWork([]);
+      if (awake) host.stayAwake(false).catch(() => {});
       if (screenListeners) screenListeners.abort();
       moduleListeners.abort();
       root.replaceChildren();

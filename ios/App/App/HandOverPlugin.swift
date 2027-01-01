@@ -78,8 +78,19 @@ final class HandOverPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     }
 }
 
-/// Keeps the screen on while the app works on something long, such as the PDF of a whole book: an iPhone or iPad that goes
-/// to sleep stops the app. (As StayAwakePlugin.kt on Android.)
+/// Who needs the screen to stay on: the camera, the sending of files, the work the scanner is doing. It may go to sleep once
+/// none of them does, so that one ending doesn't put it to sleep under another. Used on the main thread only.
+enum ScreenAwake {
+    private static var reasons = Set<String>()
+
+    static func keep(for reason: String, on: Bool) {
+        if on { reasons.insert(reason) } else { reasons.remove(reason) }
+        UIApplication.shared.isIdleTimerDisabled = !reasons.isEmpty
+    }
+}
+
+/// Keeps the screen on while pages are cleaned or a PDF is made: an iPhone or iPad that goes to sleep stops the app.
+/// (As StayAwakePlugin.kt on Android.)
 @objc(StayAwakePlugin)
 final class StayAwakePlugin: CAPPlugin, CAPBridgedPlugin {
     let identifier = "StayAwakePlugin"
@@ -90,7 +101,7 @@ final class StayAwakePlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func set(_ call: CAPPluginCall) {
         let keepOn = call.getBool("on", false)
         DispatchQueue.main.async {
-            UIApplication.shared.isIdleTimerDisabled = keepOn
+            ScreenAwake.keep(for: "work", on: keepOn)
             call.resolve()
         }
     }

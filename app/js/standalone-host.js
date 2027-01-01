@@ -1076,7 +1076,7 @@ function drawLine(line, entries) {
   if (hadFocus) line.querySelector('.bar-work-link')?.focus();
 }
 
-// Keeps the screen on while a long PDF is made: the phone's own side does it in the native apps (StayAwakePlugin), the
+// Keeps the screen on while pages are cleaned or a PDF is made: the phone's own side does it in the native apps (StayAwakePlugin), the
 // browser's wake lock elsewhere, where there is one. (A browser lets go of it when the app is left; it is not asked for again.)
 let wakeLock = null;
 async function stayAwake(on) {

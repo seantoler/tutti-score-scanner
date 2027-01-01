@@ -502,6 +502,7 @@ class ScannerCameraPlugin : Plugin() {
         activity.runOnUiThread {
             closing = true
             holder?.visibility = View.INVISIBLE
+            holder?.keepScreenOn = false // (said outright: Android doesn't notice it by the view going away, and the screen never slept again)
             closeIfDone()
             call.resolve()
         }
@@ -526,6 +527,7 @@ class ScannerCameraPlugin : Plugin() {
         capture = null
         focusState = null
         val box = holder ?: return
+        box.keepScreenOn = false
         (box.parent as? ViewGroup)?.removeView(box)
         holder = null
         picture = null

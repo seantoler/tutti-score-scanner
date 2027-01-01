@@ -101,7 +101,7 @@
 //                        is then { roomForTwo }: true when the device has memory and cores enough to clean two photos at once,
 //                        and, for the test log, pace, clocks and warmth: how fast the device is at that moment (PhoneSpeed.kt). Without
 //                        it, or when it fails, the model runs in the cleaning worker.
-//   stayAwake(on)        → Promise. Optional: true keeps the device's screen from going to sleep (a long PDF is being made),
+//   stayAwake(on)        → Promise. Optional: true keeps the device's screen from going to sleep (pages are being cleaned, a PDF is being made),
 //                        false lets it again.
 //   showWork(entries)    the top bar's status line while pages are cleaned or a PDF is made; [] takes it away.
 //                        Each entry: { id, kind: 'running' | 'ended', words ("Cleaning 2 of 3"),

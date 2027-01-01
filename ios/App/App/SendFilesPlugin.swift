@@ -103,12 +103,12 @@ private final class SendFilesScreen: UIViewController, WKNavigationDelegate, WKU
     // (a long upload stops when the device goes to sleep)
     override func viewWillAppear(_ animated: Bool) {
         super.viewWillAppear(animated)
-        UIApplication.shared.isIdleTimerDisabled = true
+        ScreenAwake.keep(for: "sending", on: true)
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        UIApplication.shared.isIdleTimerDisabled = false
+        ScreenAwake.keep(for: "sending", on: false)
     }
 
     // Closing stops an upload that is still going, and the app can't tell whether one is: once the page has the file, it asks.

@@ -2,26 +2,22 @@
 //
 // A PDF goes on being made whatever screen is open, so this belongs to the whole module, not to the piece's page. The
 // top bar says "Making PDF 40 of 184" (scanner-module.js), and the piece's page keeps its Export button gray meanwhile.
-// A short piece is done before anyone could read that, so a PDF is only spoken of once it has taken a second. The
-// screen is kept from going to sleep for as long as a PDF is being made (the host's stayAwake): the app would stop with it.
+// A short piece is done before anyone could read that, so a PDF is only spoken of once it has taken a second.
 
 const SPOKEN_OF_AFTER = 1000;   // milliseconds
 
-export function createPdfWork(host = {}) {
+export function createPdfWork() {
   const underWay = new Map();    // piece's id → { title, done, total, stop, spokenOf }
   const listeners = new Set();
   const tell = () => { for (const listener of listeners) listener(); };
-  const stayAwake = (on) => {
-    if (host.stayAwake) Promise.resolve(host.stayAwake(on)).catch((error) => console.error('The screen can’t be kept on:', error));
-  };
 
   return {
     // A PDF has been asked for. done: the pages that were made already; stop() lets go of it.
     // Answers { step(done), end() }, to be told as it goes and once it is over, however it ended.
     start({ pieceId, title, done = 0, total, stop }) {
       const entry = { title, done, total, stop, spokenOf: false };
-      if (underWay.size === 0) stayAwake(true);
       underWay.set(pieceId, entry);
+      tell();
       const waiting = setTimeout(() => { entry.spokenOf = true; tell(); }, SPOKEN_OF_AFTER);
       return {
         step(pages) {
@@ -32,10 +28,14 @@ export function createPdfWork(host = {}) {
           clearTimeout(waiting);
           if (underWay.get(pieceId) !== entry) return;
           underWay.delete(pieceId);
-          if (underWay.size === 0) stayAwake(false);
           tell();
         },
       };
+    },
+
+    // Whether any PDF is being made, spoken of or not.
+    isBusy() {
+      return underWay.size > 0;
     },
 
     // Whether a piece's PDF is being made and spoken of.

@@ -1,4 +1,4 @@
-// StayAwakePlugin.kt: keeps the screen on while the app works on something long, such as the PDF of a whole book
+// StayAwakePlugin.kt: keeps the screen on while pages are cleaned or a PDF is made
 // (Dec 31, 2026). A phone that goes to sleep slows the app down or stops it, and a web view can't ask for this itself.
 
 package io.github.seantoler.tuttiscorescanner

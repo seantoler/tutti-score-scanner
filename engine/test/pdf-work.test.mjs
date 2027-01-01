@@ -5,11 +5,11 @@ import { createPdfWork } from '../../app/scanner/pdf-work.js';
 
 test('a long PDF is spoken of after a second, page by page, until it ends', (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] });
-  const awake = [], work = createPdfWork({ stayAwake: (on) => { awake.push(on); } });
+  const work = createPdfWork();
   let told = 0, stopped = 0;
   work.subscribe(() => { told += 1; });
   const mine = work.start({ pieceId: 'book one', title: 'Children’s Edition', done: 2, total: 184, stop: () => { stopped += 1; } });
-  assert.deepEqual(awake, [true], 'the screen stays on from the start');
+  assert.ok(work.isBusy(), 'the screen is to stay on from the start'); told = 0;
   mine.step(3);
   assert.deepEqual(work.entries('book one'), []); assert.equal(work.isMaking('book one'), false); assert.equal(told, 0, 'nothing is said at first');
 
@@ -25,17 +25,16 @@ test('a long PDF is spoken of after a second, page by page, until it ends', (con
   mine.step(184);
   assert.equal(work.entries()[0].words, 'Making PDF 184 of 184', 'never a page more than there are');
   mine.end(); mine.end();
-  assert.deepEqual(work.entries(), []); assert.deepEqual(awake, [true, false]);
+  assert.deepEqual(work.entries(), []); assert.equal(work.isBusy(), false);
 });
 
-test('a short PDF is never spoken of, and the screen may sleep only when the last one is done', (context) => {
+test('a short PDF is never spoken of, and there is work until the last one is done', (context) => {
   context.mock.timers.enable({ apis: ['setTimeout'] });
-  const awake = [], work = createPdfWork({ stayAwake: async (on) => { awake.push(on); } });
+  const work = createPdfWork();
   const first = work.start({ pieceId: 'a', title: 'A', total: 3, stop() {} }), second = work.start({ pieceId: 'b', title: 'B', total: 3, stop() {} });
   first.end();
-  assert.deepEqual(awake, [true]);
+  assert.equal(work.isBusy(), true);
   second.end();
   context.mock.timers.tick(5000);
-  assert.deepEqual(work.entries(), []); assert.deepEqual(awake, [true, false]);
-  createPdfWork().start({ pieceId: 'c', title: 'C', total: 1, stop() {} }).end();   // (a host without stayAwake)
+  assert.deepEqual(work.entries(), []); assert.equal(work.isBusy(), false);
 });
