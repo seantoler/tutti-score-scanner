@@ -88,6 +88,8 @@ function theAppIsGone() {
 
 async function openTheApp() {
   adb(`shell am start -W -n ${APP}/io.github.seantoler.tuttiscorescanner.MainActivity`);
+  const appNow = () => adb(`shell "pidof ${APP} || true"`).trim();
+  const begun = appNow();
   for (let tries = 0; tries < 40; tries += 1) {
     await wait(1000);
     try {
@@ -97,6 +99,13 @@ async function openTheApp() {
       if (!page) continue;
       socket = new WebSocket(page.webSocketDebuggerUrl);
       await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+      // A phone that has only just started up can draw the app anew a moment after it opened, and the door to the first page
+      // closes (twice on Dec 31, 2026, the app itself running on): so the page has to stay for a while first.
+      let closed = false;
+      socket.addEventListener('close', () => { closed = true; });
+      await wait(4000);
+      if (begun && appNow() !== begun) theAppIsGone();
+      if (closed) { console.log('(the page was drawn anew just after the app opened; connecting again)'); continue; }
       socket.addEventListener('close', theAppIsGone);
       const browser = (await (await fetch(`http://127.0.0.1:${DOOR}/json/version`)).json()).Browser;
       console.log(`Android ${adb('shell getprop ro.build.version.release').trim()}, web view ${browser}`);
