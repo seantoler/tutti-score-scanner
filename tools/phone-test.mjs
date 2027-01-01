@@ -117,6 +117,21 @@ async function openTheApp() {
   throw new Error('The app never opened its page.');
 }
 
+// Whether the app keeps the screen on, as Android describes its window (the flags are on the line with fl=). This test looks into
+// the app through the web view's door for developers, and a web view keeps the screen on by itself while that door is open
+// (found Dec 31, 2026). So the door is closed for a moment; the page runs on meanwhile.
+async function keepsTheScreenOn() {
+  const { url } = socket;
+  socket.removeEventListener('close', theAppIsGone);
+  socket.close();
+  await wait(2000);
+  const windows = adb('shell dumpsys window windows').split(/(?=Window #)/).filter((part) => part.slice(0, 200).includes(`${APP}/`));
+  socket = new WebSocket(url);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('The door to the page didn’t open again.')); });
+  socket.addEventListener('close', theAppIsGone);
+  return windows.some((part) => /^.*fl=.*KEEP_SCREEN_ON/m.test(part));
+}
+
 // Taps the middle of something on the page with a real touch.
 async function tap(selector, holdFor = 0) {
   const [x, y, ratio] = await inPage(`(() => { const box = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2, devicePixelRatio]; })()`);
@@ -226,10 +241,10 @@ async function tryTwoPages() {
 
 async function tryTheCamera() {
   adb(`shell pm grant ${APP} android.permission.CAMERA`);
-  check('before the camera the screen may go to sleep', !staysOn(), windowFlags());
+  check('before the camera the screen may go to sleep', !await keepsTheScreenOn());
   await inPage(`document.querySelector('.scanner-bottom-bar .scanner-pill').click()`);
   check('the camera opens', await openTheCamera());
-  check('and the screen is kept on while it is open', staysOn(), windowFlags());
+  check('and the screen is kept on while it is open', await keepsTheScreenOn());
   // (the emulated camera shows a room without a page: Auto has nothing to take, and says what it is looking for)
   check('Auto is on, and the camera says that it is looking for a page', await until(`document.querySelector('.scanner-camera-auto').getAttribute('aria-label') === 'Auto: on' && document.querySelector('.scanner-camera-message').textContent === 'Looking for the page…'`, 30000),
     await inPage(`document.querySelector('.scanner-camera-auto').getAttribute('aria-label') + ' / ' + document.querySelector('.scanner-camera-message').textContent`));
@@ -543,12 +558,6 @@ const LONG_BOOK = `(async () => {
   database.close();
   return true;
 })()`;
-// What Android says of the app's own window: its flags are on the line with fl=.
-function windowFlags() {
-  const windows = adb('shell dumpsys window windows').split(/(?=Window #)/).filter((part) => part.slice(0, 200).includes(`${APP}/`));
-  return windows.map((part) => part.match(/^.*fl=.*$/m)?.[0].trim() || 'no flags').join(' | ');
-}
-const staysOn = () => windowFlags().includes('KEEP_SCREEN_ON');
 async function tryALongBook() {
   await inPage(LONG_BOOK);
   await inPage(`location.hash = '#/piece/made-up-long'`);
@@ -559,7 +568,7 @@ async function tryALongBook() {
   const began = Date.now();
   await inPage(`[...document.querySelectorAll('.scanner-export-menu .menu-item')].find((entry) => entry.textContent === 'Download PDF').click()`);
   check('the top bar says how far it is', await until(`/Making PDF \\d+ of 120/.test(document.querySelector('[data-top-bar-status]')?.textContent)`, 60000), await inPage(`document.querySelector('[data-top-bar-status]')?.textContent`));
-  check('and the screen is kept on meanwhile (StayAwakePlugin.kt)', staysOn());
+  check('and the screen is kept on meanwhile (StayAwakePlugin.kt)', await keepsTheScreenOn());
   takePicture('making-a-pdf');
   // (a message fades, so what it said is kept; the one about the photos may still be there)
   await until(`Boolean(window.longBookSaid = [...document.querySelectorAll('.toast-success, .toast-error')].map((toast) => toast.textContent).find((words) => /Made up long|couldn’t/.test(words)))`, 600000);
@@ -570,7 +579,7 @@ async function tryALongBook() {
   // (photos from before may still be being cleaned, and the screen stays on for those too)
   const allDone = await until(`!document.querySelector('[data-top-bar-status] .bar-work-running')`, 400000);
   await wait(1000);
-  check('with nothing left to do the screen may go to sleep again', allDone && !staysOn(), windowFlags());
+  check('with nothing left to do the screen may go to sleep again', allDone && !await keepsTheScreenOn());
   const file = "'/sdcard/Download/Made up long.pdf'";
   const size = Number(adb(`shell "stat -c %s ${file}"`)), ending = adb(`shell "tail -c 40 ${file}"`), beginning = adb(`shell "head -c 4000 ${file} | strings"`);
   const table = Number(ending.match(/startxref\s+(\d+)\s+%%EOF/)?.[1]);
