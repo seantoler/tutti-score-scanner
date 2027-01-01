@@ -18,20 +18,20 @@
     "checks": "npm run lint; npm run typecheck; npm run unused; npm run duplicates"
   },
   "dependencies": {
-    "@capacitor/android": "^9.2.0",
-    "@capacitor/app": "^9.0.2",
-    "@capacitor/core": "^9.2.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/app": "^9.0.3",
+    "@capacitor/core": "^9.2.1",
     "@capacitor/filesystem": "^9.0.0",
     "@capacitor/ios": "^9.2.1",
-    "@capacitor/share": "^9.0.2"
+    "@capacitor/share": "^9.0.3"
   },
   "devDependencies": {
-    "@capacitor/cli": "^9.2.0",
+    "@capacitor/cli": "^9.2.1",
     "@eslint/js": "^10.0.1",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
-    "jscpd": "^5.4.4",
-    "knip": "^6.57.0",
+    "jscpd": "^5.5.0",
+    "knip": "^6.59.0",
     "typescript": "^7.1.2"
   }
 }
