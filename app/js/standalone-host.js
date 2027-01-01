@@ -160,6 +160,10 @@ const inNativeApp = Boolean(capacitor && typeof capacitor.isNativePlatform === '
 const inAndroidApp = inNativeApp && capacitor.getPlatform() === 'android';
 const inAppleApp = inNativeApp && capacitor.getPlatform() === 'ios';
 
+// forScore is made for Apple's devices only, so elsewhere a PDF's details are written for MobileSheets until the person
+// chooses. (An iPad's browser says it is a Macintosh.)
+const onAppleDevice = inAppleApp || (typeof navigator !== 'undefined' && /iPhone|iPad|Macintosh/.test(navigator.userAgent || ''));
+
 // Asks one of the native app's plugins to do something. The app has no build step, so it never
 // loads Capacitor's own JavaScript package; Capacitor's bridge, which the native app puts in
 // every page, takes the call straight to the plugin (nativePromise).
@@ -1013,6 +1017,7 @@ export function makeStandaloneHost() {
     ...(inNativeApp ? { flattenWith: flattenOnDevice } : {}),
     inNativeApp,
     savesTo: inAppleApp ? 'Files' : 'Downloads',
+    pdfReader: onAppleDevice ? 'forScore' : 'MobileSheets',
     about,
     exportPdf,
     savePhotos,

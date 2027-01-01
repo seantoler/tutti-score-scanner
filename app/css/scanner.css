@@ -1865,7 +1865,7 @@
   min-height: var(--scanner-bar-button);
 }
 
-/* Export's menu (Doop frames 3c, 3i and 3j): opens above the button. Each entry has an icon or a
+/* Export's menu (Doop frames 3c, 3i, 3j and 3k): opens above the button. Each entry has an icon or a
    check mark's place, and its words (in the viewer's ⋯, Undo the split has a quieter note under them).
    An entry there is nothing for is gray. */
 .scanner-export-button { anchor-name: --scanner-export; }
@@ -1928,6 +1928,25 @@
   border: 0;
   border-top: 1px solid var(--color-divider);
   margin: var(--space-tiny) 0;
+}
+
+/* On a phone held sideways the menu is too tall for the window, and what lies past its edge looked as if it weren't
+   there: what the PDF is to be and the ways out stand side by side instead, a line between them. */
+@media (orientation: landscape) and (min-width: 35rem) and (max-height: 30rem) {
+  .score-scanner .scanner-export-menu {
+    width: calc(2 * var(--scanner-export-menu-width));
+  }
+
+  .score-scanner .scanner-export-menu:popover-open {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  }
+
+  .score-scanner .scanner-export-menu > .scanner-export-line {
+    border-top: 0;
+    border-left: 1px solid var(--color-divider);
+    margin: 0 var(--space-tiny);
+  }
 }
 
 /* + Add pages opens its menu above itself, at the window's foot. */

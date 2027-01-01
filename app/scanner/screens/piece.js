@@ -7,8 +7,9 @@
 // turns into its clean page as soon as it is done (cleaner.js tells this
 // screen). At the bottom: Export ▾ (greyed until every page is clean) and
 // + Add pages (Take photos or Choose from gallery). Export's menu is Doop
-// frames 3c, 3i and 3j: the kind of pages (Color or Black and white), which
-// stays chosen while the app is open, then Share PDF…, Download PDF, Download
+// frames 3c, 3i, 3j and 3k: the kind of pages (Color or Black and white), which
+// stays chosen while the app is open; the app the PDF's details are written for
+// (forScore or MobileSheets), which is kept for good; then Share PDF…, Download PDF, Download
 // photos and Print. What there is nothing for is gray (Sean, Dec 30, 2026).
 // (Color was called Grayscale until Dec 23, 2026, though it had kept printed color since Dec 19: a page with none comes out gray.)
 //
@@ -25,13 +26,17 @@
 import { element, button, icon } from '../dom.js';
 import { isWaiting } from '../cleaner.js';
 import { goTo } from '../router.js';
-import { exportFileName, shortFileName, composersOf, namesAsLine, removePage } from '../pieces.js';
+import { exportFileName, shortFileName, composersOf, namesAsLine, removePage, pdfProperties, PDF_READERS } from '../pieces.js';
+import { recall, remember } from '../remembered.js';
 import { zipOf } from '../zip.js';
 import { testLog } from '../test-log.js';
 
 // The kind of pages last chosen in Export's menu, kept while the app is open
 // (Settings, step 8, will keep it for good).
 let exportMode = 'color';
+
+// The app the PDF's details are written for, once it is known what was chosen last (remembered.js).
+let pdfReader = null;
 
 // The PDF's name: Title (Key) - Work - Book (pieces.js says the rule).
 function fileNameFor(piece) {
@@ -141,20 +146,33 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   }
   function menuList(...entries) {
     const list = element('ul', 'menu-list');
+    list.setAttribute('role', 'presentation');
     for (const entry of entries) { const row = element('li'); row.append(entry); list.append(row); }
     return list;
+  }
+  // Entries of which one is chosen, under their heading.
+  function choiceOf(heading, ...entries) {
+    const part = element('div');
+    part.setAttribute('role', 'group');
+    part.setAttribute('aria-label', heading);
+    const words = element('p', 'scanner-export-heading', heading);
+    words.setAttribute('aria-hidden', 'true');
+    part.append(words, menuList(...entries));
+    return part;
   }
   const toFiles = host.savesTo === 'Files';
   const colorEntry = exportEntry(element('span', 'scanner-export-check'), 'Color', 'menuitemradio');
   const blackEntry = exportEntry(element('span', 'scanner-export-check'), 'Black and white', 'menuitemradio');
+  const readerEntries = PDF_READERS.map((reader) => [exportEntry(element('span', 'scanner-export-check'), reader, 'menuitemradio'), reader]);
   const shareEntry = exportEntry(icon('share'), 'Share PDF…');
   const saveEntry = exportEntry(icon('download'), toFiles ? 'Save to Files' : 'Download PDF');
   const photosEntry = exportEntry(icon('image'), toFiles ? 'Save photos…' : 'Download photos');
   const printEntry = exportEntry(icon('print'), 'Print');
-  exportMenu.append(
-    element('p', 'scanner-export-heading', 'Pages'), menuList(colorEntry, blackEntry),
-    element('hr', 'scanner-export-line'), menuList(shareEntry, saveEntry, photosEntry, printEntry),
-  );
+  // What the PDF is to be, then the ways out: one above the other, or side by side on a phone held sideways (scanner.css).
+  const choices = element('div', 'scanner-export-part'), waysOut = element('div', 'scanner-export-part');
+  choices.append(choiceOf('Pages', colorEntry, blackEntry), element('hr', 'scanner-export-line'), choiceOf('Details for', ...readerEntries.map(([entry]) => entry)));
+  waysOut.append(menuList(shareEntry, saveEntry, photosEntry, printEntry));
+  exportMenu.append(choices, element('hr', 'scanner-export-line'), waysOut);
 
   // The piece's photos, each once: the two pages of an open book share one.
   const photoKeys = () => [...new Set(((piece && piece.pages) || []).map((page) => page.photoKey).filter(Boolean))];
@@ -189,7 +207,7 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     // (a native app says a moment later whether it is a test build: the entry waits hidden until then)
     testPart.hidden = Boolean(host.inNativeApp);
     if (host.inNativeApp && host.about) host.about().then(({ testBuild }) => { testPart.hidden = !testBuild; }).catch(() => {});
-    exportMenu.append(testPart);
+    waysOut.append(testPart);
   }
   testEntry.addEventListener('click', async () => {
     if (isGray(testEntry)) return;
@@ -250,13 +268,21 @@ export function pieceScreen({ host, address, signal, cleaner }) {
     for (const entry of [photosEntry, testEntry]) entry.setAttribute('aria-disabled', String(noPhotos));
     return { pdf: !noPdf };
   }
-  function showExportMode() {
-    for (const [entry, mode] of [[colorEntry, 'color'], [blackEntry, 'bw']]) {
-      entry.setAttribute('aria-checked', String(exportMode === mode));
-      entry.firstChild.textContent = exportMode === mode ? '✓' : '';
+  const readerNow = () => pdfReader || host.pdfReader || PDF_READERS[0];
+  function showExportChoices() {
+    const chosen = [[colorEntry, exportMode === 'color'], [blackEntry, exportMode === 'bw'], ...readerEntries.map(([entry, reader]) => [entry, reader === readerNow()])];
+    for (const [entry, isChosen] of chosen) {
+      entry.setAttribute('aria-checked', String(isChosen));
+      entry.firstChild.textContent = isChosen ? '✓' : '';
     }
   }
-  showExportMode();
+  showExportChoices();
+  if (!pdfReader) {
+    recall(host, 'pdfReader', null).then((kept) => {
+      if (!pdfReader && PDF_READERS.includes(kept)) pdfReader = kept;
+      showExportChoices();
+    });
+  }
   const addPages = element('button', 'button-quiet scanner-pill scanner-add-pages', '+ Add pages');
   addPages.type = 'button';
   addPages.setAttribute('popovertarget', 'scanner-add-pages-menu');
@@ -755,9 +781,11 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   // out is tapped (a phone only lets the Share menu open shortly after a tap).
   const madePdfs = new Map();
   function pdfFor(mode) {
-    const key = `${mode}:${(piece.pages || []).map((page) => page.cleanKey).join(',')}`;
+    const reader = readerNow();
+    // (the details too: a title changed on this screen belongs in the PDF)
+    const key = JSON.stringify([mode, (piece.pages || []).map((page) => page.cleanKey), pdfProperties(piece, reader)]);
     if (!madePdfs.has(key)) {
-      const making = cleaner.makePdf(piece, mode);
+      const making = cleaner.makePdf(piece, mode, { reader });
       making.catch(() => madePdfs.delete(key));
       madePdfs.set(key, making);
     }
@@ -795,12 +823,19 @@ export function pieceScreen({ host, address, signal, cleaner }) {
   for (const [entry, way] of [[shareEntry, 'share'], [saveEntry, 'save'], [printEntry, 'print']]) {
     entry.addEventListener('click', () => { if (!isGray(entry)) exportBy(way); }, { signal });
   }
-  // Choosing the kind of pages leaves the menu open, and starts on that PDF.
+  // Choosing the kind of pages, or the app the details are for, leaves the menu open, and starts on that PDF.
+  function chosen() {
+    showExportChoices();
+    if (showWhatThereIs().pdf) pdfFor(exportMode).catch(() => {});
+  }
   for (const [entry, mode] of [[colorEntry, 'color'], [blackEntry, 'bw']]) {
+    entry.addEventListener('click', () => { exportMode = mode; chosen(); }, { signal });
+  }
+  for (const [entry, reader] of readerEntries) {
     entry.addEventListener('click', () => {
-      exportMode = mode;
-      showExportMode();
-      if (showWhatThereIs().pdf) pdfFor(exportMode).catch(() => {});
+      pdfReader = reader;
+      remember(host, 'pdfReader', reader);
+      chosen();
     }, { signal });
   }
 

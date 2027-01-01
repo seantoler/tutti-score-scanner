@@ -510,6 +510,8 @@ async function tryDownloadingPhotos() {
   await wait(1000);
   await tap('.scanner-export-button');
   await wait(1000);
+  const marked = `[...document.querySelectorAll('.scanner-export-menu [aria-checked="true"]')].map((entry) => entry.textContent).join(' ')`;
+  check('on Android the details are for MobileSheets until something else is chosen', await inPage(marked) === '✓Color ✓MobileSheets', await inPage(marked));
   takePicture('export-menu');
   await inPage(`[...document.querySelectorAll('.scanner-export-menu .menu-item')].find((entry) => entry.textContent === 'Download photos').click()`);
   check('Download photos says where they are', await until(`document.querySelector('.toast-success')?.textContent === '2 photos are in your Downloads folder.'`, 30000));

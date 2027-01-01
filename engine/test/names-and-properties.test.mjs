@@ -72,6 +72,20 @@ test('the piece\'s details go where forScore and MobileSheets look for them', ()
   assert.deepEqual(bare.codes, []);
 });
 
+test('for MobileSheets the composers are parted by a semicolon, and forScore\'s key codes are left out', async () => {
+  const piece = { title: 'Maybe', composers: ['Benj Pasek', 'Sammy Davis, Jr.'], genres: ['Pop'], work: 'Annie', key: 'Bb major', instruments: ['Voice'] };
+  const properties = pdfProperties(piece, 'MobileSheets');
+  assert.deepEqual(properties.authors, ['Benj Pasek', 'Sammy Davis, Jr.'], 'a comma parts nothing there, so it stays');
+  assert.deepEqual(properties.codes, []);
+  assert.equal(properties.custom.Key, 'Bb');
+  const image = { data: new Uint8Array([120, 156, 99, 0, 0, 0, 1, 0, 1]), w: 1, h: 1, bpc: 8 };
+  const file = new TextDecoder('latin1').decode(await buildPdf([image], 9, 12, properties));
+  assert.match(file, /\/Author \(Benj Pasek;Sammy Davis, Jr\.\)/, 'no space after the semicolon: MobileSheets keeps it in the name');
+  assert.match(file, /\/Keywords \(Annie, Voice\)/);
+  assert.deepEqual(pdfProperties(piece), pdfProperties(piece, 'forScore'), 'forScore when nothing is said');
+  assert.deepEqual(pdfProperties(piece).codes, ['keysf:-2', 'keymi:0']);
+});
+
 test('the PDF carries the details twice: as its document properties and as XML', async () => {
   const properties = pdfProperties({
     title: 'Étude (1)', composers: ['Noel Regney', 'Gloria Shayne'], genres: ['R&B', 'Études'], work: 'Annie', key: 'F minor', bookPages: '4',
