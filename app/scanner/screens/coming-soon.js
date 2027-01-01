@@ -6,14 +6,14 @@
 
 import { element } from '../dom.js';
 
-const NAMES = {
-  new: 'New piece',
-  piece: 'The piece\'s page',
-};
+const NAMES = new Map([
+  ['new', 'New piece'],
+  ['piece', 'The piece\'s page'],
+]);
 
 export function comingSoonScreen({ address }) {
   const root = element('div', 'scanner-coming-soon');
-  const name = NAMES[address.screen] || 'This screen';
+  const name = NAMES.get(address.screen) || 'This screen';
   root.append(
     element('h1', '', name),
     element('p', 'muted', 'This screen is designed and is built in the next step.'),
