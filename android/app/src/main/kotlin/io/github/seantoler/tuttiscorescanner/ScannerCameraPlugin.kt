@@ -144,6 +144,7 @@ class ScannerCameraPlugin : Plugin() {
             heldSaid = -1
             capture?.let { heldThisWay(it.targetRotation) }
             still.visibility = View.VISIBLE
+            ScreenAwake.keep(activity, AWAKE_FOR, true)
             put(call)
             return call.resolve(facts())
         }
@@ -165,13 +166,13 @@ class ScannerCameraPlugin : Plugin() {
         }
         val outline = readOutline(call.getObject("outline"))
         val box = FrameLayout(context).apply {
-            keepScreenOn = true
             addView(view, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             if (outline != null) addView(outline, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
             if (level.works) addView(level, FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
         }
         holder = box
         picture = view
+        ScreenAwake.keep(activity, AWAKE_FOR, true)
         val page = bridge.webView
         (page.parent as ViewGroup).addView(box, 0, ViewGroup.LayoutParams(1, 1))
         val stood = screenTurn()
@@ -502,7 +503,7 @@ class ScannerCameraPlugin : Plugin() {
         activity.runOnUiThread {
             closing = true
             holder?.visibility = View.INVISIBLE
-            holder?.keepScreenOn = false // (said outright: Android doesn't notice it by the view going away, and the screen never slept again)
+            ScreenAwake.keep(activity, AWAKE_FOR, false)
             closeIfDone()
             call.resolve()
         }
@@ -527,7 +528,7 @@ class ScannerCameraPlugin : Plugin() {
         capture = null
         focusState = null
         val box = holder ?: return
-        box.keepScreenOn = false
+        ScreenAwake.keep(activity, AWAKE_FOR, false)
         (box.parent as? ViewGroup)?.removeView(box)
         holder = null
         picture = null
@@ -543,6 +544,7 @@ class ScannerCameraPlugin : Plugin() {
 
     private companion object {
         const val TAG = "ScannerCamera"
+        const val AWAKE_FOR = "camera"
         /** PageLooker's answers (AutoShutter's, then its own two), as the page hears them. */
         val WAITS_FOR = listOf("looking", "taken", "cut", "far", "dark", "moving", "focusing", "ready", "fold", "sideways")
         /** The lens has stopped without finding a focus. */

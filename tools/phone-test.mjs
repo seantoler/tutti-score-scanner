@@ -226,8 +226,10 @@ async function tryTwoPages() {
 
 async function tryTheCamera() {
   adb(`shell pm grant ${APP} android.permission.CAMERA`);
+  check('before the camera the screen may go to sleep', !staysOn(), windowFlags());
   await inPage(`document.querySelector('.scanner-bottom-bar .scanner-pill').click()`);
   check('the camera opens', await openTheCamera());
+  check('and the screen is kept on while it is open', staysOn(), windowFlags());
   // (the emulated camera shows a room without a page: Auto has nothing to take, and says what it is looking for)
   check('Auto is on, and the camera says that it is looking for a page', await until(`document.querySelector('.scanner-camera-auto').getAttribute('aria-label') === 'Auto: on' && document.querySelector('.scanner-camera-message').textContent === 'Looking for the page…'`, 30000),
     await inPage(`document.querySelector('.scanner-camera-auto').getAttribute('aria-label') + ' / ' + document.querySelector('.scanner-camera-message').textContent`));
@@ -541,9 +543,13 @@ const LONG_BOOK = `(async () => {
   database.close();
   return true;
 })()`;
+// What Android says of the app's own window: its flags are on the line with fl=.
+function windowFlags() {
+  const windows = adb('shell dumpsys window windows').split(/(?=Window #)/).filter((part) => part.slice(0, 200).includes(`${APP}/`));
+  return windows.map((part) => part.match(/^.*fl=.*$/m)?.[0].trim() || 'no flags').join(' | ');
+}
+const staysOn = () => windowFlags().includes('KEEP_SCREEN_ON');
 async function tryALongBook() {
-  // (the app's own window, as Android describes it: its flags are on the line with fl=)
-  const flags = () => adb('shell dumpsys window windows').split(/(?=Window #)/).filter((part) => part.slice(0, 200).includes(`${APP}/`)).map((part) => part.match(/^.*fl=.*$/m)?.[0].trim() || 'no flags').join(' | ');
   await inPage(LONG_BOOK);
   await inPage(`location.hash = '#/piece/made-up-long'`);
   await until(`document.querySelectorAll('.scanner-page-tile').length === 120`);
@@ -552,7 +558,6 @@ async function tryALongBook() {
   await wait(1000);
   const began = Date.now();
   await inPage(`[...document.querySelectorAll('.scanner-export-menu .menu-item')].find((entry) => entry.textContent === 'Download PDF').click()`);
-  const staysOn = () => flags().includes('KEEP_SCREEN_ON');
   check('the top bar says how far it is', await until(`/Making PDF \\d+ of 120/.test(document.querySelector('[data-top-bar-status]')?.textContent)`, 60000), await inPage(`document.querySelector('[data-top-bar-status]')?.textContent`));
   check('and the screen is kept on meanwhile (StayAwakePlugin.kt)', staysOn());
   takePicture('making-a-pdf');
@@ -565,7 +570,7 @@ async function tryALongBook() {
   // (photos from before may still be being cleaned, and the screen stays on for those too)
   const allDone = await until(`!document.querySelector('[data-top-bar-status] .bar-work-running')`, 400000);
   await wait(1000);
-  check('with nothing left to do the screen may go to sleep again', allDone && !staysOn(), flags());
+  check('with nothing left to do the screen may go to sleep again', allDone && !staysOn(), windowFlags());
   const file = "'/sdcard/Download/Made up long.pdf'";
   const size = Number(adb(`shell "stat -c %s ${file}"`)), ending = adb(`shell "tail -c 40 ${file}"`), beginning = adb(`shell "head -c 4000 ${file} | strings"`);
   const table = Number(ending.match(/startxref\s+(\d+)\s+%%EOF/)?.[1]);
