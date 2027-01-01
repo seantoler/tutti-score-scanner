@@ -533,15 +533,19 @@ const LONG_BOOK = `(async () => {
   return true;
 })()`;
 async function tryALongBook() {
+  // (the app's own window, as Android describes it: its flags are on the line with fl=)
+  const flags = () => adb('shell dumpsys window windows').split(/(?=Window #)/).filter((part) => part.slice(0, 200).includes(`${APP}/`)).map((part) => part.match(/^.*fl=.*$/m)?.[0].trim() || 'no flags').join(' | ');
   await inPage(LONG_BOOK);
   await inPage(`location.hash = '#/piece/made-up-long'`);
+  const flagsBefore = flags();
   await until(`document.querySelectorAll('.scanner-page-tile').length === 120`);
   await wait(1000);
   await tap('.scanner-export-button');
   await wait(1000);
   const began = Date.now();
   await inPage(`[...document.querySelectorAll('.scanner-export-menu .menu-item')].find((entry) => entry.textContent === 'Download PDF').click()`);
-  const staysOn = () => /fl=.*KEEP_SCREEN_ON/.test(adb('shell dumpsys window windows').split(/(?=Window #)/).find((part) => part.includes(`${APP}/`) && part.includes('fl=')) || '');
+  const staysOn = () => flags().includes('KEEP_SCREEN_ON');
+  check('before that the screen may go to sleep', !flagsBefore.includes('KEEP_SCREEN_ON'), flagsBefore);
   check('the top bar says how far it is', await until(`/Making PDF \\d+ of 120/.test(document.querySelector('[data-top-bar-status]')?.textContent)`, 60000), await inPage(`document.querySelector('[data-top-bar-status]')?.textContent`));
   check('and the screen is kept on meanwhile (StayAwakePlugin.kt)', staysOn());
   takePicture('making-a-pdf');
@@ -551,7 +555,7 @@ async function tryALongBook() {
   check('a book of 120 pages is made into a PDF', words === '“Made up long.pdf” is in your Downloads folder.', `${words} after ${Math.round((Date.now() - began) / 1000)} s`);
   await wait(1000);
   // (photos from before may still be being cleaned, and the line then speaks of them)
-  check('once it is made the screen may go to sleep again, and the line says no more of it', !staysOn() && await inPage(`!document.querySelector('[data-top-bar-status]').textContent.includes('Making PDF')`), await inPage(`document.querySelector('[data-top-bar-status]').textContent`));
+  check('once it is made the screen may go to sleep again, and the line says no more of it', !staysOn() && await inPage(`!document.querySelector('[data-top-bar-status]').textContent.includes('Making PDF')`), `${await inPage(`document.querySelector('[data-top-bar-status]').textContent`)}; ${flags()}`);
   const file = "'/sdcard/Download/Made up long.pdf'";
   const size = Number(adb(`shell "stat -c %s ${file}"`)), ending = adb(`shell "tail -c 40 ${file}"`), beginning = adb(`shell "head -c 4000 ${file} | strings"`);
   const table = Number(ending.match(/startxref\s+(\d+)\s+%%EOF/)?.[1]);

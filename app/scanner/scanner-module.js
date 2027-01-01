@@ -49,13 +49,6 @@ import { createCleaner } from './cleaner.js';
 import { createPdfWork } from './pdf-work.js';
 import { countOf } from './dom.js';
 
-// (a Map: an address such as #/constructor then finds nothing, not something every object has)
-const SCREENS = new Map([
-  ['library', libraryScreen],
-  ['new', newPieceScreen],
-  ['piece', pieceScreen],
-]);
-
 const KEEP_OPEN = 'Keep the app open until the pages are done.';
 
 // The cleaner's status in the words of the status line.
@@ -95,7 +88,10 @@ function screenFor(address) {
   if (address.screen === 'piece' && address.sub === 'details') return editDetailsScreen;
   if (address.screen === 'piece' && address.sub === 'view') return viewerScreen;
   if (address.screen === 'piece' && address.sub === 'edit') return editPageScreen;
-  return SCREENS.get(address.screen) || comingSoonScreen;
+  if (address.screen === 'piece') return pieceScreen;
+  if (address.screen === 'new') return newPieceScreen;
+  if (address.screen === 'library') return libraryScreen;
+  return comingSoonScreen;
 }
 
 export function mountScanner(root, host) {
