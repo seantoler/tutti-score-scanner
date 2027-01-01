@@ -155,7 +155,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         page.backgroundColor = .clear
         page.scrollView.backgroundColor = .clear
         put(call)
-        UIApplication.shared.isIdleTimerDisabled = true   // (the screen stays on)
+        ScreenAwake.keep(for: "camera", on: true)   // (the screen stays on)
         let looker = outline.map { _ in
             PageLooker(held: held) { [weak self, weak outline] look in
                 DispatchQueue.main.async { if let outline { self?.show(look, outline) } }
@@ -443,7 +443,7 @@ final class ScannerCameraPlugin: CAPPlugin, CAPBridgedPlugin {
         pretending?.invalidate()
         #endif
         stayUpright(false)
-        UIApplication.shared.isIdleTimerDisabled = false
+        ScreenAwake.keep(for: "camera", on: false)
         bridge?.webView?.backgroundColor = UIColor(named: "Ground")
         bridge?.webView?.scrollView.backgroundColor = UIColor(named: "Ground")
     }

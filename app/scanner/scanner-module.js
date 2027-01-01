@@ -26,11 +26,13 @@
 //   destroy  optional: lets go of what the screen holds (picture addresses)
 // signal is aborted when the screen goes, which removes its listeners.
 // cleaner is the module's one cleaning queue (cleaner.js): screens add
-// photos to it and follow its progress.
+// photos to it and follow its progress. pdfWork says which PDFs are being
+// made (pdf-work.js).
 //
 // While pages are cleaned, the module tells the host what to show in its
 // status line (host.showWork, optional): "Cleaning 2 of 3", which goes to
-// the piece, and on the piece's own page its panel (Doop frames 1c, 3, 3g).
+// the piece, and on the piece's own page its panel (Doop frames 1c, 3, 3g);
+// and while a PDF is made, "Making PDF 40 of 184" (frame 3l, pdf-work.js).
 
 import { checkHost } from './host-contract.js';
 import { readAddress, watchAddress } from './router.js';
@@ -44,13 +46,8 @@ import { editPageScreen } from './screens/edit-page.js';
 import { viewerScreen } from './screens/viewer.js';
 import { comingSoonScreen } from './screens/coming-soon.js';
 import { createCleaner } from './cleaner.js';
+import { createPdfWork } from './pdf-work.js';
 import { countOf } from './dom.js';
-
-const SCREENS = {
-  library: libraryScreen,
-  new: newPieceScreen,
-  piece: pieceScreen,
-};
 
 const KEEP_OPEN = 'Keep the app open until the pages are done.';
 
@@ -91,7 +88,10 @@ function screenFor(address) {
   if (address.screen === 'piece' && address.sub === 'details') return editDetailsScreen;
   if (address.screen === 'piece' && address.sub === 'view') return viewerScreen;
   if (address.screen === 'piece' && address.sub === 'edit') return editPageScreen;
-  return SCREENS[address.screen] || comingSoonScreen;
+  if (address.screen === 'piece') return pieceScreen;
+  if (address.screen === 'new') return newPieceScreen;
+  if (address.screen === 'library') return libraryScreen;
+  return comingSoonScreen;
 }
 
 export function mountScanner(root, host) {
@@ -106,10 +106,24 @@ export function mountScanner(root, host) {
   let shownMaker = null;
 
   const cleaner = createCleaner(host);
+  const pdfWork = createPdfWork();
+  // (a PDF first: someone is waiting for it)
   function showWork() {
-    if (host.showWork) host.showWork(workEntries(cleaner.status(), shown && shown.pieceId));
+    const pieceId = shown && shown.pieceId;
+    if (host.showWork) host.showWork([...pdfWork.entries(pieceId), ...workEntries(cleaner.status(), pieceId)]);
   }
-  cleaner.subscribe(showWork);
+  // The device's screen stays on while there is work to wait for: a phone that goes to sleep slows the app down or stops it.
+  let awake = false;
+  function keepAwake() {
+    const busy = pdfWork.isBusy() || cleaner.status().some((item) => item.kind === 'running');
+    if (busy === awake || !host.stayAwake) return;
+    awake = busy;
+    host.stayAwake(busy).catch((error) => console.error('The screen can’t be kept on:', error));
+  }
+  for (const work of [cleaner, pdfWork]) {
+    work.subscribe(showWork);
+    work.subscribe(keepAwake);
+  }
 
   root.classList.add('score-scanner');
   root.dataset.scannerHost = host.name || 'unnamed';
@@ -125,7 +139,7 @@ export function mountScanner(root, host) {
     if (screenListeners) screenListeners.abort();
     screenListeners = new AbortController();
     shownMaker = maker;
-    shown = maker({ host, address, signal: screenListeners.signal, cleaner });
+    shown = maker({ host, address, signal: screenListeners.signal, cleaner, pdfWork });
     if (host.showBack) {
       host.showBack(shown.back || null);
       root.replaceChildren(shown.root);
@@ -150,6 +164,7 @@ export function mountScanner(root, host) {
       if (host.showBack) host.showBack(null);
       cleaner.stop();
       if (host.showWork) host.showWork([]);
+      if (awake) host.stayAwake(false).catch(() => {});
       if (screenListeners) screenListeners.abort();
       moduleListeners.abort();
       root.replaceChildren();

@@ -19,6 +19,7 @@
 //     page has nearly the whole height and every button is on the screen; Back with something not saved asks first (edit-page.js);
 //   - Download photos puts a piece's photos in the phone's Downloads folder;
 //   - Download PDF of a book of 120 pages: the file is written page by page (newPdf in app/js/standalone-host.js) and is whole;
+//     meanwhile the top bar says how far it is and the screen stays on, until all work is done (StayAwakePlugin.kt);
 //   - Send test files opens the upload page and hands it the file (SendFilesPlugin.kt);
 //   - the flattening model runs on the phone itself (FlattenerPlugin.kt): loaded, shown a picture, and answers for it and its
 //     mirror image.
@@ -87,6 +88,8 @@ function theAppIsGone() {
 
 async function openTheApp() {
   adb(`shell am start -W -n ${APP}/io.github.seantoler.tuttiscorescanner.MainActivity`);
+  const appNow = () => adb(`shell "pidof ${APP} || true"`).trim();
+  const begun = appNow();
   for (let tries = 0; tries < 40; tries += 1) {
     await wait(1000);
     try {
@@ -96,6 +99,13 @@ async function openTheApp() {
       if (!page) continue;
       socket = new WebSocket(page.webSocketDebuggerUrl);
       await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+      // A phone that has only just started up can draw the app anew a moment after it opened, and the door to the first page
+      // closes (twice on Dec 31, 2026, the app itself running on): so the page has to stay for a while first.
+      let closed = false;
+      socket.addEventListener('close', () => { closed = true; });
+      await wait(4000);
+      if (begun && appNow() !== begun) theAppIsGone();
+      if (closed) { console.log('(the page was drawn anew just after the app opened; connecting again)'); continue; }
       socket.addEventListener('close', theAppIsGone);
       const browser = (await (await fetch(`http://127.0.0.1:${DOOR}/json/version`)).json()).Browser;
       console.log(`Android ${adb('shell getprop ro.build.version.release').trim()}, web view ${browser}`);
@@ -105,6 +115,21 @@ async function openTheApp() {
     }
   }
   throw new Error('The app never opened its page.');
+}
+
+// Whether the app keeps the screen on, as Android describes its window (the flags are on the line with fl=). This test looks into
+// the app through the web view's door for developers, and a web view keeps the screen on by itself while that door is open
+// (found Dec 31, 2026). So the door is closed for a moment; the page runs on meanwhile.
+async function keepsTheScreenOn() {
+  const { url } = socket;
+  socket.removeEventListener('close', theAppIsGone);
+  socket.close();
+  await wait(2000);
+  const windows = adb('shell dumpsys window windows').split(/(?=Window #)/).filter((part) => part.slice(0, 200).includes(`${APP}/`));
+  socket = new WebSocket(url);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = () => reject(new Error('The door to the page didn’t open again.')); });
+  socket.addEventListener('close', theAppIsGone);
+  return windows.some((part) => /^.*fl=.*KEEP_SCREEN_ON/m.test(part));
 }
 
 // Taps the middle of something on the page with a real touch.
@@ -216,8 +241,10 @@ async function tryTwoPages() {
 
 async function tryTheCamera() {
   adb(`shell pm grant ${APP} android.permission.CAMERA`);
+  check('before the camera the screen may go to sleep', !await keepsTheScreenOn());
   await inPage(`document.querySelector('.scanner-bottom-bar .scanner-pill').click()`);
   check('the camera opens', await openTheCamera());
+  check('and the screen is kept on while it is open', await keepsTheScreenOn());
   // (the emulated camera shows a room without a page: Auto has nothing to take, and says what it is looking for)
   check('Auto is on, and the camera says that it is looking for a page', await until(`document.querySelector('.scanner-camera-auto').getAttribute('aria-label') === 'Auto: on' && document.querySelector('.scanner-camera-message').textContent === 'Looking for the page…'`, 30000),
     await inPage(`document.querySelector('.scanner-camera-auto').getAttribute('aria-label') + ' / ' + document.querySelector('.scanner-camera-message').textContent`));
@@ -540,10 +567,19 @@ async function tryALongBook() {
   await wait(1000);
   const began = Date.now();
   await inPage(`[...document.querySelectorAll('.scanner-export-menu .menu-item')].find((entry) => entry.textContent === 'Download PDF').click()`);
+  check('the top bar says how far it is', await until(`/Making PDF \\d+ of 120/.test(document.querySelector('[data-top-bar-status]')?.textContent)`, 60000), await inPage(`document.querySelector('[data-top-bar-status]')?.textContent`));
+  check('and the screen is kept on meanwhile (StayAwakePlugin.kt)', await keepsTheScreenOn());
+  takePicture('making-a-pdf');
   // (a message fades, so what it said is kept; the one about the photos may still be there)
   await until(`Boolean(window.longBookSaid = [...document.querySelectorAll('.toast-success, .toast-error')].map((toast) => toast.textContent).find((words) => /Made up long|couldn’t/.test(words)))`, 600000);
   const words = await inPage(`window.longBookSaid`);
   check('a book of 120 pages is made into a PDF', words === '“Made up long.pdf” is in your Downloads folder.', `${words} after ${Math.round((Date.now() - began) / 1000)} s`);
+  await wait(1000);
+  check('once it is made the line says no more of it', await inPage(`!document.querySelector('[data-top-bar-status]').textContent.includes('Making PDF')`));
+  // (photos from before may still be being cleaned, and the screen stays on for those too)
+  const allDone = await until(`!document.querySelector('[data-top-bar-status] .bar-work-running')`, 400000);
+  await wait(1000);
+  check('with nothing left to do the screen may go to sleep again', allDone && !await keepsTheScreenOn());
   const file = "'/sdcard/Download/Made up long.pdf'";
   const size = Number(adb(`shell "stat -c %s ${file}"`)), ending = adb(`shell "tail -c 40 ${file}"`), beginning = adb(`shell "head -c 4000 ${file} | strings"`);
   const table = Number(ending.match(/startxref\s+(\d+)\s+%%EOF/)?.[1]);

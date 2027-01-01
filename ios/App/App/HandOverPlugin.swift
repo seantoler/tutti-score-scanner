@@ -78,6 +78,35 @@ final class HandOverPlugin: CAPPlugin, CAPBridgedPlugin, UIDocumentPickerDelegat
     }
 }
 
+/// Who needs the screen to stay on: the camera, the sending of files, the work the scanner is doing. It may go to sleep once
+/// none of them does, so that one ending doesn't put it to sleep under another. Used on the main thread only.
+enum ScreenAwake {
+    private static var reasons = Set<String>()
+
+    static func keep(for reason: String, on: Bool) {
+        if on { reasons.insert(reason) } else { reasons.remove(reason) }
+        UIApplication.shared.isIdleTimerDisabled = !reasons.isEmpty
+    }
+}
+
+/// Keeps the screen on while pages are cleaned or a PDF is made: an iPhone or iPad that goes to sleep stops the app.
+/// (As StayAwakePlugin.kt on Android.)
+@objc(StayAwakePlugin)
+final class StayAwakePlugin: CAPPlugin, CAPBridgedPlugin {
+    let identifier = "StayAwakePlugin"
+    let jsName = "StayAwake"
+    let pluginMethods: [CAPPluginMethod] = [CAPPluginMethod(name: "set", returnType: CAPPluginReturnPromise)]
+
+    /// on: true keeps the screen on, false lets it go to sleep again.
+    @objc func set(_ call: CAPPluginCall) {
+        let keepOn = call.getBool("on", false)
+        DispatchQueue.main.async {
+            ScreenAwake.keep(for: "work", on: keepOn)
+            call.resolve()
+        }
+    }
+}
+
 /// Whether this is a test build: one from Xcode or from TestFlight, not from the App Store.
 enum TestBuild {
     static var isOne: Bool {

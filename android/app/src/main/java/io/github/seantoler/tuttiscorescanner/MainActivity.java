@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ScannerCameraPlugin.class); // the app's own camera
         registerPlugin(FlattenerPlugin.class); // the page-flattening model, run by the phone itself
         registerPlugin(SendFilesPlugin.class); // "Send test files"
+        registerPlugin(StayAwakePlugin.class); // the screen stays on while there is work
         super.onCreate(savedInstanceState);
         // The test build is built for speed, as the real app is (build.gradle), but its web view can still be looked into:
         // GitHub's trial on an emulated phone (tools/phone-test.mjs) works through that door.
