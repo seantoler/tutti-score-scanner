@@ -2,7 +2,10 @@
 // camera's frames found, and says what is still in the way, in this order:
 //
 //   LOOKING   no page in view
-//   TAKEN     this page has its photo: it waits until another page lies there
+//   TAKEN     this page has its photo: it waits until another page lies there. A page on the move can't be compared, its print is
+//             blurred: it is the one with the photo until it has been out of view or was seen to be another. From then on it is
+//             asked for what any new page is, to come closer or to be held still (Sean, Jan 2, 2027: "Page 7 taken. Turn the
+//             page." stood over pages he had already turned to)
 //   CUT       a side of the page lies outside the picture
 //   FAR       the page doesn't fill the picture: it should reach across or down most of it (the corner marks, Doop frame 7j)
 //   DARK      too little light for a good photo
@@ -70,6 +73,7 @@ public final class AutoShutter {
     private float[] page;                                      // the page last seen: its cells as they are
     private float[][] taken;                                   // the print of the page last taken, as it is and turned a quarter, a half, three quarters
     private boolean locked, happened;
+    private boolean another;                                   // since the photo the page has been out of view, or was seen to be another one
 
     /** How far the wait has come, 0 to 1. At 1 the photo is taken. */
     public float filled() { return filled; }
@@ -98,6 +102,7 @@ public final class AutoShutter {
             there = false;
             fills = false;
             happened = true;
+            another = true;
             return waits(LOOKING);
         }
         there = true;
@@ -109,10 +114,10 @@ public final class AutoShutter {
         float speed = Math.max(then >= 0 && time - times[then] <= AGO + GONE ? speed(seen, outlines[then], time - times[then]) : 9, LENS * turning);
         boolean moves = speed > STILL;
         // (one that has its photo already isn't asked to come closer again)
-        if (!fills) return !locked ? holdsUp(FAR, time) : moves ? holdsUp(TAKEN, time) : waits(isTaken() ? TAKEN : FAR);
+        if (!fills) return locked && !moves ? waits(isTaken() ? TAKEN : FAR) : holdsUp(locked && !another ? TAKEN : FAR, time);
         if (paper(page) < DIM) return holdsUp(DARK, time);
-        // (a page in motion is not compared: its print is blurred; and it is taken for the one that has its photo until it lies still)
-        if (moves) return holdsUp(locked ? TAKEN : MOVING, time);
+        // (a page in motion is not compared: its print is blurred)
+        if (moves) return holdsUp(locked && !another ? TAKEN : MOVING, time);
         if (locked && isTaken()) return waits(TAKEN);
         if (!focused) return holdsUp(FOCUSING, time);
         if (!still) held = 0;
@@ -134,6 +139,7 @@ public final class AutoShutter {
         }
         locked = true;
         happened = false;
+        another = false;
         still = false;
         filled = 0;
     }
@@ -264,10 +270,11 @@ public final class AutoShutter {
     // --- The same page? --------------------------------------------------------------------------------
 
     private boolean isTaken() {
+        another = true;
         if (taken == null) return false;   // (no page was seen when the photo was taken: that something happened is all there is to go by)
         float[] now = print(page);
-        for (float[] turned : taken) if (alike(turned, now) >= ALIKE) return true;
-        return false;
+        for (int k = 0; k < 4 && another; k++) if (alike(taken[k], now) >= ALIKE) another = false;
+        return !another;
     }
 
     private static float[] turned(float[] cells) {

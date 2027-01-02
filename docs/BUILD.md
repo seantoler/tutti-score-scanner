@@ -272,6 +272,7 @@ Checked in Chromium at phone size with Sean's two new Unit 6 photos and a 103-le
 ## Auto in the Android, iPhone and iPad apps (Dec 25, 2026; native plan, phase 4)
 
 - **Hold the device over the page and wait.** The page fills with color from its foot up and the photo takes itself; "Page 3 taken. Turn the page." The Auto button stands where it does in the browser (beside the tip; on a wide screen in the side column), is on to begin with, and stays as it was last set.
+- **A page you have just turned to is asked for what it needs** (Jan 2, 2027): "Move closer" or "Hold still", no longer "Page 7 taken. Turn the page." That stays for the page that was photographed, until it has been out of view or was seen to be another. When a photo takes itself has not changed.
 - **Never the same page twice.** The app remembers the print of the page it took, also when the round button took it. A hand over the page, or the phone put down for a moment, doesn't set it off again.
 - **The round button always works**, whatever the message says. To take the same page again: the round button.
 - **The message stands at the picture's foot** in these apps, not in its middle: the level guide's crosses are there.
