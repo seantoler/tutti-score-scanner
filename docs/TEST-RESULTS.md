@@ -2208,6 +2208,34 @@ Both files are whole and open in forScore and MobileSheets. Stop works on the Pi
 
 **Pages that came out wrong.** All come out the same on the test computer from the same photos, and the photos themselves are good:
 
-- **"Tomorrow", p. 26 (iPad):** black smudges over the lower half. Most of its staves were not read (7 at first, none when read again, 4 dropped as no staves), and its staff lines were then measured far too pale (171, where the other pages have 75 to 128), so that the paper's shading counts as ink. Why they were not read is not known yet.
+- **"Tomorrow", p. 26 (iPad):** black smudges over the lower half. Most of its staves were not read (7 at first, none when read again, 4 dropped as no staves), and its staff lines were then measured far too pale (171, where the other pages have 75 to 128), so that the paper's shading counts as ink. The cause was found the same day: see the next part.
 - **P. 44 (Pixel 6), p. 62 (iPad), p. 40 (Pixel 6):** dark marks at the right edge, where fingers held the page at the fold: the fingers are erased, a rim beside them is not.
 - **Primer p. 12 (Pixel 6):** the colored picture is gone but for a few strokes. The photo was taken with the phone held sideways; on Dec 29 the page was whole.
+
+## Jan 2, 2027: the smudged pages of the iPad's long piece ("Tomorrow")
+
+**Cause.** The iPad sharpens its photos: every line of print has a bright rim. The engine takes the brightest places for the paper, so in dim light the real paper between two staff lines counts as a little dark, and passes for ink. The edges of that paper were then read as the lines: 12.9 px apart where the page's staff lines are 24.3. What was found was no staff, the real ones were not read, the staff lines were measured far too pale, and the paper's shading came out as black smudges. Photos from the Pixel 6 have no such rims.
+
+**Change.** `engine/src/line-gap.js` asks the page how far apart its staff lines are in a way that does not depend on what passes for ink: it goes by lines that are darker than the paper right beside them, and by the one distance they repeat at all over the page. When the staves found say something plainly different (more than a fifth), they are dropped and looked for again among those thin lines. `askGap: false` leaves it out, for comparing. It is only asked on pages from the flattening model, where the page is level enough.
+
+**Measured** on all 227 test photos here, from the Pixel 6, the iPad and a Samsung, each through the old and the new engine: **216 pages are the same byte for byte; 11 changed, all from the iPad's 53-page piece, and all 11 are better** (looked at side by side). On the test computer more of its pages went wrong than on the iPad itself, where it was p. 26 alone.
+
+| Photo | Line gap read, before | Now | Staves traced, before | Now |
+| --- | --- | --- | --- | --- |
+| 3 | 14.5 px | 19.7 px | 9 | 12 |
+| 5 | 15.0 px | 19.7 px | 13 | 12 |
+| 7 | 13.6 px | 24.8 px | 9 | 11 |
+| 9 | 12.1 px | 24.7 px | 9 | 11 |
+| 16 ("Tomorrow", p. 26) | 12.9 px | 24.3 px | 7 | 9 |
+| 17 | 13.9 px | 24.7 px | 11 | 8 |
+| 18 | 13.5 px | 24.7 px | 9 | 8 |
+| 19 | 12.8 px | 24.6 px | 13 | 7 |
+| 37 | 11.9 px | 19.7 px | 13 | 12 |
+| 41 | 14.6 px | 19.8 px | 9 | 12 |
+| 51 | 11.2 px | 19.7 px | 11 | 12 |
+
+The staves "traced" before were partly none (13 on a page of 12). On photos 3, 41 and 51 whole systems also stood crooked; they are straight now.
+
+Checks: `npm test` all pass (3 new in `line-gap.test.mjs`), `check` 10/10, `check:model` 12/12, `check:ruler` all 11 pages within the bar.
+
+Not changed by this: the dark marks where fingers held the page at the fold, and Primer p. 12's lost picture.

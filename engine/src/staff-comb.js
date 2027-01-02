@@ -25,8 +25,8 @@ const START = 0.75;       // a place to start from: this share of the five teeth
 const ON = 0.5;           // the comb is still on the staff
 const LOST = 5;           // this many readings in a row off the staff, and it has ended
 const BESIDE = 0.28;      // "just above and below" a line: this share of a line gap away
-const DARKER = 0.93;      // a line is darker than this share of the paper there
-const PAPER_AWAY = 7;     // pixels above and below a line's middle, where there is paper on any staff
+export const DARKER = 0.93;      // a line is darker than this share of the paper there
+export const PAPER_AWAY = 7;     // pixels above and below a line's middle, where there is paper on any staff
 const PRINTED_ALIKE = 0.35;   // a staff's middle line is at least this much as dark as its darkest
 const HARDLY_THERE = 0.1; // lines less than this much darker than the paper...
 const TOO_SMALL = 0.5;    // ...in less than this share of the page's line gap are no staff
@@ -64,7 +64,7 @@ const middleOf = values => values.sort((a, b) => a - b)[values.length >> 1];
  * page's usual line gap.
  * Returns its five lines as the fine pass has them, [{ x: [...], y: [...] }] from the top, or null where no staff shows. */
 export function readTogether(gray, junk, w, h, x, y, gap) {
-  const margin = Math.round(0.1 * h), mask = thinLines(gray, junk, w, h, Math.round(BESIDE * gap), Math.round(y - SEARCH * gap) - margin, Math.round(y + SEARCH * gap) + margin);
+  const margin = Math.round(0.1 * h), mask = thinLines(gray, junk, w, h, besideLine(gap), Math.round(y - SEARCH * gap) - margin, Math.round(y + SEARCH * gap) + margin);
   let best = null;
   for (const share of GAPS) for (const from of [x, x - 0.15 * w, x + 0.15 * w, x - 0.3 * w, x + 0.3 * w]) {
     const start = Math.round(from / STEP) * STEP, g = gap * share;
@@ -91,11 +91,15 @@ export function readTogether(gray, junk, w, h, x, y, gap) {
   return lines;
 }
 
-// 1 where the page is darker than just above and just below (by `beside` pixels), on the rows from top to bottom.
-function thinLines(gray, junk, w, h, beside, top, bottom) {
+/* How many pixels "just above and below" a staff line is, on a staff with this line gap. */
+export const besideLine = gap => Math.round(BESIDE * gap);
+
+// 1 where the page is darker than just above and just below (by `beside` pixels), on the rows from top to bottom: less than
+// `darker` of the brightness there.
+export function thinLines(gray, junk, w, h, beside, top, bottom, darker = DARKER) {
   const mask = new Uint8Array(w * h), up = beside * w;
   for (let i = Math.max(beside, top) * w, end = Math.min(h - beside, bottom) * w; i < end; i++) {
-    if (!junk[i] && gray[i] < DARKER * gray[i - up] && gray[i] < DARKER * gray[i + up]) mask[i] = 1;
+    if (!junk[i] && gray[i] < darker * gray[i - up] && gray[i] < darker * gray[i + up]) mask[i] = 1;
   }
   return mask;
 }
