@@ -2164,4 +2164,50 @@ One cleaned page of Christmas music, over and over, exported in Chrome on the te
 - 184 pages took 17 s both ways; the PDF is 124.8 MB in color and 33.8 MB in black and white.
 - The PDFs of both ways are the same byte for byte, but for the date: 10 and 184 pages from one page; five test photos (three of plain music, two Primer pages in color), in color, in black and white, and after a page was turned.
 - Squeezing: a page of plain music from 9.1 to 9.7 MB down to 0.55 to 0.68; two Primer pages with their color from 29.4 and 16.0 MB down to 4.3 and 2.7. It takes about 70 ms a page and saves about 30 in writing; cleaning took as long as before (26.4 and 27.4 s for three photos, 26.5 and 25.4 for two).
-- Not measured: time and memory on a real phone.
+- On real devices: see Jan 2, 2027, below. Memory there is not measured.
+
+## Jan 2, 2027: Sean's tests on the Pixel 6 and the iPad
+
+Android build 1.0.248 and iPad build 1.0 (150), both made from pull request #130.
+
+**Two composers for MobileSheets, on the iPad: passed.** Both are separate composers there (one entry on Dec 31).
+
+**A long piece exported: passed on both.**
+
+| | Pages | Time | PDF |
+| --- | --- | --- | --- |
+| Pixel 6 | 100 (ten photos ten times) | about 20 s | 81 MB |
+| iPad | 53 (pp. 11 to 63 of one book, none missing) | less than 5 s | 35 MB |
+
+Both files are whole and open in forScore and MobileSheets. Stop works on the Pixel 6, and the screen seemed to stay on. The times are Sean's, without a log.
+
+**The Pixel 6's speed: the mark of 8 s is missed again.** The same ten pages by Auto as on Dec 29. All ten photos took themselves.
+
+| Seconds a page, on average | Dec 29 (1.0.192) | Jan 2 (1.0.248) |
+| --- | --- | --- |
+| All ten | 16.4 (10.1 to 23.9) | 15.8 (9.6 to 25.9) |
+| Camera open | 19.9 (5 pages) | 19.2 (6 pages) |
+| Camera closed | 12.9 (5 pages) | 10.6 (4 pages) |
+| The engine alone | 8.0 | 7.3 |
+| The flattening model | 4.4 | 4.2 |
+| Reading the photo | 2.5 | 2.5 |
+| A look for the outline | 100 ms, 41 of them the model | 49 ms, 33 of them the model |
+| Looks a second | 10.4 | 18.5 |
+
+- The quicker engine (pull request #126) saves 0.7 s a page here, much less than on the test computer with JavaScript held back (5.6 to 4.4). One run on each day, and the pages differ in which were cleaned with the camera open.
+- Of the 2.5 s for reading a photo, 1.8 are its full copy, 0.6 which way up it is and 0.1 opening it.
+- With the camera open the phone still holds its cores to 1401, 1491 and 1826 MHz in most of the pages.
+- The outline in C (pull request #119) does what it was meant to: our own part of a look went from about 60 ms to 16.
+
+**The outline, from a recording of the iPad's screen** (77 s, an open book), played to the app's own model and C code at 15 looks a second, without the gyroscope, the drawn outline painted over:
+
+- In 108 of 795 looks with a page the model's corners stopped inside the picture, but the step that follows the edges ran on past the fold to its rim ("Move back: the whole page must fit"). In 199 more the model's corners were at the rim themselves; some of those pages really were cut off.
+- In 212 of 517 looks after the page was turned, the screen still said "Page 7 taken. Turn the page." The new page was never taken for the old one (likeness 0.23 at most, the bar is 0.5): `AutoShutter` answers TAKEN for any page until it lies still.
+- On the iPad most right-hand pages gave Sean trouble; holding up the left page, which makes the fold clearer, helped.
+- For comparison, FairScan's page model (GPLv3, so not for this app), which marks the page's whole area: at 27 evenly spaced moments, 20 with one page whole in view, judged by eye, it had the page right in 19, ours in about 10.
+
+**Pages that came out wrong.** All come out the same on the test computer from the same photos, and the photos themselves are good:
+
+- **"Tomorrow", p. 26 (iPad):** black smudges over the lower half. Most of its staves were not read (7 at first, none when read again, 4 dropped as no staves), and its staff lines were then measured far too pale (171, where the other pages have 75 to 128), so that the paper's shading counts as ink. Why they were not read is not known yet.
+- **P. 44 (Pixel 6), p. 62 (iPad), p. 40 (Pixel 6):** dark marks at the right edge, where fingers held the page at the fold: the fingers are erased, a rim beside them is not.
+- **Primer p. 12 (Pixel 6):** the colored picture is gone but for a few strokes. The photo was taken with the phone held sideways; on Dec 29 the page was whole.

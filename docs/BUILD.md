@@ -486,7 +486,7 @@ So the Export menu asks which app the details are for, under **Details for**. Th
 - On a phone held sideways the menu shows the choices and the ways out side by side: one above the other, Share PDF… and what follows lay past the menu's edge.
 - A title changed on the piece's page now also reaches a PDF that was already made.
 - The iPhone and iPad test waits for Apple's Files screen to stand still before it taps Save.
-- **For Sean to try:** a piece with two composers, exported for MobileSheets, on the iPad (his test files were opened on Windows).
+- **Tried by Sean on the iPad** (Jan 2, 2027, build 150): a piece with two composers, exported for MobileSheets, shows both there as separate composers.
 
 ## Books of 200 pages (Dec 31, 2026)
 
@@ -497,6 +497,7 @@ Sean wants to export a whole book (his Children's Edition has over 180 pages). U
 - **Cleaned pages are kept squeezed:** a page mostly white takes 0.5 to 0.9 MB instead of 9 to 10, one full of color 4 instead of 29. A book of 184 pages takes about 125 MB of the device instead of 1.7 GB, the photos apart. Pages cleaned before are read as they are; cleaning one again squeezes it.
 - **Only the PDF that is wanted is made:** it still begins as soon as the menu opens, but closing the menu, choosing another kind or leaving the piece's page stops it. Once Share or Download is tapped it goes on whatever screen is open.
 - **Measured** in docs/TEST-RESULTS.md. The emulated Android phone exports a book of 120 pages on every push.
+- **Tried by Sean** (Jan 2, 2027): 100 pages on the Pixel 6 in about 20 seconds, 53 on the iPad in less than 5. Both PDFs are whole, and open in forScore and MobileSheets.
 - **Send test files** still puts all of a piece's photos into one file in memory: not for a whole book.
 
 ## How far a long PDF is (Dec 31, 2026)
@@ -507,3 +508,4 @@ Doop frame 3l, approved by Sean on Dec 31.
 - **It goes on whatever screen is open,** and the line with it: on another screen a tap on it leads back to the piece.
 - **The screen stays on while there is work,** pages being cleaned or a PDF being made (`scanner-module.js`; the host's `stayAwake`: `StayAwakePlugin.kt`, `StayAwakePlugin` in `HandOverPlugin.swift`, the wake lock in a browser). A phone that goes to sleep slows or stops the app. GitHub's Android test looks at the window for it, with its own door to the web view closed: while that door is open the web view keeps the screen on by itself (found Dec 31, 2026).
 - **The line no longer redraws itself at every step:** only its words change. A tap could otherwise be lost on an iPad, as with the page grid above.
+- **Tried by Sean** (Jan 2, 2027): Stop works on the Pixel 6, and the screen seemed to stay on. On the iPad 53 pages are done before the line is there to be seen.
