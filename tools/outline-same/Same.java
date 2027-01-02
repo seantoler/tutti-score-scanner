@@ -26,6 +26,7 @@ public final class Same {
         FloatBuffer model = direct(4 * 3 * FrameReader.MODEL * FrameReader.MODEL).asFloatBuffer();
         QuickOutline.Keeper keeper = null;
         OutlineFollower follower = null;
+        boolean heldBack = false;
         OutlineGlide glide = new OutlineGlide();
         QuickOutline.Shutter auto = new QuickOutline.Shutter();   // (one for all scenes: it must know a page again after another)
         QuickOutline.Reader left = new QuickOutline.Reader(), right = new QuickOutline.Reader();
@@ -54,6 +55,8 @@ public final class Same {
                     if (keeper != null) keeper.close();
                     keeper = new QuickOutline.Keeper(width, height);
                     follower = new OutlineFollower(width, height);
+                    heldBack = !heldBack;
+                    if (heldBack) follower.holdBack();   // (every other clip: one page is, two pages are not)
                     glide = new OutlineGlide();
                     if (two != null) two.close();
                     two = null;

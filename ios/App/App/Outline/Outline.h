@@ -81,6 +81,9 @@ void page_keeper_forget(PageKeeper *keeper);
 OutlineFollower *outline_follower_new(int width, int height);
 void outline_follower_free(OutlineFollower *follower);
 
+/** From now on something new has to last before it is shown. */
+void outline_follower_hold_back(OutlineFollower *follower);
+
 /** The outline read in the next frame (or NULL). Answers whether there is one to show. */
 bool outline_follower_next(OutlineFollower *follower, const float *seen, double time, float *outline);
 

@@ -113,7 +113,7 @@ class PageLooker(
             size = reader.width to reader.height
             keeper?.close()
             keeper = QuickOutline.Keeper(reader.width, reader.height)
-            follower = OutlineFollower(reader.width, reader.height)
+            follower = OutlineFollower(reader.width, reader.height).apply { holdBack() }
         }
         val found = asked(corners)
         val seen = keeper?.next(reader.gray, if (found.sure >= SURE) found.corners else null, stamp)

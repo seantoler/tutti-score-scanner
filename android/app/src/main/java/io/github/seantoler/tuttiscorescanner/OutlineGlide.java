@@ -7,7 +7,9 @@
 //     takes: by the time its answer is there, the page has moved on. It moves on in one piece, as the page does (shifted,
 //     turned, stretched or slanted); each point at its own speed, the outline was pulled out of shape when a hand came in
 //     or the page slid out of the picture (Sean's screen recording, Dec 23, 2026);
-//   - what the next look puts right is not done at one stroke, but fades in over a few refreshes;
+//   - what the next look puts right is not done at one stroke, but fades in over a few refreshes; where a side stands somewhere
+//     else than before it glides there, about twice as slowly, while the page's own motion is followed as quickly as ever
+//     (Jan 2, 2027: such a side seemed to snap over);
 //   - on a page held still nothing is moved on: there, the speed is only the looks' own trembling.
 //
 // Easing toward each new answer alone was measured too: as smooth, but farther behind the page than before.
@@ -19,6 +21,9 @@ import java.util.Arrays;
 
 public final class OutlineGlide {
     private static final float FADES = 0.05f;    // seconds: a correction has faded to a third after this long...
+    private static final float GLIDES = 0.12f;   // ...that of a side which stands somewhere else, after this long
+    private static final float ELSEWHERE = 0.02f; // of the picture's longer side: so far off, beyond what the page moved, a side stands somewhere else...
+    private static final float THERE = 0.005f;   // ...until it is this near
     private static final float LEARNS = 0.08f;   // ...and the speed is learned about as quickly
     private static final float STILL = 0.04f;    // of the picture's longer side a second: well below this speed a page counts as held still
     private static final float REACH = 0.12f;    // seconds: how far ahead of a look the outline moves on at most (then it waits for the next one)
@@ -32,6 +37,8 @@ public final class OutlineGlide {
     private float moving;            // how much of the speed counts: 0 on a page held still, 1 on a quick one
     private float[] behind;          // what was still to put right when that look was done, and when that was
     private double doneAt;
+    private float[] whole = new float[2];   // the part of `behind` that the page has as a whole: the middle of all its points, across and down
+    private boolean gliding;         // a side is on its way to somewhere else
 
     /** A look is done: its outline, or null for none; when its frame was there and what time it is now (seconds, one clock); the picture's proportions. */
     public void look(float[] outline, double frameAt, double now, int wide, int high) {
@@ -44,6 +51,8 @@ public final class OutlineGlide {
             seen = outline.clone();
             speed = new float[6];
             behind = new float[outline.length];
+            whole = new float[2];
+            gliding = false;
             moving = 0;
             seenAt = frameAt;
             doneAt = now;
@@ -61,25 +70,51 @@ public final class OutlineGlide {
         seenAt = frameAt;
         doneAt = now;
         for (int k = 0; k < behind.length; k++) behind[k] = 0;
+        whole = new float[2];
         float[] onward = at(now);
         for (int k = 0; k < behind.length; k++) behind[k] = drawn[k] - onward[k];
+        float[] parts = new float[behind.length / 2];
+        for (int c = 0; c < 2; c++) {
+            for (int p = 0; p < parts.length; p++) parts[p] = behind[2 * p + c];
+            Arrays.sort(parts);
+            whole[c] = parts[parts.length / 2];
+        }
+        float off = farthestSide();
+        gliding = off > ELSEWHERE || (gliding && off >= THERE);
     }
 
     /** The outline to draw at this time, or null for none. */
     public float[] at(double now) {
         if (seen == null) return null;
         float ahead = moving * (float) Math.min(REACH, Math.max(0, now - seenAt)), left = (float) Math.exp(-Math.max(0, now - doneAt) / FADES);
+        float aside = gliding ? (float) Math.exp(-Math.max(0, now - doneAt) / GLIDES) : left;
         float[] drawn = new float[seen.length];
         float[] onward = moved(seen);
-        for (int k = 0; k < drawn.length; k++) drawn[k] = seen[k] + ahead * onward[k] + left * behind[k];
+        for (int k = 0; k < drawn.length; k++) drawn[k] = seen[k] + ahead * onward[k] + left * whole[k % 2] + aside * (behind[k] - whole[k % 2]);
         return drawn;
     }
 
     /** Whether the outline still moves after this time, with no other look done: whether the screen needs drawing again. */
     public boolean moves(double now) {
         if (seen == null) return false;
-        double left = Math.exp(-Math.max(0, now - doneAt) / FADES);
-        return left * typical(behind, null) > SETTLED || (now - seenAt < REACH && moving * REACH * typical(moved(seen), null) > SETTLED);
+        double left = Math.exp(-Math.max(0, now - doneAt) / (gliding ? GLIDES : FADES));
+        return left * (gliding ? farthestSide() : typical(behind, null)) > SETTLED || (now - seenAt < REACH && moving * REACH * typical(moved(seen), null) > SETTLED);
+    }
+
+    // How far the side that is farthest off still has to go, beyond what the page has as a whole, as a share of the picture's longer side.
+    private float farthestSide() {
+        int along = behind.length / 8;
+        float farthest = 0;
+        float[] off = new float[along];
+        for (int s = 0; s < 4; s++) {
+            for (int p = 0; p < along; p++) {
+                int k = 2 * (s * along + p);
+                off[p] = (float) Math.hypot((behind[k] - whole[0]) * width, (behind[k + 1] - whole[1]) * height) / longer;
+            }
+            Arrays.sort(off);
+            farthest = Math.max(farthest, off[along / 2]);
+        }
+        return farthest;
     }
 
     // How far each point of an outline goes in a second at the page's speed.
