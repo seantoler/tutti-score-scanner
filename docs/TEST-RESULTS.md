@@ -2166,6 +2166,40 @@ One cleaned page of Christmas music, over and over, exported in Chrome on the te
 - Squeezing: a page of plain music from 9.1 to 9.7 MB down to 0.55 to 0.68; two Primer pages with their color from 29.4 and 16.0 MB down to 4.3 and 2.7. It takes about 70 ms a page and saves about 30 in writing; cleaning took as long as before (26.4 and 27.4 s for three photos, 26.5 and 25.4 for two).
 - On real devices: see Jan 2, 2027, below. Memory there is not measured.
 
+## Jan 2, 2027: our own page model for the outline
+
+A small model that marks the page's whole area (app/models/README.md), against the outline until now (the page-corner model, then the step that hunts for the edges). Both got the same pictures through the app's own code.
+
+**On pictures it never learned from:** Sean's iPad recording of Jan 2 (145 moments), his ten Pixel 6 photos of Jan 2, two of the Pixel 6 clips, and the photos of "Ode to Joy" and "Clair de lune": 248 in all. Each side's distance from where it belongs, in hundredths of the picture's longer side.
+
+| Every side within 2 | Until now | Our own model |
+| --- | --- | --- |
+| All 248 | 53.2% | **95.2%** |
+| iPad recording | 43.4% | 93.1% |
+| Ten Pixel 6 photos | 0 of 10 | 10 of 10 |
+| Two Pixel 6 clips | 87.0% and 57.5% | 97.8% and 100% |
+| Loose sheets (7) | 6 of 7 | 6 of 7 |
+| The side at the fold, by itself (152) | 48.0% | **100%** |
+| No page in view: says so (178) | 100% | 100% |
+| The model, on the test computer's one core | 7.8 ms | 3.4 ms |
+
+- **Where the sides belong** was marked by the flattening model and looked at by eye. Of the 12 that miss, ten are marks that lie off themselves, with the new outline on the page's edge. Two are real: one blurry moment under a lamp's glare, and one that goes a little past the fold.
+- **The old model alone wasn't the trouble.** With our own model first and the hunt for the edges after it, only 67.7% were right (measured with an early version of the model), and 0 of the ten Pixel 6 photos: that step put the side at the left ends of the staves.
+- **Other people's sheets on other tables:** 150 frames of SmartDoc 2015 (Chazalon and Rusiñol, CC BY 4.0, https://doi.org/10.5281/zenodo.1230218), corners marked by its makers. 84.0% instead of 72.0%. On a white table 76.9% instead of 15.4%. On a heap of sheets under pens and a cable both fail (1 of 15 and 0 of 15). On the three plain tables it is as good as before, not better (96% and 95%). Only used for testing.
+
+**The iPad recording as the screen would have drawn it** (15 looks a second, without the gyroscope):
+
+| | Until now | Our own model |
+| --- | --- | --- |
+| A side suddenly stands somewhere else | 16 times | 6 |
+| A side snaps over | 6 times | 0 |
+| An outline is drawn | 78.7% of the time | 83.4% |
+| Auto's first photo | at 17.1 s | at 9.9 s, the page whole and the outline on it |
+
+On the two clips of a page held still the sides tremble a little more than before, by far less than a pixel from one drawing to the next.
+
+**What this doesn't show:** other homes and other books. The table and some of the books in these pictures are also in the ones it learned from. And its speed on a phone: that is for the test log to say.
+
 ## Jan 2, 2027: Sean's tests on the Pixel 6 and the iPad
 
 Android build 1.0.248 and iPad build 1.0 (150), both made from pull request #130.
@@ -2211,37 +2245,3 @@ Both files are whole and open in forScore and MobileSheets. Stop works on the Pi
 - **"Tomorrow", p. 26 (iPad):** black smudges over the lower half. Most of its staves were not read (7 at first, none when read again, 4 dropped as no staves), and its staff lines were then measured far too pale (171, where the other pages have 75 to 128), so that the paper's shading counts as ink. Why they were not read is not known yet.
 - **P. 44 (Pixel 6), p. 62 (iPad), p. 40 (Pixel 6):** dark marks at the right edge, where fingers held the page at the fold: the fingers are erased, a rim beside them is not.
 - **Primer p. 12 (Pixel 6):** the colored picture is gone but for a few strokes. The photo was taken with the phone held sideways; on Dec 29 the page was whole.
-
-## Jan 2, 2027: our own page model for the outline
-
-A small model that marks the page's whole area (app/models/README.md), against the outline until now (the page-corner model, then the step that hunts for the edges). Both got the same pictures through the app's own code.
-
-**On pictures it never learned from:** Sean's iPad recording of Jan 2 (145 moments), his ten Pixel 6 photos of Jan 2, two of the Pixel 6 clips, and the photos of "Ode to Joy" and "Clair de lune": 248 in all. Each side's distance from where it belongs, in hundredths of the picture's longer side.
-
-| Every side within 2 | Until now | Our own model |
-| --- | --- | --- |
-| All 248 | 53.2% | **95.2%** |
-| iPad recording | 43.4% | 93.1% |
-| Ten Pixel 6 photos | 0 of 10 | 10 of 10 |
-| Two Pixel 6 clips | 87.0% and 57.5% | 97.8% and 100% |
-| Loose sheets (7) | 6 of 7 | 6 of 7 |
-| The side at the fold, by itself (152) | 48.0% | **100%** |
-| No page in view: says so (178) | 100% | 100% |
-| The model, on the test computer's one core | 7.8 ms | 3.4 ms |
-
-- **Where the sides belong** was marked by the flattening model and looked at by eye. Of the 12 that miss, ten are marks that lie off themselves, with the new outline on the page's edge. Two are real: one blurry moment under a lamp's glare, and one that goes a little past the fold.
-- **The old model alone wasn't the trouble.** With our own model first and the hunt for the edges after it, only 67.7% were right (measured with an early version of the model), and 0 of the ten Pixel 6 photos: that step put the side at the left ends of the staves.
-- **Other people's sheets on other tables:** 150 frames of SmartDoc 2015 (Chazalon and Rusiñol, CC BY 4.0, https://doi.org/10.5281/zenodo.1230218), corners marked by its makers. 84.0% instead of 72.0%. On a white table 76.9% instead of 15.4%. On a heap of sheets under pens and a cable both fail (1 of 15 and 0 of 15). On the three plain tables it is as good as before, not better (96% and 95%). Only used for testing.
-
-**The iPad recording as the screen would have drawn it** (15 looks a second, without the gyroscope):
-
-| | Until now | Our own model |
-| --- | --- | --- |
-| A side suddenly stands somewhere else | 16 times | 6 |
-| A side snaps over | 6 times | 0 |
-| An outline is drawn | 78.7% of the time | 83.4% |
-| Auto's first photo | at 17.1 s | at 9.9 s, the page whole and the outline on it |
-
-On the two clips of a page held still the sides tremble a little more than before, by far less than a pixel from one drawing to the next.
-
-**What this doesn't show:** other homes and other books. The table and some of the books in these pictures are also in the ones it learned from. And its speed on a phone: that is for the test log to say.
