@@ -23,11 +23,12 @@ import { marksAlongEdge, nextToLetter } from './edge-marks.js';
 import { takeOutShade } from './shaded-side.js';
 import { evenFoldShade } from './fold-shade.js';
 import { drawWorkingCopy, grayAndColored, modelOfPaper, inkMasks, levelsOf, toned, below, eachStretch, smallCopyLines, whitened } from './compiled-passes.js';
+import { lineGap } from './line-gap.js';
 import { staffShape } from './staff-shape.js';
 import { wayUp } from './way-up.js';
 import { wordsTurn } from './words-turn.js';
 import { turnedUpsideDown } from './turn-page.js';
-import { arePrinted, wasRead, readTogether } from './staff-comb.js';
+import { arePrinted, wasRead, readTogether, thinLines, besideLine } from './staff-comb.js';
 import { printedColor, layColorOver, tintsAsPaper } from './color-layer.js';
 
 const DPI = 300;
@@ -359,6 +360,9 @@ function trace(hl, w, h, x0, y0) {
   pts.sort((p, q) => p[0] - q[0]);
   return { x: pts.map(p => p[0]), y: pts.map(p => p[1]) };
 }
+// The staves found lie this share of a line gap or more away from the gap the page has: they are none.
+const OTHER_GAP = 0.2;
+
 function findStaves(hl, w, h) {
   const cx = (w / 2) | 0; let lines = [];
   for (const fr of [0.3, 0.42, 0.5, 0.58, 0.7]) {
@@ -435,7 +439,7 @@ function flattenPage(src, opt, log) {
   log('Finding staves');
   // (both masks at once, from one model of the paper, where the compiled routines can be used)
   const [ink, looseInk] = (LINE_FIND_T > INK_T && inkMasks(g, junk, w, h, [INK_T, LINE_FIND_T], 4, 6)) || [inkMask(g, junk, w, h), null], hl = hlineMask(ink, w, h, 31);
-  const { staves, d } = findStaves(hl, w, h);
+  let { staves, d } = findStaves(hl, w, h);
   // In glare or faint print a staff's lines are only a little darker than the
   // paper and break up. Look again with a looser ink threshold (paper texture
   // never makes long straight runs) and add any staff found only that way,
@@ -449,6 +453,18 @@ function flattenPage(src, opt, log) {
       if (taken.every(t => Math.abs(t - y) > 4 * d)) { staves.push(st); taken.push(y); }
     }
     staves.sort((a, b) => middle(a) - middle(b));
+  }
+  // The page is asked how far apart its staff lines are in a way that doesn't depend on what passes for ink (line-gap.js). When
+  // that is plainly another distance, the staves found were none: paper between the lines had passed for ink. They are
+  // then looked for among the thin lines instead. (opt.askGap: false leaves it, for comparing)
+  if (opt.preflattened && opt.askGap !== false) {
+    const lines = lineGap(g, junk, w, h);
+    if (lines && Math.abs(d - lines.gap) > OTHER_GAP * lines.gap) {
+      const was = d;
+      // (at least half as dark as the page's lines are: staff lines are printed alike)
+      ({ staves, d } = findStaves(hlineMask(thinLines(g, junk, w, h, besideLine(lines.gap), 0, h, 1 - lines.dark / 2), w, h, 31), w, h));
+      log(`Staff lines ${lines.gap.toFixed(1)} px apart, not ${was.toFixed(1)}: staves found again by thin lines: ${staves.length}`);
+    }
   }
   // On a page from the model, a staff whose five lines were not read as a staff (dim light; the tracing went over to beams
   // and slurs) is read again with its lines followed together (staff-comb.js). (opt.readAgain: false leaves it, for comparing)
