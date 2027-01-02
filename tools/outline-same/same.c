@@ -40,6 +40,7 @@ int main(int count, char **files) {
     TwoPages *two = NULL;
     int width = 0, height = 0, frames = read_int();
     double looking = 0;
+    bool held_back = false;
     for (int n = 0; n < frames; n++) {
         double time = read_double();
         int wide = read_int(), high = read_int(), turn = read_int();
@@ -63,6 +64,8 @@ int main(int count, char **files) {
             outline_glide_free(glide);
             keeper = page_keeper_new(width, height);
             follower = outline_follower_new(width, height);
+            held_back = !held_back;
+            if (held_back) outline_follower_hold_back(follower);   // (every other clip: one page is, two pages are not)
             glide = outline_glide_new();
             two_pages_free(two);
             two = NULL;

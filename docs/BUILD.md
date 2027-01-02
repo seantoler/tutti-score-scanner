@@ -417,6 +417,25 @@ The camera's outline, on Android, is worked out by the iPhone and iPad app's C c
 
 - **For Sean to try,** on the Pixel 6: does the outline follow the page more closely? Then the test log of a few photos taken with Auto: it says how many looks a second, and "in C".
 
+## A calmer outline (Jan 2, 2027)
+
+Sean, after 53 pages on the iPad: the outline is quick, but doesn't feel smooth, and its shape often contorts. On his recording one of its sides suddenly stood somewhere else 65 times in 78 seconds, 28 looks a second, and most of the time it was back within half a second. The older clips from the Pixel 6 hardly show it.
+
+- **Something new has to last before it is shown** (`OutlineFollower`): a first outline for 0.08 seconds; a shape as good as the one shown, or a better one, for 0.06; a more crooked one for 0.25. Nothing waits for longer than half a second. Meanwhile the outline that is shown goes along with the page. Waiting for looks that agree, and gliding, are ideas of FairScan's, an app Sean likes; none of its code is used.
+- **A side that stands somewhere else glides there** instead of snapping over (`OutlineGlide`), while the page's own motion is followed as quickly as before.
+- **Auto is as it was:** it goes by each look itself, not by the outline that is shown. So is two-page mode, but for the glide: its pages share the fold, and one must not wait while the other doesn't.
+
+| | iPad recording, before | now | Five clips from the Pixel 6, before | now |
+| --- | --- | --- | --- | --- |
+| A side suddenly stands somewhere else | 65 times | 22 | 10 | 2 |
+| Drawn in a crooked shape, of the time | 8.0% | 5.7% | 0 to 9.4% | 0 to 9.3% |
+| How far the outline is from what was read, typically | 0.87% of the picture | 1.00% | 0.19 to 0.37% | 0.19 to 0.38% |
+| The same, the worst 5 in 100 | 4.8% | 8.0% | 0.5 to 2.7% | 0.5 to 3.1% |
+
+The last row is the price: where a new outline is right, it comes up to a quarter of a second later. With 14 looks a second, as on the Pixel 6, the jumps on the iPad recording fall from 24 to 10.
+
+**This does not find the page any better.** The outline still runs past the fold and onto the facing page, only without jumping back and forth. To be tried by Sean on the iPad and the Pixel 6.
+
 ## Send test files (Dec 30, 2026)
 
 *Send test files* in the Export menu takes the place of *Save photos and PDF together* in the native apps' test builds (the app from a store has neither): Sean's upload page at Drime opens inside the app and gets the piece's .zip without anyone looking for it (docs/ANDROID.md, "Send test files"). The file is also made when none of the pages came out clean, with the photos and the log only.

@@ -5,6 +5,9 @@
 #include "OutlineNumbers.h"
 
 #define FADES 0.05f       // seconds: a correction has faded to a third after this long...
+#define GLIDES 0.12f      // ...that of a side which stands somewhere else, after this long
+#define ELSEWHERE 0.02f   // of the picture's longer side: so far off, beyond what the page moved, a side stands somewhere else...
+#define THERE 0.005f      // ...until it is this near
 #define LEARNS 0.08f      // ...and the speed is learned about as quickly
 #define STILL 0.04f       // of the picture's longer side a second: well below this speed a page counts as held still
 #define REACH 0.12f       // seconds: how far ahead of a look the outline moves on at most (then it waits for the next one)
@@ -22,6 +25,8 @@ struct OutlineGlide {
     float moving;                   // how much of the speed counts
     float behind[OUTLINE_NUMBERS];  // what was still to put right when that look was done, and when that was
     double done_at;
+    float whole[2];                 // the part of `behind` that the page has as a whole: the middle of all its points, across and down
+    bool gliding;                   // a side is on its way to somewhere else
 };
 
 OutlineGlide *outline_glide_new(void) {
@@ -52,6 +57,20 @@ static float typical(const OutlineGlide *g, const float *one, const float *other
     }
     sort_floats(far, ALL);
     return far[ALL / 2];
+}
+
+// How far the side that is farthest off still has to go, beyond what the page has as a whole, as a share of the picture's longer side.
+static float farthest_side(const OutlineGlide *g) {
+    float farthest = 0, off[OUTLINE_POINTS];
+    for (int s = 0; s < 4; s++) {
+        for (int p = 0; p < OUTLINE_POINTS; p++) {
+            int k = 2 * (s * OUTLINE_POINTS + p);
+            off[p] = (float) hypot(scaled(g->behind[k] - g->whole[0], g->width), scaled(g->behind[k + 1] - g->whole[1], g->height)) / g->longer;
+        }
+        sort_floats(off, OUTLINE_POINTS);
+        farthest = most(farthest, off[OUTLINE_POINTS / 2]);
+    }
+    return farthest;
 }
 
 // The one motion that takes the first outline nearest to the second (least squares; as `speed`, but in all). It starts from
@@ -111,6 +130,8 @@ void outline_glide_look(OutlineGlide *g, const float *outline, double frame_at, 
         memcpy(g->seen, outline, sizeof g->seen);
         memset(g->speed, 0, sizeof g->speed);
         memset(g->behind, 0, sizeof g->behind);
+        g->whole[0] = g->whole[1] = 0;
+        g->gliding = false;
         g->showing = true;
         g->moving = 0;
         g->seen_at = frame_at;
@@ -131,23 +152,32 @@ void outline_glide_look(OutlineGlide *g, const float *outline, double frame_at, 
     g->seen_at = frame_at;
     g->done_at = now;
     memset(g->behind, 0, sizeof g->behind);
+    g->whole[0] = g->whole[1] = 0;
     outline_glide_at(g, now, onward);
     for (int k = 0; k < OUTLINE_NUMBERS; k++) g->behind[k] = drawn[k] - onward[k];
+    float parts[ALL];
+    for (int c = 0; c < 2; c++) {
+        for (int p = 0; p < ALL; p++) parts[p] = g->behind[2 * p + c];
+        sort_floats(parts, ALL);
+        g->whole[c] = parts[ALL / 2];
+    }
+    float off = farthest_side(g);
+    g->gliding = off > ELSEWHERE || (g->gliding && off >= THERE);
 }
 
 bool outline_glide_at(const OutlineGlide *g, double now, float *outline) {
     if (!g->showing) return false;
     float ahead = g->moving * (float) least_of(REACH, most_of(0, now - g->seen_at)), left = (float) exp(-most_of(0, now - g->done_at) / FADES);
-    float onward[OUTLINE_NUMBERS];
+    float aside = g->gliding ? (float) exp(-most_of(0, now - g->done_at) / GLIDES) : left, onward[OUTLINE_NUMBERS];
     moved(g, g->seen, onward);
-    for (int k = 0; k < OUTLINE_NUMBERS; k++) outline[k] = g->seen[k] + ahead * onward[k] + left * g->behind[k];
+    for (int k = 0; k < OUTLINE_NUMBERS; k++) outline[k] = g->seen[k] + ahead * onward[k] + left * g->whole[k % 2] + aside * (g->behind[k] - g->whole[k % 2]);
     return true;
 }
 
 bool outline_glide_moves(const OutlineGlide *g, double now) {
     if (!g->showing) return false;
-    double left = exp(-most_of(0, now - g->done_at) / FADES);
+    double left = exp(-most_of(0, now - g->done_at) / (g->gliding ? GLIDES : FADES));
     float onward[OUTLINE_NUMBERS];
     moved(g, g->seen, onward);
-    return left * typical(g, g->behind, NULL) > SETTLED || (now - g->seen_at < REACH && g->moving * REACH * typical(g, onward, NULL) > SETTLED);
+    return left * (g->gliding ? farthest_side(g) : typical(g, g->behind, NULL)) > SETTLED || (now - g->seen_at < REACH && g->moving * REACH * typical(g, onward, NULL) > SETTLED);
 }

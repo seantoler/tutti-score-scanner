@@ -127,6 +127,7 @@ final class PageLooker {
             outline_follower_free(follower)
             keeper = page_keeper_new(wide, high)
             follower = outline_follower_new(wide, high)
+            outline_follower_hold_back(follower)
         }
         let found = try Self.corners(model)
         var seen = [Float](repeating: 0, count: Int(OUTLINE_NUMBERS)), shown = seen
