@@ -46,6 +46,7 @@ struct AutoShutter {
     bool has_page;
     float taken[4][ALL];                       // the print of the page last taken, as it is and turned a quarter, a half, three quarters
     bool has_taken, locked, happened;
+    bool another;                              // since the photo the page has been out of view, or was seen to be another one
 };
 
 AutoShutter *auto_shutter_new(void) {
@@ -273,12 +274,13 @@ static float alike(const float *one, const float *other) {
     return answers[count / 2];
 }
 
-static bool is_taken(const AutoShutter *a) {
+static bool is_taken(AutoShutter *a) {
+    a->another = true;
     if (!a->has_taken) return false;   // (no page was seen when the photo was taken: that something happened is all there is to go by)
     float now[ALL];
     print_of(a->page, now);
-    for (int k = 0; k < 4; k++) if (alike(a->taken[k], now) >= ALIKE) return true;
-    return false;
+    for (int k = 0; k < 4 && a->another; k++) if (alike(a->taken[k], now) >= ALIKE) a->another = false;
+    return !a->another;
 }
 
 // --- Each look -------------------------------------------------------------------------------------------
@@ -307,6 +309,7 @@ int auto_shutter_next(AutoShutter *a, const uint8_t *gray, int width, int height
         a->there = false;
         a->fills = false;
         a->happened = true;
+        a->another = true;
         return waits(a, AUTO_LOOKING);
     }
     a->there = true;
@@ -320,12 +323,12 @@ int auto_shutter_next(AutoShutter *a, const uint8_t *gray, int width, int height
     bool moves = speed > STILL;
     // (one that has its photo already isn't asked to come closer again)
     if (!a->fills) {
-        if (!a->locked) return holds_up(a, AUTO_FAR, time);
-        return moves ? holds_up(a, AUTO_TAKEN, time) : waits(a, is_taken(a) ? AUTO_TAKEN : AUTO_FAR);
+        if (a->locked && !moves) return waits(a, is_taken(a) ? AUTO_TAKEN : AUTO_FAR);
+        return holds_up(a, a->locked && !a->another ? AUTO_TAKEN : AUTO_FAR, time);
     }
     if (paper(a->page) < DIM) return holds_up(a, AUTO_DARK, time);
-    // (a page in motion is not compared: its print is blurred; and it is taken for the one that has its photo until it lies still)
-    if (moves) return holds_up(a, a->locked ? AUTO_TAKEN : AUTO_MOVING, time);
+    // (a page in motion is not compared: its print is blurred)
+    if (moves) return holds_up(a, a->locked && !a->another ? AUTO_TAKEN : AUTO_MOVING, time);
     if (a->locked && is_taken(a)) return waits(a, AUTO_TAKEN);
     if (!focused) return holds_up(a, AUTO_FOCUSING, time);
     if (!a->still) a->held = 0;
@@ -350,6 +353,7 @@ void auto_shutter_taken(AutoShutter *a) {
     }
     a->locked = true;
     a->happened = false;
+    a->another = false;
     a->still = false;
     a->filled = 0;
 }

@@ -195,6 +195,40 @@ public class AutoShutterTest {
         assertEquals(1, photos);
     }
 
+    // A page brought into view by a hand that isn't still yet.
+    private int bringIn(int which, float wide, float high, int looks) {
+        float left = (W - wide) / 2, top = (H - high) / 2;
+        int says = -1;
+        for (int k = 0; k < looks; k++) says = look(page(which, left, top, wide, high, 1), outline(left, top, wide, high), 0.3f, true);
+        return says;
+    }
+
+    private void lookElsewhere() {
+        for (int k = 0; k < 8; k++) look(page(1, 400, 20, 206, 278, 1), null, 0.3f, true);
+    }
+
+    @Test
+    public void aPageBroughtInAfterThePhotoIsAskedForWhatAnyNewPageIs() {
+        hold(1, 1.5);
+        assertEquals("the page that was just taken, carried off", AutoShutter.TAKEN, bringIn(1, 206, 278, 10));
+        lookElsewhere();
+        assertEquals("another one, on the move", AutoShutter.MOVING, bringIn(2, 206, 278, 20));
+        assertEquals("and still too small", AutoShutter.FAR, bringIn(2, 170, 230, 20));
+        assertEquals(1, photos);
+        hold(2, 1.5);
+        assertEquals("held still, it takes itself", 2, photos);
+    }
+
+    @Test
+    public void thePageThatHasItsPhotoIsStillKnownWhenItComesBack() {
+        hold(1, 1.5);
+        lookElsewhere();
+        assertEquals("not known while it moves", AutoShutter.MOVING, bringIn(1, 206, 278, 10));
+        assertEquals("held still, it is", AutoShutter.TAKEN, hold(1, 2));
+        assertEquals("and from then on while it moves too", AutoShutter.TAKEN, bringIn(1, 206, 278, 10));
+        assertEquals(1, photos);
+    }
+
     @Test
     public void aLookWithoutThePageDoesNotStartTheWaitOver() {
         hold(1, 0.4);
