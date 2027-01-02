@@ -38,6 +38,8 @@ int main(int count, char **files) {
     AutoShutter *automatic = auto_shutter_new();
     FrameReader *left = frame_reader_new(), *right = frame_reader_new();
     TwoPages *two = NULL;
+    MarkedPage *marked = marked_page_new();
+    float *places = malloc(PAGE_PLACES * PAGE_PLACES * sizeof *places);
     int width = 0, height = 0, frames = read_int();
     double looking = 0;
     bool held_back = false;
@@ -49,6 +51,7 @@ int main(int count, char **files) {
         for (int k = 0; k < 8; k++) corners[k] = read_float();
         float halves[2][8], pages[2][OUTLINE_NUMBERS], sheet[OUTLINE_NUMBERS], fold[3];
         for (int k = 0; k < 16; k++) halves[k / 8][k % 8] = read_float();
+        for (int k = 0; k < PAGE_PLACES * PAGE_PLACES; k++) places[k] = read_float();
         size_t size = 4 * (size_t) wide * (size_t) high;
         uint8_t *pixels = malloc(size);
         if (fread(pixels, 1, size, in) != size) return 1;
@@ -105,6 +108,7 @@ int main(int count, char **files) {
         two_pages_fold(two, fold);
         for (int k = 0; k < 3; k++) write_float(fold[k]);
         write_int(two_pages_lined_up(two, time) ? 1 : 0);
+        write_outline(marked_page_next(marked, places, width, height, time, seen) ? seen : NULL);
         free(pixels);
     }
     printf("%.2f", looking * 1000 / frames);
@@ -116,6 +120,8 @@ int main(int count, char **files) {
     frame_reader_free(left);
     frame_reader_free(right);
     two_pages_free(two);
+    marked_page_free(marked);
+    free(places);
     free(model);
     return fclose(out);
 }

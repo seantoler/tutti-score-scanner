@@ -42,6 +42,21 @@ static const float *numbers(JNIEnv *env, jfloatArray from, int count, float *roo
 static jbyte *borrowed(JNIEnv *env, jbyteArray gray) { return (*env)->GetByteArrayElements(env, gray, NULL); }
 static void given_back(JNIEnv *env, jbyteArray gray, jbyte *bytes) { if (bytes) (*env)->ReleaseByteArrayElements(env, gray, bytes, JNI_ABORT); }
 
+// --- MarkedPage ------------------------------------------------------------------------------------
+
+BRIDGE(jlong, newMarked)(JNIEnv *env, jclass us) { (void) env; (void) us; return KEPT(marked_page_new()); }
+BRIDGE(void, freeMarked)(JNIEnv *env, jclass us, jlong page) { (void) env; (void) us; marked_page_free(HERE(MarkedPage, page)); }
+
+BRIDGE(jboolean, mark)(JNIEnv *env, jclass us, jlong page, jfloatArray answer, jint width, jint height, jdouble time, jfloatArray outline) {
+    (void) us;
+    float read[OUTLINE_NUMBERS];
+    jfloat *places = (*env)->GetFloatArrayElements(env, answer, NULL);
+    bool found = places && marked_page_next(HERE(MarkedPage, page), places, width, height, time, read);
+    if (places) (*env)->ReleaseFloatArrayElements(env, answer, places, JNI_ABORT);
+    if (found) (*env)->SetFloatArrayRegion(env, outline, 0, OUTLINE_NUMBERS, read);
+    return found ? JNI_TRUE : JNI_FALSE;
+}
+
 // --- PageKeeper ------------------------------------------------------------------------------------
 
 BRIDGE(jlong, newKeeper)(JNIEnv *env, jclass us, jint width, jint height) { (void) env; (void) us; return KEPT(page_keeper_new(width, height)); }

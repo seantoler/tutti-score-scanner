@@ -30,14 +30,14 @@ The web page's camera screen is the same as on Android and asks the same things 
 | `Camera/PageCamera.swift` | The iPhone's or iPad's camera: photos, focus, small frames |
 | `Camera/PretendCamera.swift` | Stands in for it on GitHub's pretend devices; never in the real app |
 | `Camera/PageLooker.swift` | Looks for the page in one frame after another |
-| `Camera/PageCorners.c` | The page-corner model |
+| `Camera/PageCorners.c` | The page finder, for one page, and the page-corner model, for two (app/models/README.md) |
 | `Camera/HeldWay.swift` | Which way an iPhone is held, also flat above a page: its screen stays upright and the page turns its buttons (Doop frame 7h). The Android app's `HeldWay.kt`: change both or neither |
 | `Camera/OutlineView.swift`, `LevelView.swift` | Draw the outline and the crosses |
 | `Flattener/FlattenerPlugin.swift`, `Flattener.c` | Runs the page-flattening model on the device's own fast cores while a page is cleaned; inside the web view it gets only one, and is many times slower |
-| `Outline/*.c` | Follow the page's edges, keep the outline calm, glide it between looks, and say when a photo may take itself (`AutoShutter.c`); follow both pages of an open book (`TwoPages.c`, with `Camera/BothPages.swift`) |
+| `Outline/*.c` | Make an outline of the page finder's answer (`MarkedPage.c`), follow the page's edges where two pages are looked for, keep the outline calm, glide it between looks, and say when a photo may take itself (`AutoShutter.c`); follow both pages of an open book (`TwoPages.c`, with `Camera/BothPages.swift`) |
 
 - **The outline is the Android app's, carried over into C.** Swift can call C as it is, and C can be tried on any computer. Since Dec 29, 2026 the Android app uses this C too. `node tools/outline-same.mjs` gives the Java and the C the same frames and compares every answer; GitHub runs it on every push. On 4,846 frames of Sean's own clips not one number differed (Dec 24, 2026). Change both or neither.
-- **ONNX Runtime**, which runs the page-corner model, is Microsoft's own file from NuGet, the same version as on Android. `node tools/onnxruntime-apple.mjs` fetches it when the app is built and takes only the exact file that was checked. Microsoft's Swift package and its place on GitHub went away in November 2026.
+- **ONNX Runtime**, which runs both models of the outline, is Microsoft's own file from NuGet, the same version as on Android. `node tools/onnxruntime-apple.mjs` fetches it when the app is built and takes only the exact file that was checked. Microsoft's Swift package and its place on GitHub went away in November 2026.
 
 **To try by hand on a real device:** does the outline keep to the page, also held sideways? Do the crosses meet when the device lies flat above the page? Does a tap focus there? Are photos the right way up, taken upright, sideways and flat? On an iPhone, do the camera's buttons turn with the phone, also flat above a page? After a photo, a test version says under the picture how quickly it was ready and how many looks a second the outline manages.
 

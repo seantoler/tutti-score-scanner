@@ -89,10 +89,10 @@ After a change: `git pull`, `npm run android`, and **Run** ▶ again.
   (its arithmetic, tested by `LevelTest.kt`), `PhotoTurn.kt` (which way up a photo is kept, tested by
   `PhotoTurnTest.kt`), `Holding.kt` and `HeldWay.kt` (which way the phone is held, also flat above a page: the screen stays
   upright and the page turns its buttons, Doop frame 7h; the arithmetic, tested by `HeldWayTest.kt`, is the iPhone's too). The outline round the page: `PageLooker.kt` (frame by frame),
-  `PageCorners.kt` (the page-corner model, run by ONNX Runtime) and `OutlineView.kt` (the drawing); its
+  `PageFinder.kt` (the page finder, our own model, run by ONNX Runtime; `MarkedPage` makes its answer an outline), for two pages `PageCorners.kt` (the page-corner model), and `OutlineView.kt` (the drawing); its
   arithmetic is the iPhone's C code (`ios/App/App/Outline/`), called through `QuickOutline.java` and built by `android/app/src/main/cpp/CMakeLists.txt`
   (GitHub's machines have Android's C compiler, the NDK). The same arithmetic in plain Java is the reference, and does the work if the C can't be loaded; the
-  test log says which it was. The Java is in `android/app/src/main/java/` (`FrameReader`, `PageOutline`, `PageKeeper`, `OutlineFollower`, `OutlineGlide`,
+  test log says which it was. The Java is in `android/app/src/main/java/` (`MarkedPage`, tested by `MarkedPageTest.java`; `FrameReader`, `PageOutline`, `PageKeeper`, `OutlineFollower`, `OutlineGlide`,
   tested by `OutlineTest.java`; `TwoPages`, which follows both pages of an open book, with `BothPages.kt`, tested by `BothPagesTest.kt`; `AutoShutter`, which says when a photo may take itself, tested by `AutoShutterTest.java`; `Turning.kt` reads the gyroscope for it), so that it can be measured on a computer on frames from real clips. `node tools/outline-same.mjs` holds the two against each other.
   The page-flattening model: `FlattenerPlugin.kt`, on two processor cores instead of the web view's one (the cleaning
   worker asks for it through the host, `flattenWith`; where it fails, the model runs in the web view as before).

@@ -1,8 +1,8 @@
 // PageLooker.kt: looks for the page in the camera's frames, one after another, as fast as the phone can (native plan,
-// phase 3): FrameReader makes the frame small and upright, PageCorners finds the corners, PageKeeper (with PageOutline) follows the page's
-// real edges, OutlineFollower keeps the result calm, and AutoShutter says when a photo may take itself. A frame that comes while one is still being looked at is passed
+// phase 3): FrameReader makes the frame small and upright, PageFinder marks the page in it, MarkedPage makes that an
+// outline, OutlineFollower keeps the result calm, and AutoShutter says when a photo may take itself. A frame that comes while one is still being looked at is passed
 // over (CameraX keeps only the newest), so the outline is never behind by more than one look.
-// Of an open book both pages are looked for, when the person says so (BothPages). The heavy sums are done in C (QuickOutline).
+// Of an open book both pages are looked for, when the person says so (BothPages, by the page-corner model and the page's edges). The heavy sums are done in C (QuickOutline).
 //
 // It runs on a thread of its own, off the screen's; only `show` hands the answer on. No frame is ever kept.
 
@@ -37,8 +37,9 @@ class PageLooker(
     private val show: (Look) -> Unit,
 ) : ImageAnalysis.Analyzer {
     private val reader = QuickOutline.Reader()
+    private var finder: PageFinder? = null
     private var model: PageCorners? = null
-    private var keeper: QuickOutline.Keeper? = null
+    private val marked = QuickOutline.Marked()
     private var follower: OutlineFollower? = null
     private val auto = QuickOutline.Shutter()
     private val both = BothPages()
@@ -95,10 +96,9 @@ class PageLooker(
         // A frame that had to wait for the last look to end is older than it seems: its own stamp says by how much.
         val stamp = frame.imageInfo.timestamp / 1e9
         clocksApart = minOf(clocksApart, System.nanoTime() / 1e9 - stamp)
-        val corners = model ?: PageCorners(context).also { model = it }
         if (taken.getAndSet(false)) auto.taken()
         if (again.getAndSet(false)) auto.again()
-        val look = if (twoPages) lookAtBoth(frame, corners, stamp) else lookAtOne(frame, corners, stamp)
+        val look = if (twoPages) lookAtBoth(frame, model ?: PageCorners(context).also { model = it }, stamp) else lookAtOne(frame, finder ?: PageFinder(context).also { finder = it }, stamp)
         lookedAt = began
         saw = look.outlines.any { it != null }
         waitsFor = look.waitsFor
@@ -106,17 +106,14 @@ class PageLooker(
         count(began, saw)
     }
 
-    private fun lookAtOne(frame: ImageProxy, corners: PageCorners, stamp: Double): Look {
+    private fun lookAtOne(frame: ImageProxy, finder: PageFinder, stamp: Double): Look {
         val plane = frame.planes[0]
-        reader.read(plane.buffer, plane.rowStride, frame.width, frame.height, frame.imageInfo.rotationDegrees, corners.picture)
+        reader.read(plane.buffer, plane.rowStride, frame.width, frame.height, frame.imageInfo.rotationDegrees, finder.picture)
         if (size != reader.width to reader.height) {
             size = reader.width to reader.height
-            keeper?.close()
-            keeper = QuickOutline.Keeper(reader.width, reader.height)
             follower = OutlineFollower(reader.width, reader.height).apply { holdBack() }
         }
-        val found = asked(corners)
-        val seen = keeper?.next(reader.gray, if (found.sure >= SURE) found.corners else null, stamp)
+        val seen = marked.next(timed { finder.look() }, reader.width, reader.height, stamp)
         val shown = follower?.next(seen, stamp)
         val waits = auto.next(reader.gray, reader.width, reader.height, seen, stamp, turning(), inFocus())
         return Look(listOf(shown), reader.width, reader.height, stamp + clocksApart, waits, auto.filled())
@@ -131,7 +128,7 @@ class PageLooker(
         // (two pages side by side need a wide picture)
         if (!both.isWide(frame.width, frame.height, turn, held)) return Look(listOf(null, null), across, down, stamp + clocksApart, SIDEWAYS, 0f)
         val seen = both.look(plane.buffer, plane.rowStride, frame.width, frame.height, turn, held, stamp, corners.picture) {
-            asked(corners).let { found -> found.corners.takeIf { found.sure >= SURE } }
+            timed { corners.look() }.let { found -> found.corners.takeIf { found.sure >= SURE } }
         }
         val waits = auto.next(both.gray, both.width, both.height, seen.sheet, stamp, turning(), inFocus())
         // (a page that has its photo already, or is being turned, isn't asked to be lined up)
@@ -139,9 +136,9 @@ class PageLooker(
         else Look(seen.shown, across, down, stamp + clocksApart, FOLD, 0f)
     }
 
-    private fun asked(corners: PageCorners): FoundCorners {
+    private fun <Answer> timed(model: () -> Answer): Answer {
         val began = System.nanoTime()
-        return corners.look().also { modelNow += (System.nanoTime() - began) / 1e6 }
+        return model().also { modelNow += (System.nanoTime() - began) / 1e6 }
     }
 
     private fun count(began: Long, found: Boolean) {
@@ -159,9 +156,10 @@ class PageLooker(
         broken = true
         model?.close()
         model = null
+        finder?.close()
+        finder = null
         reader.close()
-        keeper?.close()
-        keeper = null
+        marked.close()
         auto.close()
         both.close()
     }

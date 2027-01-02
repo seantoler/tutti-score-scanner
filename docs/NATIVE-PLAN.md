@@ -125,7 +125,7 @@ Each phase ends only when its pass mark is measured and Sean has looked. A misse
 
 | Topic | Plan |
 | --- | --- |
-| Licenses | Check each model's license before trying it. Keep a license file beside each model in `app/models/`. Today: flattening model Apache 2.0, corner model MIT, app MIT. |
+| Licenses | Check each model's license before trying it. Keep a license file beside each model in `app/models/`. Today: flattening model Apache 2.0, corner model MIT, our own page finder MIT (started from Apache 2.0 weights), app MIT. |
 | App size | About 50 MB (models 31.6 MB + 1.9 MB). A smaller model is tried only if it gives the same pages. |
 | Older phones | minSdk 26. Each model falls back to the processor cores. Times are logged on the phone. |
 | Battery and heat | The outline model slows down when the page is found and the phone is still, and stops when the screen is off. Cleaning goes gently while the camera is open. |

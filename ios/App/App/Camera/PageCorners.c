@@ -1,4 +1,4 @@
-// PageCorners.c: the page-corner model, run by ONNX Runtime (PageCorners.h).
+// PageCorners.c: the page-corner model and the page finder, run by ONNX Runtime (PageCorners.h).
 
 #include "PageCorners.h"
 #include "../Outline/Outline.h"
@@ -84,5 +84,18 @@ bool page_corners_look(PageCorners *m, float *corners, float *sure) {
         *sure = 1 / (1 + expf(-score[0]));
     }
     for (int k = 0; k < 2; k++) if (answers[k]) ort->ReleaseValue(answers[k]);
+    return looked;
+}
+
+bool page_finder_look(PageCorners *m, float *answer) {
+    const OrtApi *ort = m->ort;
+    const char *inputs[1] = { m->input_name }, *names[1] = { "page" };
+    const OrtValue *given[1] = { m->input };
+    OrtValue *page = NULL;
+    float *places = NULL;
+    bool looked = well(ort, ort->Run(m->session, NULL, inputs, given, 1, names, 1, &page), NULL, 0)
+        && well(ort, ort->GetTensorMutableData(page, (void **) &places), NULL, 0);
+    if (looked) memcpy(answer, places, PAGE_PLACES * PAGE_PLACES * sizeof(float));
+    if (page) ort->ReleaseValue(page);
     return looked;
 }
