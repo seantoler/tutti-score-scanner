@@ -3,7 +3,7 @@
 // (docs/TEST-RESULTS.md). The Java stays: it says how the outline works, the C is held against it (tools/outline-same.mjs), and it does the work
 // itself where the C can't be loaded, as in the tests on a computer.
 //
-// Each part here is one of the Java classes with the same questions and answers: Reader (FrameReader), Keeper (PageKeeper),
+// Each part here is one of the Java classes with the same questions and answers: Reader (FrameReader), Marked (MarkedPage), Keeper (PageKeeper),
 // Shutter (AutoShutter) and Two (TwoPages). What is quick in Java already has no part here (OutlineFollower, OutlineGlide). C's memory
 // isn't tidied up by itself: each part is closed when it is no longer needed. All on one thread, as in PageLooker.
 //
@@ -56,6 +56,24 @@ public final class QuickOutline {
 
         @Override public void close() {
             if (c != 0) freeReader(c);
+            c = 0;
+        }
+    }
+
+    /** MarkedPage: from the page finder's answer to the page's outline. */
+    public static final class Marked implements AutoCloseable {
+        private final MarkedPage java = IN_C ? null : new MarkedPage();
+        private long c = IN_C ? newMarked() : 0;
+
+        public float[] next(float[] answer, int width, int height, double time) {
+            if (answer.length < MarkedPage.PLACES * MarkedPage.PLACES) throw new IllegalArgumentException("The page finder's answer is too short: " + answer.length);
+            if (java != null) return java.next(answer, width, height, time);
+            float[] outline = new float[NUMBERS];
+            return mark(here(c), answer, width, height, time, outline) ? outline : null;
+        }
+
+        @Override public void close() {
+            if (c != 0) freeMarked(c);
             c = 0;
         }
     }
@@ -169,6 +187,9 @@ public final class QuickOutline {
     private static native int widthOf(long reader);
     private static native int heightOf(long reader);
     private static native void grayOf(long reader, byte[] into);
+    private static native long newMarked();
+    private static native void freeMarked(long page);
+    private static native boolean mark(long page, float[] answer, int width, int height, double time, float[] outline);
     private static native long newKeeper(int width, int height);
     private static native void freeKeeper(long keeper);
     private static native boolean keep(long keeper, byte[] gray, float[] corners, double time, float[] outline);

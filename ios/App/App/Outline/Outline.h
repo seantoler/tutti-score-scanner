@@ -1,8 +1,8 @@
 // Outline.h: finding and following the page in the camera's frames, for the iPhone and iPad app (Dec 24, 2026) and, since Dec 29,
 // for the Android app too (QuickOutline.java).
 //
-// These are the Android app's seven Java files in C, with the same answers (android/app/src/main/java/io/github/seantoler/
-// tuttiscorescanner/: FrameReader, PageOutline, PageKeeper, OutlineFollower, OutlineGlide, AutoShutter, TwoPages). What each does
+// These are the Android app's eight Java files in C, with the same answers (android/app/src/main/java/io/github/seantoler/
+// tuttiscorescanner/: FrameReader, MarkedPage, PageOutline, PageKeeper, OutlineFollower, OutlineGlide, AutoShutter, TwoPages). What each does
 // and why is told there; the names are the same. Some sums are done here in a quicker way, and say so. Change both or neither:
 // tools/outline-same.mjs gives both the same frames and compares every answer.
 //
@@ -30,6 +30,7 @@ typedef struct OutlineFollower OutlineFollower;
 typedef struct OutlineGlide OutlineGlide;
 typedef struct AutoShutter AutoShutter;
 typedef struct TwoPages TwoPages;
+typedef struct MarkedPage MarkedPage;
 
 // --- FrameReader: a camera frame made small and upright ------------------------------------------
 
@@ -75,6 +76,17 @@ bool page_keeper_next(PageKeeper *keeper, const uint8_t *gray, const float *corn
 
 /** Starts afresh. */
 void page_keeper_forget(PageKeeper *keeper);
+
+// --- MarkedPage: from the page finder's answer to the outline -----------------------------------------
+
+/** The page finder (app/models/README.md) answers for so many places across the picture, and as many down it. */
+#define PAGE_PLACES 112
+
+MarkedPage *marked_page_new(void);
+void marked_page_free(MarkedPage *page);
+
+/** The page finder's answer (PAGE_PLACES x PAGE_PLACES numbers, above 0 where the page is), the picture's proportions, and the frame's time in seconds. Answers whether a page was read. */
+bool marked_page_next(MarkedPage *page, const float *answer, int width, int height, double time, float *outline);
 
 // --- OutlineFollower: calm on a page held still ------------------------------------------------------
 

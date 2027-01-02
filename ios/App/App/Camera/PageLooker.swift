@@ -1,9 +1,9 @@
 // PageLooker.swift: looks for the page in the camera's frames, one after another, as fast as the device can (the Android
-// app's PageLooker.kt): FrameReader makes the frame small and upright, PageCorners finds the corners, PageKeeper (with
-// PageOutline) follows the page's real edges, OutlineFollower keeps the result calm, and AutoShutter says when a photo may
+// app's PageLooker.kt): FrameReader makes the frame small and upright, the page finder (PageCorners.c) marks the page
+// in it, MarkedPage makes that an outline, OutlineFollower keeps the result calm, and AutoShutter says when a photo may
 // take itself (all of them in C: ../Outline/).
 // A frame that comes while one is still being looked at is passed over, so the outline is never behind by more than one look.
-// Of an open book both pages are looked for, when the person says so (BothPages).
+// Of an open book both pages are looked for, when the person says so (BothPages, by the page-corner model and the page's edges).
 //
 // It runs on a queue of its own, off the screen's; only `show` hands the answer on. No frame is ever kept.
 
@@ -70,8 +70,8 @@ final class PageLooker {
 
     private let show: (Look) -> Void
     private let reader = frame_reader_new()
-    private var model: OpaquePointer?
-    private var keeper: OpaquePointer?
+    private var finder: OpaquePointer?, model: OpaquePointer?   // the page finder; the page-corner model, for two pages
+    private let marked = marked_page_new()
     private var follower: OpaquePointer?
     private let auto = auto_shutter_new()
     private let both = BothPages()
@@ -87,9 +87,10 @@ final class PageLooker {
     }
 
     deinit {
+        page_corners_free(finder)
         page_corners_free(model)
         frame_reader_free(reader)
-        page_keeper_free(keeper)
+        marked_page_free(marked)
         outline_follower_free(follower)
         auto_shutter_free(auto)
     }
@@ -109,29 +110,32 @@ final class PageLooker {
 
     private func see(_ frame: CVPixelBuffer, turn: Int, frameAt: Double) throws {
         let began = CACurrentMediaTime()
-        if model == nil { model = try Self.readModel() }
-        guard let model else { return }
         let pages = held.pages
-        if pages.two { return try seeBoth(frame, turn: turn, up: pages.up, frameAt: frameAt, began: began, model: model) }
+        if pages.two {
+            if model == nil { model = try Self.readModel("page-corners", "ort") }
+            guard let model else { return }
+            return try seeBoth(frame, turn: turn, up: pages.up, frameAt: frameAt, began: began, model: model)
+        }
+        if finder == nil { finder = try Self.readModel("page-finder", "onnx") }
+        guard let finder else { return }
         guard CVPixelBufferLockBaseAddress(frame, .readOnly) == kCVReturnSuccess else { return }
         let read = CVPixelBufferGetBaseAddress(frame).map { pixels in
             frame_reader_read(reader, pixels.assumingMemoryBound(to: UInt8.self), Int32(CVPixelBufferGetBytesPerRow(frame)),
-                              Int32(CVPixelBufferGetWidth(frame)), Int32(CVPixelBufferGetHeight(frame)), Int32(turn), true, page_corners_picture(model))
+                              Int32(CVPixelBufferGetWidth(frame)), Int32(CVPixelBufferGetHeight(frame)), Int32(turn), true, page_corners_picture(finder))
         }
         CVPixelBufferUnlockBaseAddress(frame, .readOnly)
         guard read == true else { throw CameraProblem("The camera's frames are too small.") }
         let wide = frame_reader_width(reader), high = frame_reader_height(reader)
         if size != (wide, high) {
             size = (wide, high)
-            page_keeper_free(keeper)
             outline_follower_free(follower)
-            keeper = page_keeper_new(wide, high)
             follower = outline_follower_new(wide, high)
             outline_follower_hold_back(follower)
         }
-        let found = try Self.corners(model)
+        var places = [Float](repeating: 0, count: Int(PAGE_PLACES * PAGE_PLACES))
+        guard page_finder_look(finder, &places) else { throw CameraProblem("The page finder couldn't look.") }
         var seen = [Float](repeating: 0, count: Int(OUTLINE_NUMBERS)), shown = seen
-        let outline: [Float]? = page_keeper_next(keeper, frame_reader_gray(reader), found, frameAt, &seen) ? seen : nil
+        let outline: [Float]? = marked_page_next(marked, places, wide, high, frameAt, &seen) ? seen : nil
         let showing = outline_follower_next(follower, outline, frameAt, &shown)
         let waitsFor = waits(frame_reader_gray(reader), wide, high, outline, frameAt)
         show(Look(outlines: [showing ? shown : nil], wide: Int(wide), high: Int(high), frameAt: frameAt, facts: count(from: began, found: showing),
@@ -175,9 +179,9 @@ final class PageLooker {
         return Int(auto_shutter_next(auto, gray, wide, high, outline, frameAt, now.turning, now.lensRests))
     }
 
-    // The model's file is where `npm run ios` puts the web app's copy of it.
-    private static func readModel() throws -> OpaquePointer {
-        guard let file = Bundle.main.path(forResource: "public/app/models/page-corners", ofType: "ort") else { throw CameraProblem("The page-corner model isn't in the app.") }
+    // The models' files are where `npm run ios` puts the web app's copies of them.
+    private static func readModel(_ name: String, _ kind: String) throws -> OpaquePointer {
+        guard let file = Bundle.main.path(forResource: "public/app/models/\(name)", ofType: kind) else { throw CameraProblem("The model \(name) isn't in the app.") }
         var problem = [CChar](repeating: 0, count: 500)
         guard let model = page_corners_new(file, &problem, Int32(problem.count)) else { throw CameraProblem(String(cString: problem)) }
         return model

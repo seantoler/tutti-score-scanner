@@ -4,6 +4,7 @@
 // twice, once each way; the word "C" or "Java" after the time says which it was.
 
 import io.github.seantoler.tuttiscorescanner.FrameReader;
+import io.github.seantoler.tuttiscorescanner.MarkedPage;
 import io.github.seantoler.tuttiscorescanner.OutlineFollower;
 import io.github.seantoler.tuttiscorescanner.OutlineGlide;
 import io.github.seantoler.tuttiscorescanner.QuickOutline;
@@ -31,6 +32,7 @@ public final class Same {
         QuickOutline.Shutter auto = new QuickOutline.Shutter();   // (one for all scenes: it must know a page again after another)
         QuickOutline.Reader left = new QuickOutline.Reader(), right = new QuickOutline.Reader();
         QuickOutline.Two two = null;
+        QuickOutline.Marked marked = new QuickOutline.Marked();
         int width = 0, height = 0;
         long looking = 0;
         try (DataInputStream in = new DataInputStream(new BufferedInputStream(new FileInputStream(files[0]), 1 << 20));
@@ -44,6 +46,8 @@ public final class Same {
                 for (int k = 0; k < 8; k++) corners[k] = in.readFloat();
                 float[][] halves = new float[2][8];
                 for (int k = 0; k < 16; k++) halves[k / 8][k % 8] = in.readFloat();
+                float[] places = new float[MarkedPage.PLACES * MarkedPage.PLACES];
+                for (int k = 0; k < places.length; k++) places[k] = in.readFloat();
                 byte[] read = new byte[4 * wide * high];
                 in.readFully(read);
                 ByteBuffer pixels = direct(read.length).put(read);
@@ -92,6 +96,7 @@ public final class Same {
                 write(out, TwoPages.together(pages[0], pages[1]));
                 for (float value : two.fold()) out.writeFloat(value);
                 out.writeInt(two.linedUp(time) ? 1 : 0);
+                write(out, marked.next(places, width, height, time));
             }
             System.out.printf("%.2f %s", looking / 1e6 / frames, QuickOutline.IN_C ? "C" : "Java");
         }

@@ -436,6 +436,18 @@ The last row is the price: where a new outline is right, it comes up to a quarte
 
 **This does not find the page any better.** The outline still runs past the fold and onto the facing page, only without jumping back and forth. To be tried by Sean on the iPad and the Pixel 6.
 
+## Our own page model (Jan 2, 2027)
+
+Sean, after ten pages on the Pixel 6: a lot smoother, but the outline often lined up with the left ends of the staves instead of the fold. Today's model gives four corners, and a second step then hunts for the edges: that step went wrong at the fold.
+
+- **A small model of our own marks the page's whole area,** the fold and the page's curl included (`page-finder.onnx`, app/models/README.md). It learned from Sean's own photos; nothing of them is in the app or on GitHub.
+- **The outline is drawn from that** (`MarkedPage`, in C and in Java), and the edges are no longer hunted for. What follows is as it was: the calm outline, Auto and its words.
+- **Both pages at once:** unchanged, still the old model. The web app's camera: unchanged.
+
+On pictures it never learned from, every side is within 2% of its place on 95 of 100, where the outline until now had 53; at the fold 100 of 100 instead of 48 (docs/TEST-RESULTS.md, "our own page model").
+
+- **For Sean to try,** on the iPad and the Pixel 6: right-hand pages without holding up the left one; does the outline end at the fold? Is there any place or book where it finds no page, or the wrong one? Then the test log of a few pages by Auto.
+
 ## Send test files (Dec 30, 2026)
 
 *Send test files* in the Export menu takes the place of *Save photos and PDF together* in the native apps' test builds (the app from a store has neither): Sean's upload page at Drime opens inside the app and gets the piece's .zip without anyone looking for it (docs/ANDROID.md, "Send test files"). The file is also made when none of the pages came out clean, with the photos and the log only.

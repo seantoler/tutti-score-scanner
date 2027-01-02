@@ -8,6 +8,7 @@ add_library(outline SHARED
     outline_bridge.c
     ${OUTLINE}/AutoShutter.c
     ${OUTLINE}/FrameReader.c
+    ${OUTLINE}/MarkedPage.c
     ${OUTLINE}/PageKeeper.c
     ${OUTLINE}/PageOutline.c
     ${OUTLINE}/TwoPages.c)

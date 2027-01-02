@@ -2,6 +2,9 @@
 // app's PageCorners.kt). It gives the page's four corners in the camera's small picture and how sure it is that a page is
 // there. The model comes with the app; nothing is fetched and nothing leaves the device.
 //
+// The page finder (PageFinder.kt; Jan 2, 2027), which marks the page's whole area, looks at the same picture in the same way,
+// so both are read and run here.
+//
 // In C, because that is what ONNX Runtime itself offers, and because it can be tried on any computer.
 
 #ifndef PAGE_CORNERS_H
@@ -20,5 +23,8 @@ float *page_corners_picture(PageCorners *model);
 
 /** The corners as shares of the picture (top left, top right, bottom right, bottom left: 8 numbers), and how sure the model is, 0 to 1. Answers false when it couldn't look. */
 bool page_corners_look(PageCorners *model, float *corners, float *sure);
+
+/** For the page finder's model: its answer for PAGE_PLACES x PAGE_PLACES places, row by row, above 0 where the page is (Outline.h). Answers false when it couldn't look. */
+bool page_finder_look(PageCorners *model, float *answer);
 
 #endif

@@ -27,6 +27,7 @@
 		7A5C0002000000000002A001 /* OutlineFollower.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000002B001 /* OutlineFollower.c */; };
 		7A5C0002000000000003A001 /* OutlineGlide.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000003B001 /* OutlineGlide.c */; };
 		7A5C0002000000000005A001 /* PageKeeper.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000005B001 /* PageKeeper.c */; };
+		7A5C0002000000000013A001 /* MarkedPage.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000013B001 /* MarkedPage.c */; };
 		7A5C0002000000000006A001 /* PageOutline.c in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000006B001 /* PageOutline.c */; };
 		7A5C0002000000000007A001 /* Level.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000007B001 /* Level.swift */; };
 		7A5C0002000000000007A002 /* Level.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A5C0002000000000007B001 /* Level.swift */; };
@@ -83,6 +84,7 @@
 		7A5C0002000000000003B001 /* OutlineGlide.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = OutlineGlide.c; sourceTree = "<group>"; };
 		7A5C0002000000000004B001 /* OutlineNumbers.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = OutlineNumbers.h; sourceTree = "<group>"; };
 		7A5C0002000000000005B001 /* PageKeeper.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PageKeeper.c; sourceTree = "<group>"; };
+		7A5C0002000000000013B001 /* MarkedPage.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = MarkedPage.c; sourceTree = "<group>"; };
 		7A5C0002000000000006B001 /* PageOutline.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = PageOutline.c; sourceTree = "<group>"; };
 		7A5C0002000000000007B001 /* Level.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Level.swift; sourceTree = "<group>"; };
 		7A5C0002000000000008B001 /* LevelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelView.swift; sourceTree = "<group>"; };
@@ -197,6 +199,7 @@
 				7A5C0002000000000003B001 /* OutlineGlide.c */,
 				7A5C0002000000000004B001 /* OutlineNumbers.h */,
 				7A5C0002000000000005B001 /* PageKeeper.c */,
+				7A5C0002000000000013B001 /* MarkedPage.c */,
 				7A5C0002000000000006B001 /* PageOutline.c */,
 			);
 			path = Outline;
@@ -337,6 +340,7 @@
 				7A5C0002000000000002A001 /* OutlineFollower.c in Sources */,
 				7A5C0002000000000003A001 /* OutlineGlide.c in Sources */,
 				7A5C0002000000000005A001 /* PageKeeper.c in Sources */,
+				7A5C0002000000000013A001 /* MarkedPage.c in Sources */,
 				7A5C0002000000000006A001 /* PageOutline.c in Sources */,
 				7A5C0002000000000007A001 /* Level.swift in Sources */,
 				7A5C0002000000000008A001 /* LevelView.swift in Sources */,

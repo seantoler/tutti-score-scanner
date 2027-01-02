@@ -5,7 +5,7 @@
 //
 // The outline's code exists twice, in Java (android/app/src/main/java/…) and in C (ios/App/App/Outline/). The iPhone and iPad app
 // uses the C; the Android app too, through a bridge (android/app/src/main/cpp/, QuickOutline.java), with the Java to fall back on. This gives
-// the Java, the C and the C through the bridge the same frames and compares every answer of every step: the small pictures, the page's edges, the calmed outline, where it
+// the Java, the C and the C through the bridge the same frames and compares every answer of every step: the small pictures, the page's outline from the page finder's answer, the page's edges, the calmed outline, where it
 // is drawn between looks, when a photo takes itself, and the two pages of an open book. Needs Java's compiler and a C compiler.
 
 import { execFileSync } from 'node:child_process';
@@ -41,12 +41,20 @@ const SCENES = [
   { name: 'close to the rim of the picture', turn: 90, move: (t) => ({ x: 78 + 14 * t }) },
 ];
 const FRAMES = 24;
+const PLACES = 112;   // the page finder's answer: so many across and down
 
 // The same "random" numbers every time.
 let seed = 7;
 function chance() {
   seed = (seed * 16807) % 2147483647;
   return seed / 2147483647;
+}
+
+// (a chance of its own, so that the pictures stay as they were)
+let otherSeed = 11;
+function unevenness() {
+  otherSeed = (otherSeed * 16807) % 2147483647;
+  return otherSeed / 2147483647;
 }
 
 function frame(scene, n) {
@@ -107,7 +115,24 @@ function frame(scene, n) {
     const py = (u + wrong) * Math.sin(angle) * size + v * Math.cos(angle) * size + high / 2 + 8 * (chance() - 0.5);
     return [Math.max(0, Math.min(1, px / wide)), Math.max(0, Math.min(1, py / high))];
   });
-  return { time: 100 + time, wide: w, high: h, turn: scene.turn, sure: n % 9 !== 5, afresh: n === 0, corners, halves, pixels };
+  // the page finder's answer: how far inside the page each place is, in pixels, a little uneven; where the hand lies it is not the page;
+  // now and then there is a hole in it, or it sees no page
+  const sure = n % 9 !== 5;
+  const places = new Float32Array(PLACES * PLACES);
+  for (let r = 0; r < PLACES; r += 1) {
+    for (let c = 0; c < PLACES; c += 1) {
+      const px = ((c + 0.5) / PLACES) * wide;
+      const py = ((r + 0.5) / PLACES) * high;
+      const dx = px - wide / 2 - x;
+      const dy = py - high / 2;
+      const u = dx * cos + dy * sin;
+      const v = dy * cos - dx * sin + curl * Math.cos((Math.PI * dx * cos) / 300);
+      const inside = size * Math.min(150 - Math.abs(u), 200 - Math.abs(v));
+      const away = (hand && py > high - 150 - hand && px > 120 && px < 200) || (n % 7 === 3 && Math.hypot(u, v) < 30);
+      places[r * PLACES + c] = (sure && !away ? Math.max(-8, Math.min(8, inside / 3)) : -6) + 0.4 * (unevenness() - 0.5);
+    }
+  }
+  return { time: 100 + time, wide: w, high: h, turn: scene.turn, sure, afresh: n === 0, corners, halves, places, pixels };
 }
 
 function writeFrames(file) {
@@ -117,12 +142,15 @@ function writeFrames(file) {
   writeSync(to, count);
   for (const scene of SCENES) {
     for (let n = 0; n < FRAMES; n += 1) {
-      const { time, wide, high, turn, sure, afresh, corners, halves, pixels } = frame(scene, n);
+      const { time, wide, high, turn, sure, afresh, corners, halves, places, pixels } = frame(scene, n);
       const head = Buffer.alloc(8 + 5 * 4 + 24 * 4);
       head.writeDoubleBE(time, 0);
       [wide, high, turn, Number(sure), Number(afresh)].forEach((value, k) => head.writeInt32BE(value, 8 + 4 * k));
       [...corners, ...halves].forEach((value, k) => head.writeFloatBE(value, 28 + 4 * k));
       writeSync(to, head);
+      const answer = Buffer.alloc(4 * places.length);
+      places.forEach((value, k) => answer.writeFloatBE(value, 4 * k));
+      writeSync(to, answer);
       writeSync(to, pixels);
     }
   }
@@ -133,7 +161,7 @@ function writeFrames(file) {
 //
 // Made-up frames don't reach every limit, so the numbers themselves are compared as well, by their names.
 
-const PARTS = ['FrameReader', 'PageOutline', 'PageKeeper', 'OutlineFollower', 'OutlineGlide', 'AutoShutter', 'TwoPages'];
+const PARTS = ['FrameReader', 'MarkedPage', 'PageOutline', 'PageKeeper', 'OutlineFollower', 'OutlineGlide', 'AutoShutter', 'TwoPages'];
 
 function settingsApart() {
   const apart = [];
@@ -159,10 +187,11 @@ function settingsApart() {
 
 // What each wrote for a frame: the gray picture's sum, the colors' sum, two outlines, then four drawn ones with "still moves",
 // what stands in the way of a photo (AutoShutter) with how far its wait has come, and the two pages (TwoPages): left, right,
-// both as one sheet, the fold, and whether it is lined up.
+// both as one sheet, the fold, and whether it is lined up; last, the outline from the page finder's answer (MarkedPage).
 const OUTLINE = 201;
 const BEFORE_TWO = 2 + 2 * OUTLINE + 4 * (OUTLINE + 1) + 2;
-const PER_FRAME = BEFORE_TWO + 3 * OUTLINE + 3 + 1;
+const BEFORE_MARKED = BEFORE_TWO + 3 * OUTLINE + 3 + 1;
+const PER_FRAME = BEFORE_MARKED + OUTLINE;
 
 // Two files of answers held against each other: the frames in which they differ, and what was in the frames.
 function compared(one, other) {
@@ -172,13 +201,14 @@ function compared(one, other) {
   let pages = 0;
   let photos = 0;
   let spreads = 0;
+  let marked = 0;
   const said = new Set();
   const apart = [];
   for (let n = 0; n < count; n += 1) {
     const at = 4 * n * PER_FRAME;
     let same = one.readInt32BE(at) === other.readInt32BE(at) && Math.abs(one.readFloatBE(at + 4) - other.readFloatBE(at + 4)) < 0.01;
-    for (let k = 0; k < 9; k += 1) {
-      const start = at + 4 * (k < 6 ? 2 + k * OUTLINE + Math.max(0, k - 2) : BEFORE_TWO + (k - 6) * OUTLINE);
+    for (let k = 0; k < 10; k += 1) {
+      const start = at + 4 * (k === 9 ? BEFORE_MARKED : k < 6 ? 2 + k * OUTLINE + Math.max(0, k - 2) : BEFORE_TWO + (k - 6) * OUTLINE);
       if (one.readInt32BE(start) !== other.readInt32BE(start)) same = false;
       for (let p = 1; p < OUTLINE; p += 1) {
         const far = Math.abs(one.readFloatBE(start + 4 * p) - other.readFloatBE(start + 4 * p));
@@ -187,8 +217,9 @@ function compared(one, other) {
       }
       if (k === 0) pages += one.readInt32BE(start);
       if (k === 8) spreads += one.readInt32BE(start);
+      if (k === 9) marked += one.readInt32BE(start);
     }
-    const fold = at + 4 * (PER_FRAME - 4);   // its two ends, how clear it is, and whether it is lined up
+    const fold = at + 4 * (BEFORE_MARKED - 4);   // its two ends, how clear it is, and whether it is lined up
     for (let k = 0; k < 3; k += 1) if (Math.abs(one.readFloatBE(fold + 4 * k) - other.readFloatBE(fold + 4 * k)) > (k === 2 ? 0.01 : AS_GOOD_AS_SAME)) same = false;
     if (one.readInt32BE(fold + 12) !== other.readInt32BE(fold + 12)) same = false;
     const says = at + 4 * (BEFORE_TWO - 2);
@@ -197,7 +228,7 @@ function compared(one, other) {
     said.add(one.readInt32BE(says));
     if (!same) apart.push(n);
   }
-  return { count, farthest, pages, photos, spreads, said, apart };
+  return { count, farthest, pages, photos, spreads, marked, said, apart };
 }
 
 // --- All over the same frames ------------------------------------------------------------------------
@@ -225,8 +256,8 @@ try {
 
   const apple = compared(answers('java.bin'), answers('c.bin'));
   const bridge = compared(answers('java.bin'), answers('bridge.bin'));
-  const { count, pages, spreads, photos, said } = apple;
-  console.log(`${count} frames, a page found in ${pages}, two pages in ${spreads}, ${photos} photos took themselves, ${said.size} different answers; farthest apart: ${Math.max(apple.farthest, bridge.farthest)} of the picture. A look: ${javaTime} ms in Java, ${appleTime} ms in C, ${bridgeTime} ms in C called from Java.`);
+  const { count, pages, spreads, marked, photos, said } = apple;
+  console.log(`${count} frames, a page found by its edges in ${pages} and from the page finder in ${marked}, two pages in ${spreads}, ${photos} photos took themselves, ${said.size} different answers; farthest apart: ${Math.max(apple.farthest, bridge.farthest)} of the picture. A look: ${javaTime} ms in Java, ${appleTime} ms in C, ${bridgeTime} ms in C called from Java.`);
   const named = (n) => (process.argv[2] ? `frame ${n}` : `“${SCENES[Math.floor(n / FRAMES)].name}” ${n % FRAMES}`);
   const settings = settingsApart();
   for (const line of settings) console.log(`✗ ${line}`);
@@ -235,7 +266,7 @@ try {
   }
   const differ = apple.apart.length + bridge.apart.length + settings.length > 0;
   if (!differ) console.log('✓ The outline’s C, on the iPhone and iPad and as the Android app calls it, follows the page as its Java does.');
-  process.exitCode = differ || pages < count / 2 || photos === 0 || (!process.argv[2] && spreads < 1.5 * FRAMES) ? 1 : 0;
+  process.exitCode = differ || pages < count / 2 || (!process.argv[2] && marked < count / 2) || photos === 0 || (!process.argv[2] && spreads < 1.5 * FRAMES) ? 1 : 0;
 } finally {
   rmSync(room, { recursive: true, force: true });
 }
